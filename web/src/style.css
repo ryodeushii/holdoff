@@ -166,6 +166,7 @@ main:not([hidden]) {
 	letter-spacing: 1px;
 }
 #name {
+	font: 12px var(--mono);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -245,6 +246,7 @@ footer {
 		12px "Geist Variable",
 		sans-serif;
 }
+#voltage,
 #math {
 	font: 13px var(--mono);
 	background: var(--panel);
@@ -252,6 +254,35 @@ footer {
 	border: 1px solid var(--edge);
 	border-radius: 5px;
 	padding: 7px;
+}
+#levels:not([hidden]) {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px 16px;
+	border-bottom: 1px solid var(--edge);
+	padding: 4px 18px;
+	font: 12px var(--mono);
+}
+:where(#levels) input {
+	width: 13ch;
+	padding: 5px;
+	color: inherit;
+	font: inherit;
+	background: var(--panel);
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	appearance: textfield;
+}
+#levels input::-webkit-inner-spin-button {
+	appearance: none;
+}
+#swing {
+	color: inherit;
+	font-weight: 600;
+}
+#lock-v {
+	margin-left: auto;
 }
 #trace[data-tool="position"] {
 	cursor: ns-resize;

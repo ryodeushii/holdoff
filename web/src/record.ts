@@ -13,6 +13,7 @@ export interface View {
 	span: number;
 	cursor: number;
 	region?: { start: number; end: number };
+	voltage?: { channel: number; y1: number; y2: number; locked: boolean };
 	shifts: number[];
 	math: string;
 }
@@ -120,6 +121,17 @@ function session(text: string, name: string) {
 		typeof view.math !== "string"
 	)
 		throw invalid;
+	if (view.voltage !== undefined) {
+		const v = view.voltage;
+		if (
+			!v ||
+			!s.channels.includes(v.channel) ||
+			!number(v.y1) ||
+			!number(v.y2) ||
+			typeof v.locked !== "boolean"
+		)
+			throw invalid;
+	}
 	if (view.region !== undefined) {
 		const r = view.region;
 		if (

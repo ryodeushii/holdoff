@@ -134,6 +134,81 @@ function geometry() {
 }
 type Region = { start: number; end: number };
 let region: Region | undefined;
+const voltage = node<HTMLSelectElement>("#voltage");
+const levels = node("#levels");
+const lockV = node("#lock-v");
+const fields = {
+	y1: node<HTMLInputElement>("#y1"),
+	y2: node<HTMLInputElement>("#y2"),
+};
+let volts: View["voltage"];
+const handles = { y1: 0, y2: 0 };
+let voltsPerPixel = 0;
+function updateLevels() {
+	levels.hidden = !volts;
+	if (!volts) return;
+	const delta = Math.abs(volts.y2 - volts.y1);
+	fields.y1.value = String(Number(volts.y1.toPrecision(8)));
+	fields.y2.value = String(Number(volts.y2.toPrecision(8)));
+	node("#swing").textContent =
+		`ΔV ${delta > 0 && delta < 1 ? `${Number((delta * 1000).toPrecision(6))} mV` : `${Number(delta.toPrecision(6))} V`}`;
+	lockV.setAttribute("aria-pressed", String(volts.locked));
+	levels.style.color = colors[voltage.selectedIndex - 1];
+}
+function fitLevels() {
+	const c = voltage.selectedIndex - 1;
+	if (!current || c < 0) volts = undefined;
+	else {
+		let lo = Infinity,
+			hi = -Infinity;
+		for (
+			let i = region?.start ?? first;
+			i < (region?.end ?? first + span);
+			i++
+		) {
+			const v = data[c][i];
+			if (!Number.isFinite(v)) continue;
+			lo = Math.min(lo, v);
+			hi = Math.max(hi, v);
+		}
+		if (lo >= hi) {
+			lo = -current.ranges[c];
+			hi = current.ranges[c];
+		}
+		volts = { channel: current.channels[c], y1: lo, y2: hi, locked: false };
+	}
+	updateLevels();
+	draw();
+}
+voltage.onchange = fitLevels;
+node("#extrema").onclick = fitLevels;
+lockV.onclick = () => {
+	if (volts) {
+		volts.locked = !volts.locked;
+		updateLevels();
+	}
+};
+type Level = "y1" | "y2";
+function setLevel(
+	key: Level,
+	value: number,
+	base: NonNullable<View["voltage"]>,
+) {
+	const change = value - base[key];
+	const next = { ...base };
+	if (base.locked) {
+		next.y1 += change;
+		next.y2 += change;
+	}
+	next[key] = value;
+	if (Math.abs(next.y1) < 1e9 && Math.abs(next.y2) < 1e9) volts = next;
+	updateLevels();
+	waveform();
+}
+for (const key of ["y1", "y2"] as const)
+	fields[key].onchange = () => {
+		if (volts) setLevel(key, fields[key].valueAsNumber, volts);
+	};
 let pan = false;
 const selectButton = node<HTMLButtonElement>("#select");
 const panButton = node<HTMLButtonElement>("#pan");
@@ -295,6 +370,42 @@ function waveform() {
 			ctx.arc(cx, y(data[c][cursor]), 3.5, 0, 2 * Math.PI);
 		ctx.fill();
 		ctx.restore();
+		if (volts && c === voltage.selectedIndex - 1) {
+			voltsPerPixel = (high - low) / lane;
+			for (const key of ["y1", "y2"] as const) {
+				const py = y(volts[key]);
+				handles[key] = Math.max(top + 9, Math.min(top + height - 9, py));
+				if (py >= top && py <= top + height) {
+					ctx.setLineDash([6, 4]);
+					line(left, py, left + width, py, colors[c]);
+					ctx.setLineDash([]);
+				}
+			}
+			if (Math.abs(handles.y1 - handles.y2) < 22) {
+				const mid = Math.min(
+					top + height - 20,
+					Math.max(top + 20, (handles.y1 + handles.y2) / 2),
+				);
+				const offset = volts.y1 > volts.y2 ? -11 : 11;
+				handles.y1 = mid + offset;
+				handles.y2 = mid - offset;
+			}
+			for (const key of ["y1", "y2"] as const) {
+				const py = y(volts[key]),
+					tag = handles[key],
+					right = left + width;
+				line(
+					right - 26,
+					Math.max(top, Math.min(top + height, py)),
+					right - 6,
+					tag,
+					colors[c],
+				);
+				ctx.fillStyle = colors[c];
+				ctx.fillRect(right - 6, tag - 9, 27, 18);
+				text(key.toUpperCase(), right + 7, tag, "#111", "center");
+			}
+		}
 	}
 	const cx = left + ((cursor - first) * width) / span;
 	ctx.setLineDash([4, 4]);
@@ -541,7 +652,6 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 	us = frame.us;
 	inputs = frame.values.length;
 	data = frame.values.slice();
-	node("#name").textContent = frame.name;
 	node("#metadata").textContent =
 		`${size.toLocaleString("en-US")} pts · ${Number((1 / us).toPrecision(4))} MS/s`;
 	node("#trace-title").textContent =
@@ -561,6 +671,12 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 		for (let i = 0; i < 5; i++) shifts[i] = view?.shifts[i] ?? 0;
 		labels = frame.channels.map((ch) => `CH${ch}`);
 		colors = frame.channels.map((ch) => palette[ch - 1]);
+		voltage.replaceChildren(new Option("ΔV off", ""));
+		for (const ch of frame.channels)
+			voltage.add(new Option(`ΔV CH${ch}`, String(ch)));
+		volts = view?.voltage;
+		voltage.value = volts ? String(volts.channel) : "";
+		updateLevels();
 		node("#pair").textContent =
 			inputs >= 2 ? `${labels[0]} × ${labels[1]} · V` : "";
 		math.replaceChildren(new Option("Math off", ""));
@@ -584,7 +700,15 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 	setMath();
 }
 export function snapshot(): View {
-	return { first, span, cursor, shifts: [...shifts], math: math.value, region };
+	return {
+		first,
+		span,
+		cursor,
+		shifts: [...shifts],
+		math: math.value,
+		region,
+		voltage: volts,
+	};
 }
 node("#reset").onclick = () => {
 	shifts.fill(0);
@@ -602,7 +726,10 @@ lock.onclick = () =>
 		"aria-pressed",
 		String(lock.getAttribute("aria-pressed") !== "true"),
 	);
-type Tool = "pan" | "cursor" | "range" | "start" | "end" | "position";
+type Tool = "pan" | "cursor" | "range" | "start" | "end" | "position" | Level;
+function vertical(action: Tool) {
+	return action === "position" || action === "y1" || action === "y2";
+}
 function tool(e: PointerEvent): Tool {
 	if (marker(e) >= 0) return "position";
 	if (e.shiftKey || pan) return "pan";
@@ -610,6 +737,18 @@ function tool(e: PointerEvent): Tool {
 	const position = fraction(e) * span + first;
 	const tolerance = ((e.pointerType === "mouse" ? 8 : 22) * span) / width;
 	const cursorDistance = Math.abs(cursor - position);
+	if (volts) {
+		const rect = trace.getBoundingClientRect();
+		const px = e.clientX - rect.left,
+			py = e.clientY - rect.top;
+		const a = Math.abs(py - handles.y1),
+			b = Math.abs(py - handles.y2);
+		if (
+			px >= rect.width - 42 &&
+			Math.min(a, b) < (e.pointerType === "mouse" ? 11 : 21)
+		)
+			return a <= b ? "y1" : "y2";
+	}
 	if (
 		region &&
 		e.clientY - trace.getBoundingClientRect().top > trace.clientHeight - 53
@@ -642,6 +781,7 @@ type Gesture = {
 	shift: number;
 	action: Tool;
 	previous: Region | undefined;
+	levels: View["voltage"];
 	cursor: number;
 	moved: boolean;
 };
@@ -652,7 +792,7 @@ function updatePointer(e: PointerEvent) {
 	const dy = e.clientY - drag.y;
 	if (
 		!drag.moved &&
-		Math.abs(drag.action === "position" ? dy : delta) <
+		Math.abs(vertical(drag.action) ? dy : delta) <
 			(e.pointerType === "mouse" ? 3 : 6)
 	)
 		return;
@@ -670,7 +810,15 @@ function updatePointer(e: PointerEvent) {
 		return;
 	}
 	const index = first + Math.round(fraction(e) * span);
-	if (drag.action === "cursor") cursor = Math.min(first + span - 1, index);
+	if (drag.action === "y1" || drag.action === "y2") {
+		if (drag.levels)
+			setLevel(
+				drag.action,
+				drag.levels[drag.action] - dy * voltsPerPixel,
+				drag.levels,
+			);
+	} else if (drag.action === "cursor")
+		cursor = Math.min(first + span - 1, index);
 	else if (
 		drag.previous &&
 		lock.getAttribute("aria-pressed") === "true" &&
@@ -687,7 +835,7 @@ function updatePointer(e: PointerEvent) {
 		if (index === a) return;
 		region = { start: Math.min(a, index), end: Math.max(a, index) };
 	}
-	draw();
+	if (!vertical(drag.action)) draw();
 	if (e.pointerType === "touch") {
 		const rect = trace.getBoundingClientRect(),
 			ctx = loupe.getContext("2d");
@@ -728,11 +876,15 @@ trace.onpointerdown = (e) => {
 		anchor,
 		action,
 		previous: region,
+		levels: volts,
 		cursor,
 		moved: false,
 	};
-	trace.dataset.tool =
-		action === "position" ? "position" : action === "pan" ? "moving" : "resize";
+	trace.dataset.tool = vertical(action)
+		? "position"
+		: action === "pan"
+			? "moving"
+			: "resize";
 };
 trace.onpointermove = (e) => {
 	if (drag) {
@@ -740,20 +892,19 @@ trace.onpointermove = (e) => {
 		return;
 	}
 	const action = tool(e);
-	trace.dataset.tool =
-		action === "position"
-			? "position"
-			: action === "pan"
-				? "pan"
-				: action === "range"
-					? "select"
-					: "resize";
+	trace.dataset.tool = vertical(action)
+		? "position"
+		: action === "pan"
+			? "pan"
+			: action === "range"
+				? "select"
+				: "resize";
 };
 trace.onpointerup = (e) => {
 	if (!drag || drag.id !== e.pointerId) return;
 	updatePointer(e);
 	loupe.hidden = true;
-	if (!drag.moved && drag.action !== "position") {
+	if (!drag.moved && !vertical(drag.action)) {
 		cursor = first + Math.min(span - 1, Math.round(fraction(e) * span));
 		draw();
 	}
@@ -765,6 +916,8 @@ trace.onpointercancel = trace.onlostpointercapture = (e) => {
 	loupe.hidden = true;
 	if (drag.channel >= 0) shifts[drag.channel] = drag.shift;
 	region = drag.previous;
+	volts = drag.levels;
+	updateLevels();
 	cursor = drag.cursor;
 	first = drag.origin;
 	drag = undefined;

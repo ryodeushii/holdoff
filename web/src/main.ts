@@ -61,6 +61,9 @@ function settingsBar() {
 		}
 }
 function controls() {
+	const name = node("#name");
+	name.hidden = running;
+	if (!running) name.textContent = displayed?.name ?? "";
 	const busy = !!controller;
 	run.textContent = busy ? "Stop" : "Run";
 	run.dataset.busy = String(busy);

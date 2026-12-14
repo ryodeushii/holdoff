@@ -54,6 +54,8 @@ Drag the channel labels at the left of the plot to move traces independently. Do
 
 Drag A or B to resize a selection. **Lock Δt** slides both together. The table shows readings at A and B, their difference and average slope per millisecond. At the end of the record, B has no sample and reads `—`. The reciprocal interval is distinct from frequency, which uses complete rising-edge cycles at the local midpoint. Duty uses those same cycles. Both are estimates for periodic signals. On raw scope inputs, signals at or below ¼ division peak-to-peak have no frequency or duty reading.
 
+Choose **ΔV CH1** through **ΔV CH4** to add horizontal voltage cursors alongside the time cursors. Drag the Y1 and Y2 tabs on the right, or type exact levels in volts. ΔV is their absolute separation at the probe. **Lock ΔV** moves both together. **Use min/max** resets them to the selection or visible interval and unlocks them; a flat or empty interval starts at ±1 division. They stay at fixed voltage levels during acquisition and follow the channel when you reposition it. **ΔV off** removes them. JSON sessions preserve both levels and the lock.
+
 ### Native comparison and checks
 
 In `web/`, use `pnpm check`, `pnpm test` and `pnpm build`. From the repository root, `cargo run --locked --bin usb-latency -- BUS:DEVICE` times 20 identity reads, and `cargo run --locked --bin dual -- BUS:DEVICE` measures 100 acquisitions at the default CH3 + CH4 settings. Stop the browser first. A display skip means a newer record arrived before paint, not a count of missed edges.

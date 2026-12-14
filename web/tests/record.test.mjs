@@ -9,6 +9,7 @@ const view = {
 	shifts: [0.5, -0.5, 0, 0, 0],
 	math: "0-1",
 	region: { start: 0, end: 4096 },
+	voltage: { channel: 4, y1: -0.125, y2: 2, locked: true },
 };
 
 test("offline session restores voltage gaps, raw view bytes, math and one-past-end cursors", () => {
@@ -21,6 +22,27 @@ test("offline session restores voltage gaps, raw view bytes, math and one-past-e
 	assert.deepEqual(restored.frame.values, frame.values);
 	assert.equal(restored.frame.raw.getUint8(0), 37);
 	assert.equal(restored.frame.raw.byteLength, 8192);
+});
+test("voltage cursors require a recorded input and finite levels, older sessions still open", () => {
+	const frame = demo();
+	for (const override of [{ channel: 2 }, { y1: Infinity }, { y2: "0" }]) {
+		assert.throws(
+			() =>
+				load(
+					serialize(frame, {
+						...view,
+						voltage: { ...view.voltage, ...override },
+					}),
+					"invalid.json",
+				),
+			/Invalid/,
+		);
+	}
+	assert.equal(
+		load(serialize(frame, { ...view, voltage: undefined }), "old.json").view
+			.voltage,
+		undefined,
+	);
 });
 test("selected CSV round-trips timing, physical lanes and missing samples", () => {
 	const frame = demo();
