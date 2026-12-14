@@ -20,6 +20,7 @@
   <div class="actions">
     <button id="open">Open</button><input id="file" type="file" hidden accept=".csv,.json">
     <button id="save" disabled>Save</button>
+    <button id="generator">Generator</button>
     <button id="device">Device</button>
   </div>
 </header>
@@ -133,11 +134,34 @@
 <dialog id="hardware">
   <h2>6204BD · V1.00 / E005</h2><p id="identity">Check the board and calibration markers without starting capture.</p>
   <button id="verify">Check connection</button><button id="forget">Release device</button>
-  <hr><h3>Generator loopback</h3>
-  <p>One 64-cycle sine burst at nominal 1 kHz, 1 Vpp, zero offset. Replaces the generator waveform. Use a direct BNC cable to CH3 and the ×1 compensation probe on CH4 only. Disconnect all other circuits.</p>
-  <label><input id="wired" type="checkbox"> I verified the wiring and board revision</label>
-  <p>If interrupted, unplug USB power before changing cables.</p>
-  <div class="actions"><button data-close>Close</button><button id="burst" disabled>Send one burst</button></div>
+  <div class="actions"><button data-close>Close</button></div>
+</dialog>
+<dialog id="generator-panel" aria-labelledby="generator-title">
+  <form id="generator-form">
+    <h2 id="generator-title">Signal generator</h2>
+    <div class="wave-caption"><strong>Single burst</strong><span>Preview · 2 cycles</span></div>
+    <svg viewBox="0 0 512 120" role="img" aria-label="Requested waveform centered on zero volts, full scale plus or minus 0.5 V">
+      <path d="M0 10H512M0 110H512M64 0V120M128 0V120M192 0V120M256 0V120M320 0V120M384 0V120M448 0V120" stroke="var(--edge)"/>
+      <path d="M0 60H512" stroke="var(--muted)" stroke-dasharray="4 5"/>
+      <path id="wave-preview" fill="none" stroke="var(--c3)" stroke-width="2"/>
+    </svg>
+    <output id="wave-summary" aria-live="polite"></output>
+    <div class="timing">
+      <label>Waveform<select id="shape"></select></label>
+      <label>Frequency (Hz)<input id="frequency" type="number" min="500" max="4000" step="1" required></label>
+      <label>Amplitude (Vpp)<input id="amplitude" type="number" min="0.3" max="1" step="any" required></label>
+      <label>DC offset (V)<input id="offset" type="number" min="-0.35" max="0.35" step="any" required></label>
+      <label>Burst cycles<input id="cycles" type="number" min="24" max="250" step="1" required></label>
+      <button type="button" id="generator-reset">Restore 1 kHz sine</button>
+    </div>
+    <p>500–4,000 Hz · 0.3–1 Vpp · ±0.5 V nominal peaks. Sending replaces the generator waveform.</p>
+    <label class="wiring"><input id="loopback" type="checkbox"> Also capture loopback on CH3</label>
+    <p id="external-info">Output only · No scope inputs required. Check the receiving device’s input limits. Actual peaks can exceed the preview.</p>
+    <p id="generator-offline" hidden>Preview only. Sending requires WebUSB in Chromium on HTTPS or localhost.</p>
+    <label class="wiring" id="loopback-wiring" hidden><input id="wired" type="checkbox"> Output wired directly to CH3, ×1 compensation probe on CH4 and no other circuits.</label>
+    <p>Use Stop to cancel. If interrupted, unplug USB power before changing cables.</p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="button" id="burst" disabled>Send one burst</button></div>
+  </form>
 </dialog>
 <dialog id="exports"><h2>Save displayed frame</h2><p id="save-info"></p><div class="actions"><button id="session">Session</button><button id="csv">CSV</button><button id="png">Plot PNG</button><button data-close>Close</button></div></dialog>
 </body>

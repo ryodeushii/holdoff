@@ -61,6 +61,19 @@ On the repaired V1.00/E005 unit, four enabled inputs at 16,384 samples each fill
 
 For a full RAM transfer only, start at `(end + 8) & 0xfff8` for both triggered and untriggered records. With CH4 rising-edge Normal and with Auto on idle CH3, each complete CH4 half-period was within one sample of 500 µs at 200 µs/div, 500 µs/div and 10 ms/div. Measured frequency was 999.9–1,000.0 Hz. At the slowest setting the record covered 655.36 ms. Auto still excludes the first 16 slots when no edge fired. These checks do not establish timing accuracy on other FPGA revisions or absolute voltage calibration.
 
+## Generator waveform checks
+
+On V1.00/E005, the generator fed CH3 directly. CH4 triggered on the compensation output. The browser used a 4,096-point signed waveform table with fixed nominal 1 Vpp gain and encoded amplitude and offset in the table. The 1 kHz sine requested 1 Vpp at zero offset for 64 cycles. The other shapes requested 2 kHz, 0.5 Vpp and +0.125 V offset for 96 cycles.
+
+| Shape | CH3 frequency | CH3 minimum | CH3 maximum |
+| --- | ---: | ---: | ---: |
+| Sine | 1,000.8 Hz | −0.512 V | 0.523 V |
+| Square | 2,003.2 Hz | −0.123 V | 0.399 V |
+| Triangle | 2,002.1 Hz | −0.123 V | 0.390 V |
+| Rising ramp | 2,000.6 Hz | −0.131 V | 0.390 V |
+
+CH3 returned to idle after each run. The square wave returned to baseline partway through the record. These short captures do not establish cycle count, output accuracy under load or independent calibration. Output-only mode does not measure the signal.
+
 ## Roll at 25 kS/s
 
 On V1.00/E005, the [driver's roll command](https://github.com/DKrepsky/hantek6xx4-lib/blob/bc11c4902b81b7f04facdbda8eeb0443237ee4c8/crates/hantek6xx4-lib/src/scope.rs#L378-L436) kept sampling across multiple RAM laps at 10 ms/div. With all inputs enabled and 1 kHz compensation on CH4, the native trial returned 50,378 samples per input across 78 reads. All 4,029 complete half-cycles lasted 12 or 13 samples.

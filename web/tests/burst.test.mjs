@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { burst } from "../src/burst.ts";
+import { burst, preset } from "../src/burst.ts";
 
 const off = [0x30, 0, 1, 0];
 const launch = [0x34, 0, 0x45, 0];
@@ -27,6 +27,7 @@ function fixture({
 	const commands = [];
 	const captures = [];
 	const reports = [];
+	const states = [];
 	let output = false;
 	let launched = false;
 	let trimReads = 0;
@@ -92,15 +93,22 @@ function fixture({
 		commands,
 		captures,
 		reports,
+		states,
 		get trimReads() {
 			return trimReads;
 		},
 		get output() {
 			return output;
 		},
-		run: () =>
-			burst(device, offset, gain, controller.signal, (line) =>
-				reports.push(line),
+		run: (settings = preset) =>
+			burst(
+				device,
+				offset,
+				gain,
+				controller.signal,
+				(line) => reports.push(line),
+				settings,
+				(state) => states.push(state),
 			),
 	};
 }
@@ -116,6 +124,7 @@ test("returns the CH4-triggered frame between verified idle captures and uses th
 		[false, true, false],
 	);
 	assert.equal(result, f.captures[1].data);
+	assert.deepEqual(f.states, ["Off", "Active", "Off"]);
 	const commands = dds(f);
 	assert.deepEqual(commands.slice(0, 2), [off, [0x34, 0, 5, 0]]);
 	assert.deepEqual(
@@ -143,6 +152,90 @@ test("returns the CH4-triggered frame between verified idle captures and uses th
 	assert.equal(f.output, false);
 });
 
+test("unsafe levels, short or unbounded bursts and invalid frequencies cannot touch USB", async () => {
+	for (const change of [
+		{ vpp: 1.01 },
+		{ vpp: 0.1 },
+		{ offset: 0.001 },
+		{ offset: NaN },
+		{ vpp: NaN },
+		{ shape: "Unknown" },
+		{ hz: 0 },
+		{ hz: 4001 },
+		{ hz: 501.5 },
+		{ cycles: 47 },
+		{ cycles: 251 },
+		{ cycles: Infinity },
+		{ hz: 500, cycles: 126 },
+	]) {
+		const f = fixture();
+		await assert.rejects(
+			f.run({ ...preset, ...change }),
+			/peaks|cycles|amplitude|frequency|waveform/i,
+		);
+		assert.deepEqual(f.commands, []);
+	}
+});
+
+test("signed tables encode offset, amplitude and shape while the DDS times the burst", async () => {
+	for (const [shape, quarterCodes] of [
+		["Square", [-1536, -1536, 511, 511]],
+		["Triangle", [511, -512, -1536, -512]],
+		["Ramp", [511, 0, -512, -1024]],
+	]) {
+		const f = fixture();
+		await f.run({
+			...preset,
+			shape,
+			hz: 2000,
+			cycles: 96,
+			vpp: 0.5,
+			offset: 0.125,
+		});
+		const cmds = dds(f);
+		const params = new DataView(Uint8Array.from(cmds[2]).buffer);
+		assert.equal(params.getUint16(14, true), 95);
+		assert.equal(
+			params.getUint32(2, true),
+			Number(((2000n << 48n) * 2048n) / 409400000000n),
+		);
+		const table = new DataView(
+			Uint8Array.from(
+				cmds.filter((c) => c[0] === 0x32).flatMap((c) => c.slice(2)),
+			).buffer,
+		);
+		assert.deepEqual(
+			[0, 2048, 4096, 6144].map((pos) => table.getInt16(pos, true)),
+			quarterCodes,
+		);
+		assert.equal(f.output, false);
+	}
+});
+
+test("output only never arms inputs or requires a loopback signal", async () => {
+	const f = fixture({
+		initialSignal: true,
+		missingTrigger: true,
+		missingLoopback: true,
+	});
+	assert.equal(await f.run({ ...preset, loopback: false }), undefined);
+	assert.deepEqual(f.captures, []);
+	assert.deepEqual(
+		f.commands.filter(([op]) => op < 0x30),
+		[[12, 0]],
+	);
+	assert.deepEqual(f.states, ["Off", "Active", "Off"]);
+	assert.deepEqual(dds(f).at(-1), off);
+});
+test("standalone output checks the FPGA and shuts down on cancellation", async () => {
+	const g = { ...preset, loopback: false };
+	const wrong = fixture({ version: 0xe004 });
+	await assert.rejects(wrong.run(g), /E005/);
+	assert.deepEqual(dds(wrong), []);
+	const f = fixture({ cancelAtLaunch: true });
+	await assert.rejects(f.run(g), { name: "AbortError" });
+	assert.deepEqual(dds(f).slice(-2), [launch, off]);
+});
 test("E005 is required before any DDS write or trim read", async () => {
 	const f = fixture({ version: 0xe004 });
 	await assert.rejects(f.run(), /E005/);
@@ -209,5 +302,6 @@ test("a failed shutdown overrides cancellation and reports the unknown output st
 	const f = fixture({ cancelAtLaunch: true, stopFails: true });
 	await assert.rejects(f.run(), /output state unknown/i);
 	assert.ok(f.reports.some((line) => /output state unknown/i.test(line)));
+	assert.equal(f.states.at(-1), "Unknown");
 	assert.deepEqual(dds(f).at(-1), off);
 });

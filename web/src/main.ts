@@ -1,7 +1,8 @@
 import { acquire } from "./acquire.ts";
-import { burst } from "./burst.ts";
+import { burst, type Generator } from "./burst.ts";
 import { describe, describeInputs, editor, suggest } from "./controls.ts";
 import { createRecording } from "./disk.ts";
+import { generator } from "./generator.ts";
 import { MiB, type RawRecord } from "./history.ts";
 import { library } from "./library.ts";
 import { playback } from "./playback.ts";
@@ -26,8 +27,7 @@ const run = button("run"),
 	save = button("save");
 const hardware = node<HTMLDialogElement>("#hardware"),
 	exportsDialog = node<HTMLDialogElement>("#exports");
-const file = node<HTMLInputElement>("#file"),
-	wired = node<HTMLInputElement>("#wired");
+const file = node<HTMLInputElement>("#file");
 const available = window.isSecureContext && !!navigator.usb;
 let selected: USBDevice | undefined;
 let settings = defaults;
@@ -99,7 +99,8 @@ function controls() {
 		button("demo").disabled =
 			busy;
 	button("forget").disabled = !selected || busy;
-	button("burst").disabled = !available || !wired.checked || busy;
+	button("generator").disabled =
+		busy || button("generator").dataset.output === "Unknown";
 	button("library").disabled = busy;
 	button("trigger").disabled = setup.disabled = busy && (!running || recording);
 	undo.disabled = !previous.length || setup.disabled;
@@ -155,7 +156,7 @@ function stop() {
 	report("Releasing the scope…", "Stopping");
 	controls();
 }
-type Action = "run" | "single" | "autoset" | "check" | "burst";
+type Action = "run" | "single" | "autoset" | "check" | Generator;
 async function start(action: Action, diskLimit = 0) {
 	if (controller || !available) return;
 	deck.pause();
@@ -167,12 +168,14 @@ async function start(action: Action, diskLimit = 0) {
 	const session = controller;
 	running = action === "run";
 	controls();
-	const s =
-		action === "burst"
-			? defaults
-			: action === "autoset"
-				? { ...settings, auto: true }
-				: settings;
+	const output = typeof action === "object" ? action : undefined;
+	const generatorButton = button("generator");
+	if (output) generatorButton.textContent = "Checking…";
+	const s = output
+		? defaults
+		: action === "autoset"
+			? { ...settings, auto: true }
+			: settings;
 	let frames = 0,
 		skips = 0,
 		windowStart = 0;
@@ -215,10 +218,9 @@ async function start(action: Action, diskLimit = 0) {
 		);
 		times.push(elapsed);
 		if (!running)
-			stats.textContent =
-				action === "burst"
-					? "64 cycles · CH3 loopback"
-					: `Single record · ${elapsed.toFixed(1)} ms`;
+			stats.textContent = output
+				? `${output.shape} · ${output.hz} Hz · ${output.vpp} Vpp · ${output.offset} V offset · ${output.cycles} cycles`
+				: `Single record · ${elapsed.toFixed(1)} ms`;
 		else if (frames === 1 || times.length % 10 === 0) {
 			const sorted = times.toSorted((a, b) => a - b),
 				n = sorted.length;
@@ -266,15 +268,20 @@ async function start(action: Action, diskLimit = 0) {
 				? undefined
 				: async (offset, gain) => {
 						if (session.signal.aborted) return;
-						if (action === "burst") {
+						if (output) {
 							const samples = await burst(
 								device,
 								offset,
 								gain,
 								session.signal,
 								progress,
+								output,
+								(state) => {
+									generatorButton.dataset.output = state;
+									generatorButton.textContent = `Output: ${state}`;
+								},
 							);
-							await capture(samples, 0, true);
+							if (samples) await capture(samples, 0, true);
 						} else
 							await acquire(
 								device,
@@ -288,18 +295,27 @@ async function start(action: Action, diskLimit = 0) {
 					},
 		);
 		if (device !== selected)
-			throw new Error("Scope disconnected. Select it again to resume.");
+			throw new Error(
+				output
+					? "Generator disconnected. Unplug USB power before changing cables."
+					: "Scope disconnected. Select it again to resume.",
+			);
 		if (writer) await writer.finish();
 		const identity = `6000 / V1.00 · Offset ${result.offset ? "present" : "missing"} · Gain ${result.gain ? "present" : "missing"} · USB median ${result.median.toFixed(2)} ms / p95 ${result.p95.toFixed(2)} ms`;
 		node("#identity").textContent = identity;
 		if (action === "check")
 			report(identity, result.offset && result.gain ? "Checked" : "Error");
-		else {
+		else if (output && !output.loopback) {
+			report(
+				`Output-off command sent · ${output.shape} · ${output.hz} Hz · ${output.vpp} Vpp · ${output.cycles} cycles requested · No input capture.`,
+				"Stopped",
+			);
+		} else {
 			const summary = s.roll
 				? `Roll · ${frames} ${frames === 1 ? "block" : "blocks"}`
 				: `${frames} complete`;
 			let message = `${summary} · Scope released.`;
-			if (action === "burst") message += " Output off.";
+			if (output) message += " Output off · CH3 idle.";
 			if (writer)
 				message += ` Saved ${(savedBytes / MiB).toFixed(2)} MiB locally.`;
 			if (reachedLimit) message += " Disk limit reached.";
@@ -333,6 +349,8 @@ async function start(action: Action, diskLimit = 0) {
 		else failure(error);
 	} finally {
 		flush();
+		if (output && generatorButton.dataset.output !== "Unknown")
+			generatorButton.textContent = "Generator";
 		controller = undefined;
 		running = false;
 		recording = false;
@@ -357,7 +375,6 @@ button("check").onclick = button("verify").onclick = () => {
 	void start("check");
 };
 button("device").onclick = () => {
-	wired.checked = false;
 	controls();
 	hardware.showModal();
 };
@@ -370,13 +387,10 @@ button("forget").onclick = () => {
 		"Ready",
 	);
 };
-wired.onchange = controls;
-button("burst").onclick = () => {
-	if (!wired.checked) return;
-	wired.checked = false;
-	hardware.close();
-	void start("burst");
-};
+button("generator").onclick = generator(
+	available,
+	(settings) => void start(settings),
+);
 for (const close of document.querySelectorAll<HTMLButtonElement>(
 	"[data-close]",
 ))

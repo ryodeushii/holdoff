@@ -1,5 +1,6 @@
-import { acquire, send } from "./acquire.ts";
+import { acquire, query, send } from "./acquire.ts";
 import { transfer } from "./probe.ts";
+import profile from "./profile.json" with { type: "json" };
 import { decode, defaults, type Settings } from "./settings.ts";
 
 const off = [0x30, 0, 1, 0];
@@ -10,7 +11,65 @@ const idleSettings = { ...defaults, auto: true };
 
 type CapturedFrame = { raw: DataView; triggered: boolean };
 
-async function parameters(device: USBDevice) {
+export const shapes = ["Sine", "Square", "Triangle", "Ramp"] as const;
+export type Generator = {
+	loopback: boolean;
+	shape: (typeof shapes)[number];
+	hz: number;
+	vpp: number;
+	offset: number;
+	cycles: number;
+};
+
+export const preset: Generator = {
+	loopback: true,
+	shape: "Sine",
+	hz: 1000,
+	vpp: 1,
+	offset: 0,
+	cycles: 64,
+};
+
+export function durationMs(g: Generator) {
+	if (typeof g.loopback !== "boolean")
+		throw new Error("Choose an output mode.");
+	if (!shapes.includes(g.shape))
+		throw new Error("Choose a supported waveform.");
+	if (!Number.isInteger(g.hz) || g.hz < 500 || g.hz > 4000)
+		throw new Error("Frequency must be 500–4,000 whole Hz.");
+	if (!Number.isFinite(g.vpp) || g.vpp < 0.3 || g.vpp > 1)
+		throw new Error("Amplitude must be 0.3–1 Vpp.");
+	if (!Number.isFinite(g.offset) || Math.abs(g.offset) + g.vpp / 2 > 0.5)
+		throw new Error(
+			"Keep both peaks within ±0.5 V. Reduce amplitude or offset.",
+		);
+	const min = Math.ceil((g.hz * 48) / 1000),
+		max = Math.min(250, Math.floor(g.hz / 4));
+	if (!Number.isInteger(g.cycles) || g.cycles < min || g.cycles > max)
+		throw new Error(`Use ${min}–${max} whole cycles at ${g.hz} Hz.`);
+	return (1000 * g.cycles) / g.hz;
+}
+
+export function voltage(g: Generator, phase: number) {
+	let y: number;
+	switch (g.shape) {
+		case "Sine":
+			y = Math.sin(2 * Math.PI * phase);
+			break;
+		case "Square":
+			y = phase < 0.5 ? 1 : -1;
+			break;
+		case "Triangle":
+			y = 1 - 4 * Math.abs(phase - 0.5);
+			break;
+		case "Ramp":
+			y = 2 * phase - 1;
+			break;
+	}
+	return g.offset + (g.vpp * y) / 2;
+}
+
+async function parameters(device: USBDevice, g: Generator) {
 	const { status, data } = await transfer(
 		device.controlTransferIn(
 			{
@@ -32,11 +91,11 @@ async function parameters(device: USBDevice) {
 	const bytes = new Uint8Array(28);
 	const view = new DataView(bytes.buffer);
 	bytes[0] = 0x35;
-	const increment = ((1000n << 48n) * 2048n) / 409400000000n;
+	const increment = ((BigInt(g.hz) << 48n) * 2048n) / 409400000000n;
 	view.setBigUint64(2, increment, true); // The next field replaces the top 16 bits.
 	view.setUint32(8, 1 << 22, true);
 	view.setUint16(12, (500 * 2048 * trim) / (3500 * 1024), true);
-	bytes[14] = 63; // 64 hardware-timed cycles, independent of host timing.
+	bytes[14] = g.cycles - 1;
 	view.setUint32(16, 1 << 21, true);
 	view.setUint16(20, 1023, true);
 	bytes[26] = 1;
@@ -74,11 +133,17 @@ export async function burst(
 	gain: DataView,
 	signal: AbortSignal,
 	report: (text: string) => void,
-): Promise<DataView> {
+	g: Generator,
+	outputState: (state: "Active" | "Off" | "Unknown") => void,
+): Promise<DataView | undefined> {
+	const duration = durationMs(g);
+	signal.throwIfAborted();
 	async function disable() {
 		try {
 			await send(device, off);
+			outputState("Off");
 		} catch (cause) {
+			outputState("Unknown");
 			const message =
 				"DDS shutdown failed; output state unknown. Disconnect the scope's USB power.";
 			report(message);
@@ -121,57 +186,83 @@ export async function burst(
 		report(`${when}: CH3 idle (${amplitude.toFixed(3)} Vpp).`);
 	}
 
-	// The probe has verified V1.00/calibration; acquire checks E005 before the hook.
-	await verifyIdle("Before", disable);
+	// Standalone output checks the same FPGA without configuring any inputs.
+	if (g.loopback) await verifyIdle("Before", disable);
+	else {
+		const version = await query(device, profile.reset, 2);
+		if (version.getUint16(0, true) !== profile.fpga)
+			throw new Error("Expected FPGA E005. Generator stopped.");
+		await disable();
+	}
 	signal.throwIfAborted();
-	const params = await parameters(device);
+	const params = await parameters(device, g);
 	let touched = false;
 	async function write(bytes: number[] | Uint8Array<ArrayBuffer>) {
 		signal.throwIfAborted();
 		await send(device, bytes);
 	}
 
-	let active: CapturedFrame;
-	try {
-		active = await capture(defaults, async () => {
-			signal.throwIfAborted();
-			touched = true;
-			await write(burstMode);
-			await write(params);
-			await write([0x33, 0, 0xff, 0x0f]);
-			const packet = new Uint8Array(502);
-			const waveform = new DataView(packet.buffer);
-			packet[0] = 0x32;
-			for (let start = 0; start < points; start += 250) {
-				const count = Math.min(points - start, 250);
-				packet[1] = count;
-				for (let i = 0; i < count; i++) {
-					const phase = (2 * Math.PI * (start + i)) / points;
-					const code = Math.trunc(2048 - 2047 * Math.sin(phase)) - 2048;
-					waveform.setInt16(2 + 2 * i, code, true);
-				}
-				await write(packet.subarray(0, 2 + 2 * count));
+	let active: CapturedFrame | undefined;
+	let launched = 0;
+	async function fire() {
+		signal.throwIfAborted();
+		touched = true;
+		await write(burstMode);
+		await write(params);
+		await write([0x33, 0, 0xff, 0x0f]);
+		const packet = new Uint8Array(502);
+		const waveform = new DataView(packet.buffer);
+		packet[0] = 0x32;
+		for (let start = 0; start < points; start += 250) {
+			const count = Math.min(points - start, 250);
+			packet[1] = count;
+			for (let i = 0; i < count; i++) {
+				// Keep the verified 1 Vpp gain and midpoint. Encode both level and
+				// offset in the signed table; full scale is ±0.5 V nominal.
+				const code =
+					Math.trunc(2048 - 4094 * voltage(g, (start + i) / points)) - 2048;
+				waveform.setInt16(2 + 2 * i, code, true);
 			}
-			report("Launching 64 cycles at 1 kHz; waiting for CH4 rising edge…");
-			await write([0x30, 0, 0, 0]);
-			await write([0x34, 0, 0x45, 0]);
-			await write(burstMode);
-			await delay(5);
-		});
+			await write(packet.subarray(0, 2 + 2 * count));
+		}
+		report(`Output · ${g.shape} · ${g.hz} Hz · ${g.cycles} cycles`);
+		outputState("Active");
+		await write([0x30, 0, 0, 0]);
+		await write([0x34, 0, 0x45, 0]);
+		launched = performance.now();
+		await write(burstMode);
+		if (g.loopback) await delay(5);
+	}
+	try {
+		if (g.loopback) active = await capture(defaults, fire);
+		else await fire();
+		signal.throwIfAborted();
+		// Readback can finish before the hardware cycle counter. Don't truncate it.
+		const remaining = duration - (performance.now() - launched);
+		if (remaining > 0) {
+			const wait = Promise.withResolvers<void>();
+			const timer = setTimeout(wait.resolve, remaining);
+			const cancel = () => wait.resolve();
+			signal.addEventListener("abort", cancel, { once: true });
+			await wait.promise;
+			signal.removeEventListener("abort", cancel);
+			clearTimeout(timer);
+		}
 	} finally {
 		if (touched) {
 			await disable();
-			if (!signal.aborted) {
+			if (g.loopback && !signal.aborted) {
 				await delay(80);
 				await verifyIdle("After");
 			}
 		}
 	}
 	signal.throwIfAborted();
+	if (!active) return;
 	if (!active.triggered)
 		throw new Error("Burst capture did not trigger on CH4.");
 	const amplitude = loopbackAmplitude(active.raw, defaults, active.triggered);
-	if (amplitude < 0.2)
+	if (amplitude < Math.max(idleLimit, g.vpp * 0.5))
 		throw new Error(
 			`CH3 did not capture the burst (${amplitude.toFixed(3)} Vpp).`,
 		);

@@ -42,7 +42,12 @@ Install the native build prerequisites above and Node 24 or newer. From `web/`, 
 
 **Samples per input** selects 4,096 (default), 8,192 or 16,384 points. At 200 µs/div those cover 3.2768, 6.5536 or 13.1072 ms. At 10 ms/div the longest record covers 655.36 ms. Larger records take longer to acquire and transfer. The center marker is the nominal trigger position. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration. Hardware coverage varies by profile.
 
-**Device → Generator loopback** is separate from Run. It requires a direct BNC cable from generator to CH3, the compensation probe on CH4 and an explicit wiring confirmation. It requests a single 64-cycle, nominal 1 Vpp, 1 kHz sine burst, replaces the generator table, sends output-off and checks CH3 afterward. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output.
+**Generator** sends one finite burst independently of Run. Preview a sine, square, triangle or rising ramp. Set 500–4,000 Hz, 0.3–1 Vpp and a DC offset that keeps both nominal peaks within ±0.5 V. Use 48–250 ms of whole cycles, up to 250 cycles. The preview shows requested values, not a measurement. Check the receiving device's voltage limits and loading. Actual peaks can exceed the nominal levels.
+
+- **Send one burst** replaces the waveform table and drives the output without arming scope inputs or replacing capture history. The app sends output-off afterward but cannot measure shutdown in this mode.
+- **Also capture loopback on CH3** requires generator OUT directly connected to CH3, a ×1 compensation probe on CH4 and no other circuits. Confirm the wiring and choose **Send and capture**. The app checks CH3 before and after the burst and captures a short window on a CH4 rising edge. This does not verify the full burst length.
+
+**Stop** cancels the operation and requests shutdown. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output. **Restore 1 kHz sine** returns to the original 64-cycle, 1 Vpp, zero-offset preset without sending anything.
 
 Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a new capture, replaces the current unpinned history and shows proposed changes to the input ranges, timebase and trigger. Cancel leaves the settings unchanged.
 

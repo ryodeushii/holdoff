@@ -584,6 +584,63 @@ header small {
 	color: var(--c4);
 	border-color: var(--c4);
 }
+#generator {
+	min-width: 103px;
+	color: var(--c4);
+}
+#generator[data-output="Active"]:disabled,
+#generator[data-output="Unknown"] {
+	opacity: 1;
+	color: #ff9288;
+}
+#generator-panel {
+	width: min(95vw, 560px);
+	padding: 18px;
+}
+#generator-form svg {
+	display: block;
+	width: 100%;
+	background: var(--base);
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	margin: 6px 0;
+}
+.wave-caption,
+.wiring {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-size: 13px;
+}
+.wave-caption {
+	justify-content: space-between;
+}
+#wave-summary {
+	display: block;
+	min-height: 2.5em;
+	color: var(--c3);
+}
+#wave-summary[data-error] {
+	color: #ff9288;
+}
+#generator-reset {
+	align-self: end;
+	color: var(--muted);
+}
+.wiring {
+	line-height: 1.45;
+}
+.wiring[hidden] {
+	display: none;
+}
+@media (max-width: 540px) {
+	header .actions {
+		flex-wrap: wrap;
+	}
+	#generator {
+		min-width: 0;
+	}
+}
 .notice {
 	background: #151412;
 	font-size: 13px;
@@ -829,6 +886,15 @@ dialog input[type="number"] {
 }
 #defaults {
 	margin-right: auto;
+}
+.wave-caption span,
+#generator-form p {
+	color: var(--muted);
+	font-size: 12px;
+}
+#generator-form .timing {
+	margin-top: 0;
+	padding-top: 10px;
 }
 #config {
 	width: min(95vw, 630px);
