@@ -2,7 +2,9 @@
 
 ## First Linux observation
 
-With a 6204BD connected, Linux reported a high-speed `04b4:8613` Cypress FX2 device and no `04b5:6cde` device. The FX2 descriptor had no manufacturer, product or serial string. A disconnect comparison is still needed to associate this device with the scope.
+Unplugging the 6204BD removed only the high-speed `04b4:8613` Cypress FX2 device. One reconnection produced two enumerations with that ID, about three seconds apart. Neither showed `04b5:6cde`. The FX2 descriptor had no manufacturer, product or serial string.
+
+After manually binding the Windows driver in a VM, the capture showed `EA`, `B3`, `B2` and `A2` requests. None completed successfully. The `A2` reads targeted `0x1580` and `0x15e0`. This does not establish that the EEPROM is blank or damaged. See [EEPROM diagnostics](eeprom.md).
 
 Configuration 1, interface 0 exposed these alternate settings:
 
@@ -28,4 +30,23 @@ The standalone Hantek driver and both bundled Windows driver variants match `04b
 5. Verify a single-channel capture against a known low-voltage signal before testing other channels or triggers.
 6. Check voltage scaling and timing independently. Keep generator testing separate from acquisition.
 
-Do not write calibration data, EEPROM or FPGA flash. Do not grant broad USB access to generic Cypress devices.
+Do not write calibration data or FPGA flash. Do not grant broad USB access to generic Cypress devices.
+
+## Boot header diagnosis
+
+This unit has a DSO6000BCD V1.00 PCB, Cypress CY7C68013A controller (U16), Microchip 24LC64 (U807) and FPGA revision E005. Two independent 8192-byte reads agreed. The first eight bytes were `20 22 06 06 6c 00 00 00`. The first four also occurred at the driver version field, `0x15f0`.
+
+The FX2 boot ROM needs a `C2` signature to load the firmware records. The remaining records decoded into ten RAM blocks and a CPU reset release. The USB descriptor in the firmware identifies `04b5:6cde`. Loading the reconstructed image into RAM restored that identity. The reconstruction is not a pristine factory dump.
+
+In this image, the driver-version request handler at RAM offset `0x03bd` stores the fixed version bytes before returning data. It uses the request's address, not a fixed version field. The vendor SDK's `dsoGetDriverVersion` selects `0x15f0`. Avoid version queries during diagnosis. Even a USB IN transaction can have persistent side effects.
+
+A plausible explanation is cross-model software. OpenHantek6022 uses the same request for [starting acquisition](https://github.com/OpenHantek/OpenHantek6022/blob/28faaa8b11ed93fac6998c3363bed6ecad0325b5/openhantek/src/hantekprotocol/controlcode.h#L53). Its [sampling command](https://github.com/OpenHantek/OpenHantek6022/blob/28faaa8b11ed93fac6998c3363bed6ecad0325b5/openhantek/src/hantekprotocol/controlStructs.cpp#L41) uses the [default address](https://github.com/OpenHantek/OpenHantek6022/blob/28faaa8b11ed93fac6998c3363bed6ecad0325b5/openhantek/src/hantekprotocol/controlcommand.h#L20). The resulting overwrite would match the observed damage. No historical capture identifies the sender. This does not imply that an unmodified installation targets this model.
+
+## RAM-booted hardware checks
+
+Both channel pairs captured 4096 samples per channel at 800 ns/sample. With rising-edge triggering on the compensation input, the generator burst appeared only on its connected channel. Output-off returned the sine input to 17 mVpp. These tests do not establish absolute calibration or simultaneous four-channel operation.
+
+| Pair | Nominal 1 kHz, 1 Vpp sine (fit) | Nominal 1 kHz, 2 Vpp compensation (median plateaus) |
+| --- | --- | --- |
+| CH1 / CH2 | 1000.3 Hz, 1.029 Vpp | 1000 Hz, 2.133 Vpp, 50% duty |
+| CH3 / CH4 | 1000.3 Hz, 1.021 Vpp | 1000 Hz, 2.112 Vpp, 50% duty |

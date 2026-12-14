@@ -2,9 +2,12 @@
 name = "open-hantek-6204bd"
 version = "0.1.0"
 edition = "2024"
+default-run = "open-hantek-6204bd"
 publish = false
-description = "Read-only USB diagnostics for Hantek 6204BD Linux development"
+description = "Linux USB discovery and experimental EEPROM diagnostics for Hantek 6204BD"
 repository = "https://github.com/ryodeushii/open-hantek-6204bd"
 
 [dependencies]
+hantek6xx4-lib = "=0.2.0"
 rusb = "0.9"
+sha2 = "0.10"

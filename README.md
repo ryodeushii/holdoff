@@ -2,7 +2,11 @@
 
 A Rust project for using the Hantek 6204BD USB oscilloscope on Linux. Independent of Hantek.
 
-**Current status: USB discovery only.** The program lists candidate devices, alternate settings and endpoints. It does not claim an interface, upload firmware, change settings or acquire samples.
+The default probe only lists USB candidates, alternate settings and endpoints. It does not claim an interface or upload firmware. A separate experimental loopback command uses [hantek6xx4-lib](https://github.com/DKrepsky/hantek6xx4-lib) for acquisition.
+
+The [recovery utility](docs/eeprom.md) can back up a 24LC64, boot a recognized firmware image in RAM and preview a narrowly scoped header repair. Only the explicit `repair --write-header` path intentionally writes EEPROM. Do not use it on an unidentified device.
+
+**Compatibility warning:** Do not force a 6022 driver to operate this 6204BD. A sampling command on the 6022 collides with a firmware operation that can overwrite the 6204BD boot header. See [the evidence](docs/hardware.md#boot-header-diagnosis).
 
 ## Run the probe
 
@@ -20,6 +24,25 @@ Use stable Rust with Cargo and a C toolchain. Install `libusb` and `pkgconf` on 
 | `04b5:6cde` | Matches Hantek's 6000B Windows driver. The ID does not distinguish models. |
 
 If the probe finds neither ID, compare `lsusb` before and after connection. Share only the changed line, without serial numbers. Do not load firmware based on a USB ID alone.
+
+## Generator loopback
+
+Use only a 6204BD with PCB V1.00 and FPGA E005. Connect the generator by BNC to CH1 by default or CH3 for `--ch4-cal`. Disconnect unrelated circuits. Check the current address with the probe. Create `captures/` and choose a new output file.
+
+```sh
+cargo run --locked --bin loopback -- BUS:DEVICE --enable-sine captures/ch1.csv
+```
+
+The test requests a 1 kHz sine at nominal 1 Vpp with zero offset. It measures the selected inputs before, during and after output. It sends output-off before saving the active frame. If interrupted or shutdown fails, disconnect USB power before changing cables. The loopback cannot independently calibrate the generator or the scope.
+
+For a simultaneous capture, connect a ×1 probe to the 1 kHz, 2 Vpp compensation output. Add the option matching your connections before the output filename:
+
+| Option | Generator (200 mV/div) | Compensation and rising-edge trigger (500 mV/div) |
+| --- | --- | --- |
+| `--ch2-cal` | CH1 | CH2 |
+| `--ch4-cal` | CH3 | CH4 |
+
+The CSV contains ADC codes and volts for both channels on the same time axis.
 
 ## Development
 
