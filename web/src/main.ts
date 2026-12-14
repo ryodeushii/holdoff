@@ -1,6 +1,10 @@
 import { acquire } from "./acquire.ts";
 import { burst } from "./burst.ts";
 import { describe, describeInputs, editor, suggest } from "./controls.ts";
+import { createRecording } from "./disk.ts";
+import { MiB, type RawRecord } from "./history.ts";
+import { library } from "./library.ts";
+import { playback } from "./playback.ts";
 import { filter, probe } from "./probe.ts";
 import {
 	csvText,
@@ -10,8 +14,8 @@ import {
 	serialize,
 	type View,
 } from "./record.ts";
-import { decode, defaults, intervalUs, type Settings } from "./settings.ts";
-import { node, show, snapshot } from "./workspace.ts";
+import { defaults, type Settings } from "./settings.ts";
+import { node, snapshot } from "./workspace.ts";
 
 const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
 const run = button("run"),
@@ -22,8 +26,7 @@ const run = button("run"),
 	save = button("save");
 const hardware = node<HTMLDialogElement>("#hardware"),
 	exportsDialog = node<HTMLDialogElement>("#exports");
-const history = node<HTMLInputElement>("#history"),
-	file = node<HTMLInputElement>("#file"),
+const file = node<HTMLInputElement>("#file"),
 	wired = node<HTMLInputElement>("#wired");
 const available = window.isSecureContext && !!navigator.usb;
 let selected: USBDevice | undefined;
@@ -32,11 +35,31 @@ const previous: Settings[] = [];
 let controller: AbortController | undefined;
 let restart = false;
 let running = false;
-let records: Frame[] = [];
+let recording = false;
 let displayed: Frame | undefined;
 let pending = 0;
 let offline = true;
-const limit = 100;
+const deck = playback((frame) => {
+	displayed = frame;
+	if (!controller) controls();
+}, failure);
+const storage = library(
+	(bytes) => void start("run", bytes),
+	async (info) => {
+		if (await deck.open(info)) {
+			offline = true;
+			node("#stats").textContent = "";
+			report(
+				`${info.complete ? "Saved" : "Unfinished"} recording · ${info.count} separate frames · No USB commands.`,
+				"Replay",
+			);
+		}
+	},
+);
+button("library").onclick = () => {
+	deck.pause();
+	void storage.show(settings, deck.diskId, available);
+};
 function report(message: string, state = "Connecting") {
 	node("#status").textContent = message;
 	const tag = node("#state");
@@ -76,41 +99,30 @@ function controls() {
 			busy;
 	button("forget").disabled = !selected || busy;
 	button("burst").disabled = !available || !wired.checked || busy;
-	setup.disabled = busy && !running;
+	button("library").disabled = busy;
+	setup.disabled = busy && (!running || recording);
 	undo.disabled = !previous.length || setup.disabled;
 	save.disabled = !displayed || busy;
-	history.disabled = busy || records.length < 2;
-	button("prev").disabled = history.disabled || history.valueAsNumber === 0;
-	button("next").disabled =
-		history.disabled || history.valueAsNumber === records.length - 1;
-}
-function display(index: number, reset = false, view?: View) {
-	displayed = records[index];
-	show(displayed, reset, view);
-	history.max = String(records.length - 1);
-	history.valueAsNumber = index;
-	node("#position").textContent = `${index + 1} / ${records.length}`;
-	if (!controller) controls();
+	deck.controls(busy);
 }
 function replay(frame: Frame, view?: View) {
-	records = [frame];
 	offline = true;
-	display(0, true, view);
+	deck.replay(frame, view);
 	node("#stats").textContent = "";
 	report("Offline · No USB commands.", "Replay");
 }
-history.oninput = () => display(history.valueAsNumber);
-button("prev").onclick = () => display(history.valueAsNumber - 1);
-button("next").onclick = () => display(history.valueAsNumber + 1);
 button("demo").onclick = () => replay(demo());
-button("open").onclick = () => file.click();
+button("open").onclick = () => {
+	deck.pause();
+	file.click();
+};
 file.onchange = async () => {
 	const input = file.files?.[0];
 	file.value = "";
 	if (!input) return;
 	try {
-		if (input.size > 1024 * 1024)
-			throw new Error("Choose a session or CSV up to 1 MiB.");
+		if (input.size > 4 * MiB)
+			throw new Error("Choose a session or CSV up to 4 MiB.");
 		const { frame, view } = load(await input.text(), input.name);
 		if (!controller) replay(frame, view);
 	} catch (error) {
@@ -142,27 +154,14 @@ function stop() {
 	report("Releasing the scope…", "Stopping");
 	controls();
 }
-function frameOf(
-	raw: DataView,
-	s: Settings,
-	triggered: boolean,
-	name: string,
-): Frame {
-	const enabled = s.channels.filter((c) => c.enabled);
-	return {
-		raw,
-		name,
-		triggered,
-		channels: s.channels.flatMap((c, i) => (c.enabled ? [i + 1] : [])),
-		values: decode(raw, s, triggered),
-		us: intervalUs(s),
-		ranges: enabled.map((c) => c.volts * c.probe),
-		setup: `${describeInputs(s).join(" · ")} · ${describe(s)}`,
-	};
-}
 type Action = "run" | "single" | "autoset" | "check" | "burst";
-async function start(action: Action) {
+async function start(action: Action, diskLimit = 0) {
 	if (controller || !available) return;
+	deck.pause();
+	recording = diskLimit > 0;
+	let writer: Awaited<ReturnType<typeof createRecording>> | undefined;
+	let savedBytes = 0,
+		reachedLimit = false;
 	controller = new AbortController();
 	const session = controller;
 	running = action === "run";
@@ -180,36 +179,36 @@ async function start(action: Action) {
 	const stats = node("#stats");
 	stats.textContent = "";
 	let preview: Settings | undefined;
-	function capture(raw: DataView, elapsed: number, triggered: boolean) {
+	function paintLatest() {
+		pending = 0;
+		deck.latest(offline);
+		offline = false;
+	}
+	function flush() {
+		if (!pending) return;
+		cancelAnimationFrame(pending);
+		paintLatest();
+	}
+	async function capture(raw: DataView, elapsed: number, triggered: boolean) {
 		if (session.signal.aborted) return;
-		if (!frames) node("#welcome").hidden = true;
-		const frame = frameOf(
-			raw,
-			s,
-			triggered,
-			action === "burst" ? "Loopback" : `Frame ${frames + 1}`,
-		);
 		const now = performance.now();
-		if (!frames) {
-			records = [];
-			windowStart = now - elapsed;
-		}
-		if (records.length === limit) records.shift();
-		records.push(frame);
-		frames++;
+		if (!frames) windowStart = now - elapsed;
+		const record: RawRecord = {
+			raw,
+			settings: s,
+			triggered,
+			time: performance.timeOrigin + now,
+			sequence: ++frames,
+		};
+		deck.push(record, storage.retention);
 		if (!running) session.abort();
 		if (pending) skips++;
-		else
-			pending = requestAnimationFrame(() => {
-				pending = 0;
-				display(records.length - 1, offline);
-				offline = false;
-			});
+		else pending = requestAnimationFrame(paintLatest);
 		report(
 			triggered
 				? `CH${s.source + 1} ${s.falling ? "falling" : "rising"} edge`
 				: "Untriggered · First 16 samples excluded",
-			running ? "Live" : "Captured",
+			recording ? "Recording" : running ? "Live" : "Captured",
 		);
 		times.push(elapsed);
 		if (!running)
@@ -224,6 +223,15 @@ async function start(action: Action) {
 			if (n === 100) {
 				times.length = 0;
 				windowStart = now;
+			}
+		}
+		if (recording) {
+			writer ??= await createRecording(s, diskLimit);
+			await writer.append(record);
+			savedBytes += raw.byteLength;
+			if (savedBytes + raw.byteLength > diskLimit) {
+				reachedLimit = true;
+				session.abort();
 			}
 		}
 	}
@@ -257,7 +265,7 @@ async function start(action: Action) {
 								session.signal,
 								progress,
 							);
-							capture(samples, 0, true);
+							await capture(samples, 0, true);
 						} else
 							await acquire(
 								device,
@@ -272,26 +280,26 @@ async function start(action: Action) {
 		);
 		if (device !== selected)
 			throw new Error("Scope disconnected. Select it again to resume.");
+		if (writer) await writer.finish();
 		const identity = `6000 / V1.00 · Offset ${result.offset ? "present" : "missing"} · Gain ${result.gain ? "present" : "missing"} · USB median ${result.median.toFixed(2)} ms / p95 ${result.p95.toFixed(2)} ms`;
 		node("#identity").textContent = identity;
 		if (action === "check")
 			report(identity, result.offset && result.gain ? "Checked" : "Error");
 		else {
 			report(
-				`${frames} complete · Scope released.${action === "burst" ? " Output off." : ""}`,
+				`${frames} complete · Scope released.${action === "burst" ? " Output off." : ""}${writer ? ` Saved ${(savedBytes / MiB).toFixed(2)} MiB locally.${reachedLimit ? " Disk limit reached." : ""}` : ""}`,
 				"Stopped",
 			);
 			if (action === "autoset" && frames) {
-				try {
-					preview = suggest(records[0], s);
-				} catch (error) {
-					failure(error);
-				}
+				flush();
+				if (displayed) preview = suggest(displayed, s);
 			}
 		}
 	} catch (error) {
 		restart = false;
-		node("#identity").textContent = "Check the USB connection before retrying.";
+		if (!frames)
+			node("#identity").textContent =
+				"Check the USB connection before retrying.";
 		if (
 			error instanceof DOMException &&
 			error.name === "NotFoundError" &&
@@ -304,16 +312,16 @@ async function start(action: Action) {
 			session.signal.aborted
 		)
 			report("Cancelled · Scope released.", "Stopped");
+		else if (recording && frames)
+			failure(
+				`${error instanceof Error ? error.message : String(error)} Recording interrupted. Check History for committed frames.`,
+			);
 		else failure(error);
 	} finally {
-		if (pending) {
-			cancelAnimationFrame(pending);
-			pending = 0;
-			display(records.length - 1, offline);
-			offline = false;
-		}
+		flush();
 		controller = undefined;
 		running = false;
+		recording = false;
 		controls();
 		if (preview) edit(preview, true);
 		if (restart) {
@@ -388,6 +396,7 @@ if (available) {
 		"Offline",
 	);
 window.addEventListener("pagehide", () => {
+	deck.pause();
 	restart = false;
 	controller?.abort();
 });
@@ -416,6 +425,7 @@ window.addEventListener("keydown", (e) => {
 	if (e.key === "a") autoset.click();
 });
 save.onclick = () => {
+	deck.pause();
 	node("#save-info").textContent = snapshot().region
 		? "Session saves the full frame and selection. CSV exports the selected samples."
 		: "Session saves samples and view settings. CSV exports all input voltages.";

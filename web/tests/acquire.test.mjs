@@ -31,6 +31,7 @@ function fixture({
 	sample,
 	onRead,
 	onWrite,
+	onFrame,
 } = {}) {
 	const commands = [];
 	const controller = new AbortController();
@@ -80,6 +81,7 @@ function fixture({
 				controller.signal,
 				(frame, _elapsed, triggered) => {
 					frames.push({ frame, triggered });
+					if (onFrame) return onFrame(controller);
 					controller.abort();
 				},
 				report,
@@ -132,7 +134,7 @@ test("the default keeps the native CH3 and CH4 calibration and wraps triggered R
 	assert.equal(intervalUs(defaults), 0.8);
 });
 
-test("one input at 1 µs/div uses packed samples, quad ADC and the fast routing", async () => {
+test("one input captures 8,192 packed samples at 1 µs/div using fast routing", async () => {
 	const settings = {
 		...defaults,
 		channels: defaults.channels.map((channel, ch) => ({
@@ -140,6 +142,7 @@ test("one input at 1 µs/div uses packed samples, quad ADC and the fast routing"
 			enabled: ch === 1,
 		})),
 		timeUs: 1,
+		samples: 8192,
 		source: 1,
 		level: 0,
 	};
@@ -153,16 +156,20 @@ test("one input at 1 µs/div uses packed samples, quad ADC and the fast routing"
 				bytes[0] === 8 && bytes[5] === 0x31 && bytes[3] === 4 && bytes[4] === 2,
 		),
 	);
-	assert.deepEqual(command(f, 5), [5, 0, 0, 8]);
+	const horizontal = new DataView(Uint8Array.from(command(f, 16)).buffer);
+	assert.equal(horizontal.getUint32(2, true), 2127);
+	assert.equal(horizontal.getUint32(8, true), 2052);
+	assert.deepEqual(command(f, 5), [5, 0, 0, 16]);
 	const [{ frame, triggered }] = f.frames;
-	assert.equal(frame.byteLength, 4096);
+	assert.equal(frame.byteLength, 8192);
 	const [ch2] = decode(frame, settings, triggered);
+	assert.equal(ch2.length, 8192);
 	assert.ok(Math.abs(ch2[0]) < 0.01);
-	assert.ok(ch2[1] > 2.5);
+	assert.ok(ch2[8191] > 2.5);
 	assert.equal(intervalUs(settings), 0.004);
 });
 
-test("three inputs at 10 ms/div apply per-range AC/DC, calibration, falling threshold and physical lane positions", async () => {
+test("three inputs at 10 ms/div read all 64 KiB with per-range calibration and fixed lanes", async () => {
 	const settings = {
 		...defaults,
 		channels: [
@@ -172,6 +179,7 @@ test("three inputs at 10 ms/div apply per-range AC/DC, calibration, falling thre
 			{ enabled: true, volts: 2, probe: 1, ac: false },
 		],
 		timeUs: 10_000,
+		samples: 16_384,
 		source: 2,
 		level: -2.5,
 		falling: true,
@@ -180,8 +188,8 @@ test("three inputs at 10 ms/div apply per-range AC/DC, calibration, falling thre
 	await f.run(settings);
 	assert.deepEqual(command(f, 15), [15, 0, 0x87, 0x13, 0, 0]);
 	const horizontal = new DataView(Uint8Array.from(command(f, 16)).buffer);
-	assert.equal(horizontal.getUint32(2, true), 10_740_028);
-	assert.equal(horizontal.getUint32(8, true), 10_280_000);
+	assert.equal(horizontal.getUint32(2, true), 41_460_028);
+	assert.equal(horizontal.getUint32(8, true), 41_000_000);
 	assert.deepEqual(command(f, 18), [18, 0, 53, 0, 0, 2]);
 	assert.deepEqual(command(f, 17), [17, 0, 0, 1, 0, 0]);
 	assert.deepEqual(command(f, 7).slice(2, 6), [120, 120, 112, 112]);
@@ -203,17 +211,19 @@ test("three inputs at 10 ms/div apply per-range AC/DC, calibration, falling thre
 	assert.deepEqual(command(f, 4).slice(2), [137, 19]);
 	// Quad calibration reads rows 5, 7, 7, 9; the fixture steps 16 per row.
 	assert.deepEqual(command(f, 0x1e).slice(2, 10), [223, 3, 0, 4, 1, 4, 34, 4]);
-	assert.deepEqual(command(f, 14), [14, 0, 0, 0xd0]);
-	assert.deepEqual(command(f, 5), [5, 0, 0, 32]);
+	assert.deepEqual(command(f, 14), [14, 0, 8, 0x10]);
+	assert.deepEqual(command(f, 5), [5, 0, 0, 0x80]);
 	const [{ frame, triggered }] = f.frames;
+	assert.equal(frame.byteLength, 65_536);
 	const [ch1, ch3, ch4] = decode(frame, settings, triggered);
-	assert.ok(Math.abs(ch1[0] - 0.00916) < 0.0001);
-	assert.ok(Math.abs(ch3[0] - 10.01) < 0.02);
-	assert.ok(Math.abs(ch4[0] + 4.213) < 0.01);
+	assert.equal(ch1.length, 16_384);
+	assert.ok(Math.abs(ch1[16_383] - 0.00916) < 0.0001);
+	assert.ok(Math.abs(ch3[16_383] - 10.01) < 0.02);
+	assert.ok(Math.abs(ch4[16_383] + 4.213) < 0.01);
 	assert.equal(intervalUs(settings), 40);
 });
 
-test("four-channel Auto reads from zero and leaves the stale first 16 time slots blank", async () => {
+test("full RAM Auto starts after the last word and leaves the first 16 time slots blank", async () => {
 	const settings = {
 		...defaults,
 		channels: defaults.channels.map((channel) => ({
@@ -221,18 +231,19 @@ test("four-channel Auto reads from zero and leaves the stale first 16 time slots
 			enabled: true,
 		})),
 		auto: true,
+		samples: 16_384,
 	};
 	const f = fixture({ state: 2, sample: [80, 100, 145, 180] });
 	await f.run(settings);
 	assert.deepEqual(command(f, 3), [3, 0, 1, 0]);
-	assert.deepEqual(command(f, 14), [14, 0, 0, 0]);
-	assert.deepEqual(command(f, 5), [5, 0, 0, 32]);
+	assert.deepEqual(command(f, 14), [14, 0, 8, 0x10]);
+	assert.deepEqual(command(f, 5), [5, 0, 0, 0x80]);
 	const [{ frame, triggered }] = f.frames;
 	assert.equal(triggered, false);
 	const channels = decode(frame, settings, triggered);
 	assert.equal(channels.length, 4);
 	for (const samples of channels) {
-		assert.equal(samples.length, 4096);
+		assert.equal(samples.length, 16_384);
 		assert.ok(samples.subarray(0, 16).every(Number.isNaN));
 		assert.ok(Number.isFinite(samples[16]));
 	}
@@ -302,6 +313,38 @@ test("Stop during a USB read drains the response without delivering a frame", as
 	await f.run();
 	assert.equal(f.frames.length, 0);
 	assert.deepEqual(f.commands.at(-1), stop);
+});
+
+test("acquisition does not rearm while the previous frame is being stored", async () => {
+	const started = Promise.withResolvers();
+	const saved = Promise.withResolvers();
+	const f = fixture({
+		async onFrame(controller) {
+			started.resolve();
+			await saved.promise;
+			controller.abort();
+		},
+		onWrite(bytes, controller) {
+			if (bytes[0] === 3 && bytes[2] === 0 && f.frames.length)
+				controller.abort();
+		},
+	});
+	const run = f.run();
+	await Promise.race([started.promise, run]);
+	await new Promise(setImmediate);
+	saved.resolve();
+	await run;
+	assert.deepEqual(
+		f.commands.filter(([cmd]) => cmd === 3),
+		[[3, 0, 0, 0], stop],
+	);
+});
+
+test("unsupported capture depth is rejected before sending USB commands", async () => {
+	const f = fixture();
+	for (const samples of [undefined, 0, 12_288, 16_385])
+		await assert.rejects(f.run({ ...defaults, samples }), /sample depth/i);
+	assert.deepEqual(f.commands, []);
 });
 
 test("invalid trigger settings cannot write configuration", async () => {

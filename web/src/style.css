@@ -579,6 +579,10 @@ header small {
 	color: #c5bfb5;
 	gap: 10px;
 }
+#state[data-state="Recording"] {
+	color: var(--c4);
+	border-color: var(--c4);
+}
 #state[data-state="Live"],
 #state[data-state="Checked"] {
 	color: var(--c3);
@@ -613,8 +617,7 @@ dialog p,
 	margin: 5px 8px 0 0;
 	padding: 10px 16px;
 }
-#metadata,
-.history span {
+#metadata {
 	font: 12px var(--mono);
 	color: var(--muted);
 }
@@ -624,8 +627,54 @@ dialog p,
 	padding: 3px 12px;
 }
 .history button {
+	padding: 4px 8px;
+}
+#prev,
+#next {
 	font-size: 20px;
-	padding: 0 12px;
+	padding: 0 10px;
+}
+#bookmarks {
+	max-width: 145px;
+	background: var(--panel);
+	color: var(--muted);
+	font: 12px var(--mono);
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	padding: 4px;
+}
+#usage,
+#stamp {
+	font-size: 11px;
+}
+#usage {
+	min-width: 16ch;
+}
+#library-error {
+	color: #ff9288;
+}
+#recordings {
+	margin-top: 10px;
+	max-height: 210px;
+	overflow: auto;
+}
+#recordings section {
+	display: flex;
+	align-items: center;
+	border-bottom: 1px solid var(--edge);
+	padding-block: 5px;
+}
+#recordings small {
+	flex: 1;
+	font: 11px var(--mono);
+	color: var(--muted);
+}
+#capacity {
+	font: 12px var(--mono);
+	color: var(--c3);
+}
+#record-disk:enabled {
+	background: var(--c4);
 }
 .history output {
 	min-width: 80px;
@@ -756,8 +805,7 @@ dialog input[type="number"] {
 	}
 }
 @media (max-width: 1030px) {
-	header small,
-	.history span {
+	header small {
 		display: none;
 	}
 	#channels {

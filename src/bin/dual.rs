@@ -24,7 +24,7 @@ fn profile() -> Result<Config> {
 fn export(cfg: &Config) -> Result<()> {
     const FPGA: u16 = 0xe005;
     const ADC_MODE: u8 = 4;
-    let samples = cfg.buffer_len;
+    const DEPTHS: [u32; 3] = [4096, 8192, 16384];
     let base = TimeBase::from_index(8)?; // 1 µs/div
     let mut init = p::INIT_SEQUENCE.to_vec();
     init.push((
@@ -63,12 +63,14 @@ fn export(cfg: &Config) -> Result<()> {
         assert!((1..=4).all(|n| p::channel_mode(n, timebase) == ADC_MODE));
         let interval = p::sample_interval_ns(timebase, ADC_MODE);
         let clock = p::cmd_timebase(timebase);
-        let horizontal = p::cmd_horizontal(
-            interval,
-            samples,
-            cfg.trigger.horizontal_position_percent,
-            FPGA,
-        );
+        let horizontal = DEPTHS.map(|samples| {
+            p::cmd_horizontal(
+                interval,
+                samples,
+                cfg.trigger.horizontal_position_percent,
+                FPGA,
+            )
+        });
         times.push(format!(
             "{{\"us\":{us},\"intervalNs\":{interval},\"clock\":{clock:?},\"horizontal\":{horizontal:?},\"route\":{route}}}"
         ));
@@ -89,20 +91,25 @@ fn export(cfg: &Config) -> Result<()> {
             dc[2], ac[2]
         ));
     }
-    let layouts = (1..=4)
-        .map(|enabled| {
-            let stride = p::frame_stride(enabled);
-            let bytes = samples * stride as u32;
-            let readback = p::cmd_readback(bytes);
-            format!("{{\"stride\":{stride},\"bytes\":{bytes},\"readback\":{readback:?}}}")
-        })
-        .collect::<Vec<_>>()
-        .join(",");
+    let depths = DEPTHS.map(|samples| {
+        let layouts = (1..=4)
+            .map(|enabled| {
+                let stride = p::frame_stride(enabled);
+                let bytes = samples * stride as u32;
+                let readback = p::cmd_readback(bytes);
+                format!("{{\"stride\":{stride},\"bytes\":{bytes},\"readback\":{readback:?}}}")
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        format!("{{\"samples\":{samples},\"layouts\":[{layouts}]}}")
+    });
     println!(
-        "{{\"init\":[{steps}],\"ranges\":[{}],\"times\":[{}],\"adc\":{adc:?},\"routes\":{routes:?},\"layouts\":[{layouts}],\"counts\":{},\"count\":{COUNT},\"samples\":{samples},\"fpga\":{FPGA},",
+        "{{\"init\":[{steps}],\"ranges\":[{}],\"times\":[{}],\"adc\":{adc:?},\"routes\":{routes:?},\"depths\":[{}],\"counts\":{},\"count\":{COUNT},\"samples\":{},\"fpga\":{FPGA},",
         ranges.join(","),
         times.join(","),
+        depths.join(","),
         hantek6xx4_lib::counts_per_div(ADC_MODE),
+        cfg.buffer_len,
     );
     println!(
         "\"rising\":{:?},\"falling\":{:?},\"reset\":{:?},\"normal\":{:?},\"auto\":{:?},\"state\":{:?},\"status\":{:?},\"stop\":{:?},\"preamble\":{:?}}}",

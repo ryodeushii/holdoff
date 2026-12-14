@@ -36,13 +36,23 @@ Install the native build prerequisites above and Node 24 or newer. From `web/`, 
 **Live hardware:** use only the 6204BD with PCB V1.00 and FPGA E005. Other models can share the USB ID and board family. Close other scope applications and disconnect unrelated circuits. Choose **Check connection** for a read-only board, calibration marker and latency check. Select the DSO device if prompted. The app can reuse an existing browser grant. WebUSB requires localhost or HTTPS and user access to the USB interface.
 
 1. Connect the compensation output to CH4 with a ×1 probe. The default trigger is CH4 rising at 0.5 V. Leave the generator off. Use **Inputs & trigger** to switch to Auto without an edge.
-2. **Run** starts repeated acquisitions. **Single** stops after one record. Normal waits for an edge until stopped. **Stop** releases USB and keeps the last 100 records of this run for inspection. There are unknown gaps between records. New runs replace history on the first frame.
+2. **Run** starts repeated acquisitions. **Single** stops after one record. Normal waits for an edge until stopped. **Stop** releases USB and leaves the current history available. A new run replaces unpinned history on its first frame.
 3. Set one to four inputs, 2 mV–10 V/div at the BNC, AC/DC coupling, probe factors, 1 µs–10 ms/div, edge, threshold and sweep. Applying changes during Run stops and rearms. **Autoset** captures one Auto record and previews suggested settings. Review before applying; **Undo** restores the prior configuration.
 4. Save a stopped frame as a local JSON session with sample arrays, available raw ADC bytes and view settings, as input-voltage CSV (selection or full record), or as a plot PNG. **Open** accepts these sessions and CSV files, including native loopback CSVs. Replay does not apply settings to hardware. **Explore demo** uses synthetic signals.
 
-Each frame has 4,096 samples per input. The center marker is the nominal trigger position. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration. Hardware coverage varies by profile. This is not a gapless recorder.
+**Samples per input** selects 4,096 (default), 8,192 or 16,384 points. At 200 µs/div those cover 3.2768, 6.5536 or 13.1072 ms. At 10 ms/div the longest record covers 655.36 ms. Larger records take longer to acquire and transfer. The center marker is the nominal trigger position. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration. Hardware coverage varies by profile.
 
 **Device → Generator loopback** is separate from Run. It requires a direct BNC cable from generator to CH3, the compensation probe on CH4 and an explicit wiring confirmation. It requests a single 64-cycle, nominal 1 Vpp, 1 kHz sine burst, replaces the generator table, sends output-off and checks CH3 afterward. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output.
+
+### History and recording
+
+**History** sets both a time window (default 60 seconds) and a raw RAM budget (default 128 MiB). The oldest record drops out when either limit is reached, evaluated on each arrival. Limits apply to the next run. The browser remembers them when site storage is available. The budget counts raw sample buffers, not browser overhead or the decoded frame on screen. Three and four active inputs use the same four-byte layout. At 16,384 samples on four inputs, 128 MiB holds 2,048 records.
+
+After stopping, drag the history slider, step through records or choose **Play** to replay them using host completion times. **Pin** bookmarks the displayed record, including during Run. Select it from **Pins** to inspect it after stopping. Up to 32 pins survive eviction and new runs in the current tab, outside the rolling budget (at most 2 MiB of raw samples). They disappear on reload. Save a session for a portable copy.
+
+**History → Start recording** writes each new frame to this browser's local storage on the current origin. Stop manually or set a raw disk limit for that run. Each write finishes before the next arm. A slow disk or a background tab can increase the gaps. **There is no continuous coverage guarantee**: the timestamps are USB completion times, not precise trigger times. Use a deeper single record to capture a longer uninterrupted interval.
+
+Reopen **History** on the same origin to replay or delete a recording. Interrupted runs can retain an unfinished prefix of committed frames. Actual storage use includes database overhead; browser quota or eviction can override your limit. Clearing site data removes recordings. **Save** exports the displayed frame, not the entire recording.
 
 ### Workstation controls
 

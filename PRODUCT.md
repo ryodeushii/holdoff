@@ -74,7 +74,7 @@ Bench is the default. Timeline adds a record navigator; Compare overlays traces 
 
 ## First decision: can the browser run the instrument?
 
-1. Establish the native baseline on the repaired V1.00/E005 unit. Reuse the CH3 sine and CH4 compensation setup, then test four active inputs. Only the two channel pairs have been verified so far.
+1. Establish the native baseline on the repaired V1.00/E005 unit. Reuse the CH3 sine and CH4 compensation setup, then test four active inputs. [WebUSB depth checks](docs/hardware.md#webusb-capture-depth) cover four active inputs with one known signal, not four independent calibrated sources.
 2. In a Chromium browser, test selection of the running `04b5:6cde` device, interface 0, bulk OUT 2 and IN 6, vendor transfers, identity and calibration reads. Exercise cancellation, permission denial, busy interfaces, unplug and reconnect. Keep the recovery path separate.
 3. Compare triggered acquisition, live painting and a bounded generator burst against native Rust at identical settings. Verify generator shutdown before testing disconnects. Use recorded frames for exact analysis parity and live traces for timing and level comparisons.
 4. Report sample rate, acquisitions per second, frame delivery latency (median and p95), UI responsiveness, memory growth, dropped frames and unknown intervals separately. Include foreground, background, stopped and resumed runs. Never infer continuous coverage from frame rate.

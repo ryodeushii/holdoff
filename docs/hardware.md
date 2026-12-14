@@ -54,3 +54,9 @@ Both channel pairs captured 4096 samples per channel at 800 ns/sample. With risi
 | --- | --- | --- |
 | CH1 / CH2 | 1000.3 Hz, 1.029 Vpp | 1000 Hz, 2.133 Vpp, 50% duty |
 | CH3 / CH4 | 1000.3 Hz, 1.021 Vpp | 1000 Hz, 2.112 Vpp, 50% duty |
+
+## WebUSB capture depth
+
+On the repaired V1.00/E005 unit, four enabled inputs at 16,384 samples each fill the 64 KiB capture RAM. At this depth the CH4 compensation waveform exposed a boundary error: starting at the aligned end address put two samples from the tail at the front. At 200 µs/div this produced an extra edge and a 1,036 Hz reading. Reading untriggered Auto data from zero also placed a discontinuity inside the record.
+
+For a full RAM transfer only, start at `(end + 8) & 0xfff8` for both triggered and untriggered records. With CH4 rising-edge Normal and with Auto on idle CH3, each complete CH4 half-period was within one sample of 500 µs at 200 µs/div, 500 µs/div and 10 ms/div. Measured frequency was 999.9–1,000.0 Hz. At the slowest setting the record covered 655.36 ms. Auto still excludes the first 16 slots when no edge fired. These checks do not establish timing accuracy on other FPGA revisions or absolute voltage calibration.

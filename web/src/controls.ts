@@ -5,13 +5,14 @@ import {
 	intervalUs,
 	ranges,
 	type Settings,
+	sampleDepths,
 	times,
 	validate,
 } from "./settings.ts";
 import { node } from "./workspace.ts";
 
 export function describe(s: Settings) {
-	return `${s.timeUs} µs/div · ${s.auto ? "Auto" : "Normal"} CH${s.source + 1} ${s.falling ? "↓" : "↑"} ${s.level} V`;
+	return `${s.timeUs} µs/div · ${s.samples.toLocaleString("en-US")} samples/input · ${s.auto ? "Auto" : "Normal"} CH${s.source + 1} ${s.falling ? "↓" : "↑"} ${s.level} V`;
 }
 export function describeInputs(s: Settings) {
 	return s.channels.flatMap((c, i) =>
@@ -71,11 +72,14 @@ export function editor(apply: (s: Settings) => void) {
 		budget = node("#budget");
 	const source = node<HTMLSelectElement>("#source"),
 		time = node<HTMLSelectElement>("#time"),
+		depth = node<HTMLSelectElement>("#depth"),
 		level = node<HTMLInputElement>("#level"),
 		edge = node<HTMLSelectElement>("#edge"),
 		sweep = node<HTMLSelectElement>("#sweep");
 	for (const t of times)
 		time.add(new Option(t < 1000 ? `${t} µs` : `${t / 1000} ms`, String(t)));
+	for (const samples of sampleDepths)
+		depth.add(new Option(samples.toLocaleString("en-US"), String(samples)));
 	const grid = node("#inputs");
 	const rows = defaults.channels.map((_, i) => {
 		const label = document.createElement("label");
@@ -109,6 +113,7 @@ export function editor(apply: (s: Settings) => void) {
 				probe: 10 ** r.probe.selectedIndex,
 			})),
 			timeUs: Number(time.value),
+			samples: Number(depth.value),
 			source: Number(source.value),
 			level: level.valueAsNumber,
 			falling: edge.value === "fall",
@@ -122,7 +127,8 @@ export function editor(apply: (s: Settings) => void) {
 			source.selectedIndex = rows.findIndex((r) => r.enabled.checked);
 		const settings = read();
 		const us = intervalUs(settings);
-		budget.textContent = `${us * 1000} ns/sample · 4,096 samples · ${Number((us * 4.096).toPrecision(5))} ms per record. Range at BNC × probe = displayed scale.`;
+		const duration = Number(((us * settings.samples) / 1000).toPrecision(5));
+		budget.textContent = `${us * 1000} ns/sample · ${settings.samples.toLocaleString("en-US")} samples/input · ${duration} ms per record. Range at BNC × probe = displayed scale.`;
 		error.textContent = "";
 		try {
 			validate(settings);
@@ -140,6 +146,7 @@ export function editor(apply: (s: Settings) => void) {
 		}
 		source.selectedIndex = s.source;
 		time.value = String(s.timeUs);
+		depth.value = String(s.samples);
 		edge.selectedIndex = Number(s.falling);
 		sweep.selectedIndex = Number(s.auto);
 		level.value = String(s.level);

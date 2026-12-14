@@ -3,6 +3,7 @@ import profile from "./profile.json" with { type: "json" };
 export type Settings = {
 	channels: { enabled: boolean; volts: number; ac: boolean; probe: number }[];
 	timeUs: number;
+	samples: number;
 	source: number;
 	level: number;
 	falling: boolean;
@@ -17,6 +18,7 @@ export const defaults: Settings = {
 		{ enabled: true, volts: 0.5, ac: false, probe: 1 },
 	],
 	timeUs: 200,
+	samples: profile.samples,
 	source: 3,
 	level: 0.5,
 	falling: false,
@@ -25,6 +27,7 @@ export const defaults: Settings = {
 
 export const ranges = profile.ranges.map(({ volts }) => volts);
 export const times = profile.times.map(({ us }) => us);
+export const sampleDepths = profile.depths.map(({ samples }) => samples);
 
 export function triggerCode({ channels, source, level }: Settings): number {
 	const { volts, probe } = channels[source];
@@ -33,7 +36,7 @@ export function triggerCode({ channels, source, level }: Settings): number {
 }
 
 export function validate(settings: Settings): void {
-	const { channels, timeUs, source, falling, auto } = settings;
+	const { channels, timeUs, samples, source, falling, auto } = settings;
 	if (channels.length !== 4) throw new Error("Expected four channel settings.");
 	for (const { enabled, volts, ac, probe } of channels) {
 		if (typeof enabled !== "boolean" || typeof ac !== "boolean")
@@ -52,6 +55,8 @@ export function validate(settings: Settings): void {
 	if (!channels.some(({ enabled }) => enabled))
 		throw new Error("Enable at least one channel.");
 	if (!times.includes(timeUs)) throw new Error("Unsupported timebase.");
+	if (!sampleDepths.includes(samples))
+		throw new Error("Unsupported sample depth.");
 	if (
 		!Number.isInteger(source) ||
 		source < 0 ||
@@ -70,16 +75,29 @@ export function intervalUs(settings: Settings): number {
 	return profile.times[times.indexOf(settings.timeUs)].intervalNs / 1000;
 }
 
+/** Readback layout for one frame, including any inactive RAM lane. */
+export type CaptureLayout = {
+	stride: number;
+	bytes: number;
+	readback: readonly number[];
+};
+
+export function captureLayout(settings: Settings): CaptureLayout {
+	let count = 0;
+	for (const { enabled } of settings.channels) if (enabled) count++;
+	return profile.depths[sampleDepths.indexOf(settings.samples)].layouts[
+		count - 1
+	];
+}
+
 /** Decode enabled channels in channel order, keeping the time slots of stale Auto samples. */
 export function decode(
 	raw: DataView,
 	settings: Settings,
 	triggered: boolean,
 ): Float64Array[] {
-	const channels = settings.channels;
-	let count = 0;
-	for (const { enabled } of channels) if (enabled) count++;
-	const { stride, bytes } = profile.layouts[count - 1];
+	const { channels, samples: length } = settings;
+	const { stride, bytes } = captureLayout(settings);
 	if (raw.byteLength !== bytes)
 		throw new Error(`Incomplete frame: ${raw.byteLength}/${bytes} bytes.`);
 	const samples: Float64Array[] = [];
@@ -91,7 +109,7 @@ export function decode(
 		const offset = stride === 4 ? ch : samples.length;
 		const { zero } = profile.ranges[ranges.indexOf(volts)];
 		const scale = (volts * probe) / profile.counts;
-		const values = new Float64Array(profile.samples);
+		const values = new Float64Array(length);
 		if (first) values.fill(Number.NaN, 0, first);
 		for (let i = first; i < values.length; i++)
 			values[i] = (raw.getUint8(i * stride + offset) - zero) * scale;

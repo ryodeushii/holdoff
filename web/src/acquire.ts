@@ -1,8 +1,11 @@
 import { transfer } from "./probe.ts";
 import profile from "./profile.json" with { type: "json" };
 import {
+	type CaptureLayout,
+	captureLayout,
 	ranges,
 	type Settings,
+	sampleDepths,
 	times,
 	triggerCode,
 	validate,
@@ -43,15 +46,14 @@ function calibration(offset: DataView, gain: DataView, indices: number[]) {
 }
 
 function configure(settings: Settings, offset: DataView, gain: DataView) {
-	const { channels, timeUs, source, falling } = settings;
+	const { channels, timeUs, samples, source, falling } = settings;
 	const time = profile.times[times.indexOf(timeUs)];
+	const horizontal = time.horizontal[sampleDepths.indexOf(samples)];
 	const indices = channels.map(({ volts }) => ranges.indexOf(volts));
 	const mask = channels.reduce(
 		(bits, { enabled }, ch) => (enabled ? bits | (1 << ch) : bits),
 		0,
 	);
-	const layout =
-		profile.layouts[channels.filter(({ enabled }) => enabled).length - 1];
 	const adc = profile.adc.map((command) => ({ bytes: command, delay: 3 }));
 	const gainCommand = adc[adc.length - 1].bytes.slice();
 	const gainWord = indices.reduce(
@@ -73,12 +75,12 @@ function configure(settings: Settings, offset: DataView, gain: DataView) {
 	for (let i = 2; i < 18; i += 4) threshold.set([hi, hi, lo, lo], i);
 	threshold.fill(mid, 18);
 	return {
-		layout,
+		layout: captureLayout(settings),
 		steps: [
 			...profile.init,
 			...adc,
 			{ bytes: time.clock, delay: 0 },
-			{ bytes: time.horizontal, delay: 0 },
+			{ bytes: horizontal, delay: 0 },
 			{ bytes: [8, 0, ...relays, 1, 0], delay: 4 },
 			{
 				bytes: [8, 0, ...relays.map((relay) => relay & 0x86), 1, 0],
@@ -148,7 +150,7 @@ function delay(ms: number): Promise<void> {
 async function frame(
 	device: USBDevice,
 	signal: AbortSignal,
-	{ bytes, readback }: (typeof profile.layouts)[number],
+	{ bytes, readback }: CaptureLayout,
 	auto: boolean,
 	deadline: number,
 ) {
@@ -174,7 +176,14 @@ async function frame(
 	}
 	const end = (await query(device, profile.status, 4)).getUint16(2, true);
 	if (signal.aborted) return;
-	const start = triggered ? (end - bytes) & 0xfff8 : 0;
+	// At full RAM depth the final 8-byte word is still part of the tail.
+	// Start at the following word, including when Auto wrapped without an edge.
+	const start =
+		bytes === 65536
+			? (end + 8) & 0xfff8
+			: triggered
+				? (end - bytes) & 0xfff8
+				: 0;
 	await send(device, [14, 0, start & 255, start >>> 8]);
 	if (signal.aborted) return;
 	await send(device, readback);
@@ -187,13 +196,20 @@ async function frame(
 	return { data, triggered };
 }
 
-/** Stream frames until aborted. beforeArm runs once, after configuration and before the first arm. */
+/**
+ * Stream frames until aborted, awaiting each callback before rearming.
+ * `beforeArm` runs once after configuration and before the first arm.
+ */
 export async function acquire(
 	device: USBDevice,
 	offset: DataView,
 	gain: DataView,
 	signal: AbortSignal,
-	onFrame: (samples: DataView, elapsedMs: number, triggered: boolean) => void,
+	onFrame: (
+		samples: DataView,
+		elapsedMs: number,
+		triggered: boolean,
+	) => void | Promise<void>,
 	report: (message: string) => void,
 	settings: Settings,
 	beforeArm?: () => Promise<void>,
@@ -231,7 +247,11 @@ export async function acquire(
 			}
 			const capture = await frame(device, signal, layout, auto, deadline);
 			if (capture && !signal.aborted)
-				onFrame(capture.data, performance.now() - start, capture.triggered);
+				await onFrame(
+					capture.data,
+					performance.now() - start,
+					capture.triggered,
+				);
 		}
 	} catch (error) {
 		// If USB also fails during cleanup, retain the original capture failure.

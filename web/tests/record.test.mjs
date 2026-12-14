@@ -56,6 +56,42 @@ test("selected CSV round-trips timing, physical lanes and missing samples", () =
 		frame.values.map((row) => row.slice(20, 30)),
 	);
 });
+test("16,384-sample records round-trip in both session and CSV", () => {
+	const size = 16_384;
+	const frame = {
+		...demo(),
+		channels: [1, 2, 3, 4],
+		ranges: [1, 1, 1, 1],
+		values: [1, 2, 3, 4].map((v) => {
+			const samples = new Float64Array(size);
+			samples[size - 1] = v;
+			return samples;
+		}),
+		raw: new DataView(new ArrayBuffer(65_536)),
+	};
+	frame.raw.setUint8(65_535, 252);
+	const restored = load(
+		serialize(frame, { ...view, span: size, cursor: size - 1 }),
+		"deep.json",
+	);
+	assert.equal(restored.view.cursor, size - 1);
+	assert.deepEqual(restored.frame.values, frame.values);
+	assert.equal(restored.frame.raw.getUint8(65_535), 252);
+	assert.deepEqual(load(csvText(frame), "deep.csv").frame.values, frame.values);
+});
+
+test("sessions and CSV reject more than 16,384 samples per input", () => {
+	const oversized = {
+		...demo(),
+		values: [new Float64Array(16_385), new Float64Array(16_385)],
+	};
+	assert.throws(
+		() => load(serialize(oversized, view), "oversized.json"),
+		/Invalid/,
+	);
+	assert.throws(() => load(csvText(oversized), "oversized.csv"), /16,384/);
+});
+
 test("native voltage and ADC column pairs preserve channel numbers", () => {
 	const csv =
 		"time_ns,ch1_adc,ch1_volts,ch2_adc,ch2_volts\n0,128,0,130,0.3\n800,127,-0.1,129,0.2";

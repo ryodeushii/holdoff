@@ -17,12 +17,13 @@ export interface View {
 	shifts: number[];
 	math: string;
 }
-const MAX = 4096;
+const MAX_SAMPLES = 16_384;
 
 export function demo(): Frame {
-	const values = [new Float64Array(MAX), new Float64Array(MAX)];
-	for (let i = 0; i < MAX; i++) {
-		const angle = ((i - 2048) * 2 * Math.PI) / 1250;
+	const length = 4096;
+	const values = [new Float64Array(length), new Float64Array(length)];
+	for (let i = 0; i < length; i++) {
+		const angle = ((i - length / 2) * 2 * Math.PI) / 1250;
 		values[0][i] = 0.5 * Math.sin(angle + 0.5);
 		values[1][i] = Math.sin(angle) >= 0 ? 2 : 0;
 	}
@@ -86,7 +87,7 @@ function session(text: string, name: string) {
 	)
 		throw invalid;
 	const size = s.values[0]?.length;
-	if (!Number.isInteger(size) || size < 2 || size > MAX) throw invalid;
+	if (!Number.isInteger(size) || size < 2 || size > MAX_SAMPLES) throw invalid;
 	const values = s.values.map((row: unknown[]) => {
 		if (
 			!Array.isArray(row) ||
@@ -189,10 +190,10 @@ export function load(
 		fields[0] !== "time_ns" ||
 		!channelIds(channels) ||
 		lines.length < 2 ||
-		lines.length > MAX
+		lines.length > MAX_SAMPLES
 	)
 		throw new Error(
-			"Expected 2–4,096 evenly spaced rows with time_ns and chN_volts columns.",
+			`Expected 2–${MAX_SAMPLES.toLocaleString("en-US")} evenly spaced rows with time_ns and chN_volts columns.`,
 		);
 	const values = columns.map(() => new Float64Array(lines.length));
 	let origin = 0,

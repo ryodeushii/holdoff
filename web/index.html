@@ -27,6 +27,7 @@
   <section class="transport" aria-label="Acquisition">
     <button id="run" disabled>Run</button><button id="single" disabled>Single</button>
     <button id="setup">Inputs &amp; trigger</button><button id="autoset" disabled>Autoset</button><button id="undo" disabled>Undo</button>
+    <button id="library">History</button>
     <div id="channels"></div><span id="trigger"></span>
   </section>
   <div class="notice"><span id="state" class="tag">Ready</span><span id="status" role="status">Choose Run to connect, or open a recording.</span><span id="stats"></span></div>
@@ -67,7 +68,15 @@
       <div id="analysis"></div>
       <aside><div class="title"><strong>Measurements</strong><span id="extent">Visible range</span></div><div id="metrics"></div><div class="readout"><span>Time cursor</span><output id="cursor"></output></div></aside>
     </div>
-    <div class="history"><strong id="name"></strong><button id="prev" aria-label="Previous frame">‹</button><input type="range" id="history" aria-label="Acquisition history" min="0" max="0" value="0"><button id="next" aria-label="Next frame">›</button><output id="position"></output><span>Separate records · gaps unknown</span></div>
+    <div class="history">
+      <strong id="name"></strong><button id="play">Play</button>
+      <button id="prev" aria-label="Previous frame">‹</button>
+      <input type="range" id="history" aria-label="Acquisition history" min="0" max="0" value="0">
+      <button id="next" aria-label="Next frame">›</button><output id="position"></output>
+      <button id="pin">Pin</button>
+      <select id="bookmarks" aria-label="Bookmarks"><option value="">Pins</option></select>
+      <output id="stamp"></output><output id="usage"></output>
+    </div>
     <canvas hidden id="loupe" width="320" height="160" aria-hidden="true"></canvas>
   </div>
   <footer><span>Space Run / Stop · S Single · A Autoset · Shift-drag Pan</span><span id="info">Local processing · No uploads</span></footer>
@@ -78,6 +87,7 @@
     <div id="inputs" class="settings-grid"><strong>Input</strong><strong>Range at BNC</strong><strong>Coupling</strong><strong>Probe</strong></div>
     <div class="timing">
       <label>Time per division<select id="time"></select></label>
+      <label>Samples per input<select id="depth"></select></label>
       <label>Trigger source<select id="source"></select></label>
       <label>Edge<select id="edge"><option value="rise">Rising</option><option value="fall">Falling</option></select></label>
       <label>Threshold at probe (V)<input id="level" type="number" step="any" required></label>
@@ -86,6 +96,26 @@
     <p id="budget"></p><p id="config-error" role="alert"></p>
     <div class="actions"><button type="button" id="defaults">Defaults</button><button type="button" data-close>Cancel</button><button class="primary" type="submit">Apply</button></div>
   </form>
+</dialog>
+<dialog id="library-dialog">
+  <h2>Capture history</h2>
+  <form id="retention">
+    <div class="timing">
+      <label>Keep last (seconds)<input id="seconds" type="number" min="1" max="86400" step="1" list="durations" required></label>
+      <label>Raw memory (MiB)<input id="memory" type="number" min="1" max="1024" step="1" list="budgets" required></label>
+    </div>
+    <datalist id="durations"><option value="10"><option value="30"><option value="60"><option value="300"><option value="600"></datalist>
+    <datalist id="budgets"><option value="64"><option value="128"><option value="256"><option value="512"></datalist>
+    <p id="capacity"></p>
+    <p>Run retains raw records until either limit is reached. Pins keep up to 32 individual frames in this tab, even across runs. Times are USB completion times, not trigger times. Gaps between captures are unknown.</p>
+    <div class="actions"><button type="button" id="reset-history">Defaults</button><button type="submit" class="primary">Apply for next run</button></div>
+  </form>
+  <hr><h3>Record to this browser</h3>
+  <p>Save each acquisition locally until Stop or the disk limit. A slow disk can increase gaps. Clearing site data removes recordings.</p>
+  <label>Raw disk limit (MiB)<input type="number" id="quota" min="1" max="16384" step="1" value="512" required></label>
+  <div id="recordings"></div>
+  <p id="library-error" role="alert"></p>
+  <div class="actions"><button data-close>Close</button><button id="record-disk" class="primary">Start recording</button></div>
 </dialog>
 <dialog id="hardware">
   <h2>6204BD · V1.00 / E005</h2><p id="identity">Check the board and calibration markers without starting capture.</p>
