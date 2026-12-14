@@ -1,0 +1,9 @@
+/target/
+/references/
+/captures/
+*.pcap
+*.pcapng
+*.bin
+*.hex
+*.dll
+*.sys

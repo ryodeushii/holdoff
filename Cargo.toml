@@ -1,0 +1,10 @@
+[package]
+name = "open-hantek-6204bd"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Read-only USB diagnostics for Hantek 6204BD Linux development"
+repository = "https://github.com/ryodeushii/open-hantek-6204bd"
+
+[dependencies]
+rusb = "0.9"
