@@ -42,6 +42,10 @@ In this image, the driver-version request handler at RAM offset `0x03bd` stores 
 
 A plausible explanation is cross-model software. OpenHantek6022 uses the same request for [starting acquisition](https://github.com/OpenHantek/OpenHantek6022/blob/28faaa8b11ed93fac6998c3363bed6ecad0325b5/openhantek/src/hantekprotocol/controlcode.h#L53). Its [sampling command](https://github.com/OpenHantek/OpenHantek6022/blob/28faaa8b11ed93fac6998c3363bed6ecad0325b5/openhantek/src/hantekprotocol/controlStructs.cpp#L41) uses the [default address](https://github.com/OpenHantek/OpenHantek6022/blob/28faaa8b11ed93fac6998c3363bed6ecad0325b5/openhantek/src/hantekprotocol/controlcommand.h#L20). The resulting overwrite would match the observed damage. No historical capture identifies the sender. This does not imply that an unmodified installation targets this model.
 
+## Permanent repair verified on one V1.00 unit
+
+The [repair procedure](eeprom.md#permanent-header-repair) restored `c2 b5 04 de` at offsets 0–3. Two full readbacks matched the expected image, including all 8188 unchanged bytes. After USB power was disconnected for approximately six seconds, both enumerations used `04b5:6cde`. The second exposed bulk endpoints `02` and `86`. Without a RAM upload, the Rust driver captured 4080 CH1 samples at 800 ns intervals. This was an untriggered acquisition, not an amplitude test.
+
 ## RAM-booted hardware checks
 
 Both channel pairs captured 4096 samples per channel at 800 ns/sample. With rising-edge triggering on the compensation input, the generator burst appeared only on its connected channel. Output-off returned the sine input to 17 mVpp. These tests do not establish absolute calibration or simultaneous four-channel operation.
