@@ -8,6 +8,10 @@ The [recovery utility](docs/eeprom.md) can back up a 24LC64, boot a recognized f
 
 **Compatibility warning:** Do not force a 6022 driver to operate this 6204BD. A sampling command on the 6022 collides with a firmware operation that can overwrite the 6204BD boot header. See [the evidence](docs/hardware.md#boot-header-diagnosis).
 
+## Workstation plans
+
+The [browser-first workstation proposal](PRODUCT.md) covers the planned interface, Rust core and WebUSB trial. The [feature research](docs/feature-research.md) links user reports to proposed behavior and acceptance checks. Neither document describes a released GUI.
+
 ## Run the probe
 
 Use stable Rust with Cargo and a C toolchain. Install `libusb` and `pkgconf` on Arch or CachyOS. On Debian or Ubuntu, install `libusb-1.0-0-dev` and `pkg-config`.

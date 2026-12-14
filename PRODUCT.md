@@ -1,0 +1,65 @@
+# Open Hantek measurement workstation
+
+**Product proposal.** The first target is a Hantek 6204BD on Linux. The [hardware notes](docs/hardware.md) describe what works today. The graphical application, browser transport and features below are proposed, not shipped. See [field research](docs/feature-research.md) for additions and priorities.
+
+## What the user should be able to do
+
+Connect a scope, see a trustworthy trace, catch an intermittent fault, and send a colleague a capture they can inspect without the hardware. No account, server or cloud processing should be necessary. Someone without a scope should be able to open the same workspace with recorded data.
+
+Design for a person with one hand on a probe. Keep the waveform central, make routine adjustments immediate, and keep measurements readable while controls change. Give advanced analysis room when requested rather than covering the trace with permanent controls.
+
+## One application, two hardware paths
+
+- **Browser first, subject to a hardware trial.** A TypeScript and React interface, built with pnpm, Vite and Biome. Offer an installable offline PWA. Use [WebUSB](https://developer.chrome.com/docs/capabilities/usb) from a secure origin with explicit device selection. Check [browser support](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) and Linux permissions before offering connection. Always offer offline replay.
+- **Native fallback and desktop distribution.** Reuse the interface in a Tauri application. A native Rust worker owns libusb through `rusb`. Keep the existing CLI available for automation and hardware regression checks. Do not require a local daemon for the direct browser path.
+- **Shared Rust core.** Reuse the protocol and calibration work from [hantek6xx4-lib](https://github.com/DKrepsky/hantek6xx4-lib). Separate packet encoding, acquisition state, sample conversion and measurements from synchronous USB calls. Compile portable logic to WebAssembly. Let browser code await WebUSB transfers rather than assuming a native blocking driver will compile unchanged. Replay supplies recorded frames through the same analysis path.
+- **Rendering.** Evaluate WebGPU with a WebGL2 fallback. Keep USB acquisition, processing and painting independent. Pass bounded batches of binary samples, not JSON per point. Preserve extrema when reducing samples to screen pixels. Measure on the target hardware before choosing a renderer.
+
+One transport owns the scope at a time. Each frame carries raw ADC codes, applied settings, probe scaling, calibration provenance, sample interval, trigger position, sequence and timing quality. Preserve recorded settings when live controls change. Stop or mark recording gaps when queues fill. A display may skip stale frames; a recording must never silently discard them.
+
+Do not put firmware programming, EEPROM writes or a raw vendor command console in the app. Narrow operations to tested hardware profiles. Never identify a model from a shared USB ID alone. Start with generator output disabled. Require an explicit action to enable it. Prefer bounded bursts, stop on cancellation, and report unknown output state if the connection disappears. Never resume output on reconnect or session restore.
+
+For the trial, use `requestDevice` and `claimInterface`, then `controlTransferIn`/`controlTransferOut` and `transferIn`/`transferOut` for approved operations. Target Chrome, Chromium and Edge where WebUSB is available. Plan for replay or desktop access in Firefox and Safari. Check capabilities at runtime rather than relying on browser names.
+
+## Interaction direction
+
+Warm graphite surfaces, quiet graticule, high-contrast traces and stable tabular numbers. Use Geist for controls and Geist Mono for measurements. Give each channel an enduring color plus a number and label. Keep Run, Stop, Single, Autoset, timebase, channel scales, trigger and generator state visible. Let users resize or hide the analysis panes. Avoid imitation rotary knobs, unnecessary animation and modal dialogs during measurement.
+
+| Gesture or shortcut | Behavior |
+| --- | --- |
+| Wheel over trace | Zoom around the pointer without changing acquisition settings |
+| Drag canvas or channel marker | Pan time or move that channel's zero reference |
+| Drag trigger marker | Adjust threshold with a precise numeric readout |
+| Double-click a value | Enter an exact value with engineering units |
+| Drag a selection | Zoom, measure or export that interval |
+| Space / S / A | Run or stop / single capture / autoset |
+| Ctrl+K / Ctrl+Z | Find a command / undo a configuration change, including autoset |
+
+Keyboard alternatives, visible focus, HiDPI support and reduced motion are baseline requirements. Never intercept measurement shortcuts while editing a value. Show disconnected, armed, triggered, timed-out, stopped and replay states distinctly.
+
+Study PicoScope for measurement workflows, Saleae Logic for trace navigation, Tektronix and Keysight for direct manipulation, WaveForms for combining instruments, and Linear and Raycast for command access. Compare two or three original layouts against the same real capture before committing to one.
+
+Offer automatic signal detection and an explicit autoset preview. Keep the unprocessed data available when applying interpolation, averaging or filters. Label derived traces and never draw continuity across missing data. Use a consented, project-owned recording for the demo, not private bench captures.
+
+## Capability roadmap
+
+| Area | Intended capabilities |
+| --- | --- |
+| Acquisition | Four independent channels, range, offset, coupling, probe factors, bandwidth limits, Auto/Normal/Single, trigger position and delay, roll view, averaging, envelope, peak preservation, intensity grading and persistence |
+| Finding events | Edge and pulse triggers, then window, runt and timeout conditions where supported. Clearly distinguish hardware triggers, software matches and post-capture search. Search history by pulse width, anomaly or decoded transaction. |
+| Views | Overview plus synchronized zoom, overlays, reference traces, XY/Lissajous, rewind, compare, annotations, configurable workspaces and a capture history with visible gaps |
+| Measurements | Cursors, frequency, period, amplitude, RMS, duty, rise/fall, overshoot, pulse width, slew, phase and propagation delay. Statistics, histograms, trends and pass/fail masks. |
+| Signal processing | Math expressions, filters, integration and differentiation. Windowed FFT, spectrogram/waterfall, harmonics and THD. Keep original samples accessible. |
+| Protocols | Start with UART, SPI and I²C. Add CAN, LIN, 1-Wire, PWM and Manchester. Link decoded rows and waveform regions in both directions. Respect analog bandwidth, channel count and sample-rate limits. |
+| Generator | Sine, square, triangle, ramp, pulse, noise and custom tables. Frequency, amplitude, offset, phase, duty, bursts, sweep, AM/FM, CSV import and replay. Verify each on this revision. Use simultaneous input and output measurements for Bode plots. |
+| Reproducibility | Local session files, recording and playback, real-data demo, automation, CSV and binary data, PNG/SVG plots and measurement reports. Save reference data and processing settings, not just pixels. |
+
+## First decision: can the browser run the instrument?
+
+1. Establish the native baseline on the repaired V1.00/E005 unit. Reuse the CH3 sine and CH4 compensation setup, then test four active inputs. Only the two channel pairs have been verified so far.
+2. In a Chromium browser, test selection of the running `04b5:6cde` device, interface 0, bulk OUT 2 and IN 6, vendor transfers, identity and calibration reads. Exercise cancellation, permission denial, busy interfaces, unplug and reconnect. Keep the recovery path separate.
+3. Compare triggered acquisition, live painting and a bounded generator burst against native Rust at identical settings. Verify generator shutdown before testing disconnects. Use recorded frames for exact analysis parity and live traces for timing and level comparisons.
+4. Report sample rate, acquisitions per second, frame delivery latency (median and p95), UI responsiveness, memory growth, dropped frames and unknown intervals separately. Include foreground, background, stopped and resumed runs. Never infer continuous coverage from frame rate.
+5. Prefer direct WebUSB if it delivers reliable control, usable capture latency and bounded memory. Otherwise prioritize the native transport and keep browser replay. Do not promise unattended generation or gapless logging without evidence.
+
+After the transport trial, deliver the live viewer and core controls, then measurements and replay, generator controls, spectrum and decoding, automation and packaging. Support another instrument only after identifying and testing its protocol and limits.
