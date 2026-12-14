@@ -29,6 +29,12 @@ Use stable Rust with Cargo and a C toolchain. Install `libusb` and `pkgconf` on 
 
 If the probe finds neither ID, compare `lsusb` before and after connection. Share only the changed line, without serial numbers. Do not load firmware based on a USB ID alone.
 
+## WebUSB connection trial
+
+Use the running 6204BD only, with other scope software closed. From `web/`, run `pnpm install --frozen-lockfile` and `pnpm dev` (Node 24 or newer). Open the local URL in Chromium, click **Check connection** and select the DSO device. The trial claims interface 0, checks the board and calibration markers, then closes the handle. It does not reset the FPGA, capture waveforms, enable output or change EEPROM. The board family and revision alone do not prove the model.
+
+For a native comparison, run `cargo run --locked --bin usb-latency -- BUS:DEVICE` from the repository root using the address from the probe. Both paths time 20 consecutive 71-byte identity reads after one warm-up. These are control-transfer round trips, not waveform throughput. Neither path prints serial numbers. Run `pnpm check`, `pnpm test` and `pnpm build` in `web/` for the browser checks.
+
 ## Generator loopback
 
 Use only a 6204BD with PCB V1.00 and FPGA E005. Connect the generator by BNC to CH1 by default or CH3 for `--ch4-cal`. Disconnect unrelated circuits. Check the current address with the probe. Create `captures/` and choose a new output file.

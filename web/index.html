@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>USB check · Open Hantek</title>
+  <link rel="icon" href="data:,">
+  <script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+  <main>
+    <header><svg width="34" height="24" viewBox="0 0 34 24" fill="none" aria-hidden="true"><path stroke="currentColor" stroke-width="2" d="M0 13h7V4h10v16h10v-7h7"/></svg>Open Hantek <span>6204BD</span></header>
+    <section>
+      <h1>USB connection check</h1>
+      <p>Choose your 6204BD in the browser’s device list. This checks the board and times 20 reads, then releases the scope.</p>
+      <button type="button" disabled>Check connection</button>
+      <p id="status" role="status">Checking browser support…</p>
+    </section>
+    <dl>
+      <div><dt>Board family / PCB</dt><dd id="board">—</dd></div>
+      <div><dt>Offset marker</dt><dd id="offset">—</dd></div>
+      <div><dt>Gain marker</dt><dd id="gain">—</dd></div>
+      <div><dt>Median round trip</dt><dd id="median">—</dd></div>
+      <div><dt>95th percentile</dt><dd id="p95">—</dd></div>
+    </dl>
+    <footer>Read-only · No firmware changes or generator commands</footer>
+  </main>
+</body>
+</html>

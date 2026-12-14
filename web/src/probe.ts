@@ -1,0 +1,108 @@
+export const filter = { vendorId: 0x04b5, productId: 0x6cde };
+
+export async function probe(
+	device: USBDevice,
+	progress: (text: string) => void,
+) {
+	if (
+		device.vendorId !== filter.vendorId ||
+		device.productId !== filter.productId
+	)
+		throw new Error("Unexpected USB identity.");
+	const config = device.configurations.find((c) => c.configurationValue === 1);
+	const alt = config?.interfaces
+		.find((i) => i.interfaceNumber === 0)
+		?.alternates.find((a) => a.alternateSetting === 0);
+	for (const [direction, number] of [
+		["in", 6],
+		["out", 2],
+	] as const) {
+		if (
+			!alt?.endpoints.some(
+				(e) =>
+					e.direction === direction &&
+					e.endpointNumber === number &&
+					e.type === "bulk" &&
+					e.packetSize === 512,
+			)
+		)
+			throw new Error(
+				"Expected high-speed bulk endpoints 02 and 86. Check the cable and reconnect.",
+			);
+	}
+
+	async function read(value: number, length: number) {
+		const { promise, reject } = Promise.withResolvers<never>();
+		const timer = setTimeout(
+			() => reject(new Error("USB read timed out.")),
+			2000,
+		);
+		try {
+			const { status, data } = await Promise.race([
+				device.controlTransferIn(
+					{
+						requestType: "vendor",
+						recipient: "device",
+						request: 0xa2,
+						value,
+						index: 0,
+					},
+					length,
+				),
+				promise,
+			]);
+			if (status !== "ok" || data?.byteLength !== length)
+				throw new Error(
+					`Read at ${value.toString(16)}: ${status}, ${data?.byteLength ?? 0} of ${length} bytes.`,
+				);
+			return data;
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+	progress("Opening interface 0…");
+	await device.open();
+	try {
+		if (!device.configuration) await device.selectConfiguration(1);
+		if (device.configuration?.configurationValue !== 1)
+			throw new Error("Unexpected active configuration.");
+		await device.claimInterface(0);
+		progress("Reading board identity…");
+		const info = await read(0x1580, 71);
+		function field(start: number, end: number) {
+			let text = "";
+			for (let i = start; i < end; i++) {
+				const c = info.getUint8(i);
+				if (c === 0 || c === 255) break;
+				text += String.fromCharCode(c);
+			}
+			return text;
+		}
+		if (field(6, 14) !== "6000" || field(14, 20) !== "V1.00")
+			throw new Error(
+				"Expected a 6000 family board with PCB V1.00. Stopped before calibration reads.",
+			);
+		progress("Timing 20 identity reads…");
+		const times: number[] = [];
+		for (let n = 0; n < 20; n++) {
+			const start = performance.now();
+			const reply = await read(0x1580, 71);
+			times.push(performance.now() - start);
+			for (let i = 0; i < 71; i++)
+				if (reply.getUint8(i) !== info.getUint8(i))
+					throw new Error("Board information changed during the trial.");
+		}
+		times.sort((a, b) => a - b);
+		progress("Checking calibration markers…");
+		const offset = await read(0x1600, 1154);
+		const gain = await read(0x1b00, 578);
+		return {
+			median: (times[9] + times[10]) / 2,
+			p95: times[18],
+			offset: offset.getUint16(1152, true) === 0xfbcf,
+			gain: gain.getUint16(576, true) === 0xfacf,
+		};
+	} finally {
+		await device.close();
+	}
+}
