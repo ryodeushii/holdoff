@@ -99,6 +99,56 @@ button[aria-pressed="true"] kbd {
 	border: 1px solid #49453e;
 	color: #eeeae2;
 }
+.tools {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 4px 18px;
+	border-bottom: 1px solid var(--edge);
+}
+.tools [role="group"] {
+	display: flex;
+	gap: 4px;
+}
+#clear {
+	margin-left: auto;
+}
+#trace {
+	user-select: none;
+}
+#trace[data-tool="pan"] {
+	cursor: grab;
+}
+#trace[data-tool="resize"] {
+	cursor: ew-resize;
+}
+#trace[data-tool="moving"] {
+	cursor: grabbing;
+}
+#extent[data-selected="true"],
+#region[data-selected="true"] {
+	color: #c3b9ff;
+}
+@media (pointer: coarse) {
+	.tools button,
+	.bar button {
+		min-height: 44px;
+		min-width: 44px;
+	}
+}
+@media (max-width: 680px) {
+	.tools {
+		padding: 4px 10px;
+		gap: 6px;
+		flex-wrap: wrap;
+	}
+	#region {
+		order: 3;
+		flex-basis: 100%;
+		font-size: 11px;
+		min-height: 20px;
+	}
+}
 #message {
 	padding: 10vh 20px;
 	text-align: center;

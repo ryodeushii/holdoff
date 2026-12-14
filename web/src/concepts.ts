@@ -99,6 +99,38 @@ function geometry() {
 	const left = trace.clientWidth < 520 ? 51 : 76;
 	return { left, width: trace.clientWidth - left - 23 };
 }
+type Region = { start: number; end: number };
+let region: Region | undefined;
+let pan = false;
+const selectButton = node<HTMLButtonElement>("#select");
+const panButton = node<HTMLButtonElement>("#pan");
+const clearButton = node<HTMLButtonElement>("#clear");
+const summary = node("#region");
+const extent = node("#extent");
+function rangeOverlay(
+	ctx: CanvasRenderingContext2D,
+	left: number,
+	width: number,
+	top: number,
+	height: number,
+	start: number,
+	count: number,
+	handles: boolean,
+) {
+	if (!region || region.end <= start || region.start >= start + count) return;
+	const x1 = left + ((region.start - start) * width) / count;
+	const x2 = left + ((region.end - start) * width) / count;
+	const x = Math.max(left, x1);
+	ctx.fillStyle = "rgba(174,151,255,0.15)";
+	ctx.fillRect(x, top, Math.min(left + width, x2) - x, height);
+	if (!handles) return;
+	ctx.fillStyle = "#b9a7ff";
+	for (const boundary of [x1, x2]) {
+		if (boundary < left || boundary > left + width) continue;
+		ctx.fillRect(boundary - 0.75, top, 1.5, height);
+		ctx.fillRect(boundary - 5, top + height - 13, 10, 13);
+	}
+}
 function waveform() {
 	const { ctx, w, h, line, text } = surface(trace);
 	const { left, width } = geometry();
@@ -119,6 +151,7 @@ function waveform() {
 		);
 	}
 	text("ms", 9, timeline ? 15 : h - 16);
+	rangeOverlay(ctx, left, width, top, height, first, span, true);
 	for (let c = 0; c < 2; c++) {
 		const [low, high] = limits[c];
 		const y0 = compare ? top : top + (height * c) / 2;
@@ -195,6 +228,7 @@ function navigatorPlot() {
 	ctx.fillRect(x + dx, 0, w - x - dx, h);
 	ctx.strokeStyle = "#c8c0b3";
 	ctx.strokeRect(x + 0.5, 0.5, dx - 1, h - 1);
+	rangeOverlay(ctx, 0, w, 0, h, 0, size, false);
 }
 function xy() {
 	const { ctx, w, h, line, text } = surface(phase);
@@ -232,6 +266,17 @@ function draw() {
 	more.disabled = span === 128;
 	node("#scale").textContent = `${size / span}×`;
 	node("#cursor").textContent = `${(cursor * us).toFixed(1)} µs`;
+	const start = region?.start ?? first;
+	const end = region?.end ?? first + span;
+	const count = end - start;
+	clearButton.disabled = !region;
+	extent.textContent = region ? "Selection" : "Visible range";
+	extent.dataset.selected = summary.dataset.selected = String(!!region);
+	summary.textContent = region
+		? `${(start * us).toFixed(1)}–${(end * us).toFixed(1)} µs · Δ ${(count * us).toFixed(1)} µs · ${count} samples`
+		: pan
+			? "Drag to pan · Tap to place cursor"
+			: "Drag a range or move the time cursor";
 	node("#interval").textContent =
 		`${span.toLocaleString("en-US")} samples · ${(us * span).toFixed(1)} µs`;
 	for (let c = 0; c < 2; c++) {
@@ -239,7 +284,7 @@ function draw() {
 			high = -Infinity,
 			sum = 0,
 			squares = 0;
-		for (let i = first; i < first + span; i++) {
+		for (let i = start; i < end; i++) {
 			const value = data[c][i];
 			low = Math.min(low, value);
 			high = Math.max(high, value);
@@ -249,8 +294,8 @@ function draw() {
 		const cells = rows[c].cells;
 		for (const [i, value] of [
 			high - low,
-			Math.sqrt(squares / span),
-			sum / span,
+			Math.sqrt(squares / count),
+			sum / count,
 			data[c][cursor],
 		].entries()) {
 			cells[i + 1].textContent = `${value.toFixed(3)} V`;
@@ -279,27 +324,119 @@ function fraction(e: MouseEvent) {
 		),
 	);
 }
-let drag: { x: number; first: number } | undefined;
+type Tool = "pan" | "cursor" | "range" | "start" | "end";
+function tool(e: PointerEvent): Tool {
+	if (e.shiftKey || pan) return "pan";
+	const { width } = geometry();
+	const position = fraction(e) * span + first;
+	const tolerance = ((e.pointerType === "mouse" ? 8 : 22) * span) / width;
+	const cursorDistance = Math.abs(cursor - position);
+	if (region) {
+		const a = Math.abs(position - region.start),
+			b = Math.abs(position - region.end);
+		const nearHandle =
+			e.clientY - trace.getBoundingClientRect().top > trace.clientHeight - 58;
+		if (
+			Math.min(a, b) <= tolerance &&
+			(nearHandle || Math.min(a, b) < cursorDistance)
+		)
+			return a <= b ? "start" : "end";
+	}
+	return cursorDistance <= tolerance ? "cursor" : "range";
+}
+type Gesture = {
+	id: number;
+	x: number;
+	origin: number;
+	anchor: number;
+	action: Tool;
+	previous: Region | undefined;
+	cursor: number;
+	moved: boolean;
+};
+let drag: Gesture | undefined;
+function updatePointer(e: PointerEvent) {
+	if (!drag || drag.id !== e.pointerId) return;
+	const delta = e.clientX - drag.x;
+	if (!drag.moved && Math.abs(delta) < (e.pointerType === "mouse" ? 3 : 6))
+		return;
+	drag.moved = true;
+	if (drag.action === "pan") {
+		move(drag.origin - (delta * span) / geometry().width);
+		return;
+	}
+	const index = first + Math.round(fraction(e) * span);
+	if (drag.action === "cursor") cursor = Math.min(first + span - 1, index);
+	else {
+		const a = drag.anchor;
+		if (index === a) return;
+		region = { start: Math.min(a, index), end: Math.max(a, index) };
+	}
+	draw();
+}
 trace.onpointerdown = (e) => {
+	if (drag || !e.isPrimary || e.button !== 0) return;
+	const action = tool(e);
+	let anchor = first + Math.round(fraction(e) * span);
+	if (region && action === "start") anchor = region.end;
+	if (region && action === "end") anchor = region.start;
 	trace.setPointerCapture(e.pointerId);
-	drag = { x: e.clientX, first };
+	drag = {
+		id: e.pointerId,
+		x: e.clientX,
+		origin: first,
+		anchor,
+		action,
+		previous: region,
+		cursor,
+		moved: false,
+	};
+	trace.dataset.tool = action === "pan" ? "moving" : "resize";
 };
 trace.onpointermove = (e) => {
-	if (drag && Math.abs(e.clientX - drag.x) > 3)
-		move(drag.first - ((e.clientX - drag.x) * span) / geometry().width);
+	if (drag) {
+		updatePointer(e);
+		return;
+	}
+	const action = tool(e);
+	trace.dataset.tool =
+		action === "pan" ? "pan" : action === "range" ? "select" : "resize";
 };
 trace.onpointerup = (e) => {
-	if (drag && Math.abs(e.clientX - drag.x) <= 3) {
+	if (!drag || drag.id !== e.pointerId) return;
+	updatePointer(e);
+	if (!drag.moved) {
 		cursor = first + Math.min(span - 1, Math.round(fraction(e) * span));
 		draw();
 	}
 	drag = undefined;
+	trace.dataset.tool = pan ? "pan" : "select";
 };
-trace.onlostpointercapture = () => {
+trace.onpointercancel = trace.onlostpointercapture = (e) => {
+	if (drag?.id !== e.pointerId) return;
+	region = drag.previous;
+	cursor = drag.cursor;
+	first = drag.origin;
 	drag = undefined;
+	trace.dataset.tool = pan ? "pan" : "select";
+	draw();
+};
+function setPan(value: boolean) {
+	pan = value;
+	panButton.setAttribute("aria-pressed", String(pan));
+	selectButton.setAttribute("aria-pressed", String(!pan));
+	trace.dataset.tool = pan ? "pan" : "select";
+	draw();
+}
+selectButton.onclick = () => setPan(false);
+panButton.onclick = () => setPan(true);
+clearButton.onclick = () => {
+	region = undefined;
+	draw();
 };
 trace.onwheel = (e) => {
 	e.preventDefault();
+	if (drag) return;
 	zoom(e.deltaY > 0 ? 2 : 0.5, fraction(e));
 };
 overview.onclick = (e) =>
@@ -314,7 +451,11 @@ for (const mode of modes)
 		draw();
 	};
 window.onkeydown = (e) => {
-	if (e.altKey || e.ctrlKey || e.metaKey) return;
+	if (e.altKey || e.ctrlKey || e.metaKey || drag) return;
+	if (e.key === "Escape") {
+		clearButton.click();
+		return;
+	}
 	const mode = modes[Number(e.key) - 1];
 	if (mode) {
 		mode.click();
@@ -351,7 +492,8 @@ file.onchange = async () => {
 		first = 0;
 		span = size;
 		cursor = size / 2;
-		draw();
+		region = undefined;
+		setPan(false);
 	} catch (err) {
 		data = [];
 		main.hidden = true;

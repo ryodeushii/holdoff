@@ -47,7 +47,9 @@ On the repaired V1.00 unit, the first 100 triggered frames measured 46.12 frames
 
 ### Workstation layout studies
 
-Open `/concepts.html` on the same local server and choose a CH3 + CH4 loopback CSV from the 1 kHz sine and compensation test. This offline viewer keeps the file in the tab and makes no USB calls. Switch between Bench, Timeline and Compare with `1`, `2`, `3`. Click to place the cursor, use the arrow keys to step through samples, and scroll to zoom. Measurements follow the visible sample range.
+Open `/concepts.html` on the same local server and choose a CH3 + CH4 loopback CSV from the 1 kHz sine and compensation test. This offline viewer keeps the file in the tab and makes no USB calls. Switch between Bench, Timeline and Compare with `1`, `2`, `3`.
+
+Tap or click to place the time cursor. Drag its line or use the arrow keys to move it. Drag elsewhere on the waveform to measure a region, then drag either purple handle to adjust it. The selection includes its first sample and excludes the end boundary. Peak-to-peak, RMS and mean stay pinned to that region across zoom and pan. **Clear** or Escape returns to visible-range measurements. Scroll or use the zoom buttons to zoom. Choose **Pan** for touch panning, or hold Shift while dragging.
 
 ## Generator loopback
 
