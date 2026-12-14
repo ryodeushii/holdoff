@@ -21,6 +21,14 @@
 <main hidden>
   <section class="bar">
     <span class="tag">Replay</span><strong id="name"></strong><span class="dim" id="metadata"></span>
+    <select id="math" aria-label="Math trace">
+      <option value="">Math off</option>
+      <option value="-">CH3 − CH4</option>
+      <option value="+">CH3 + CH4</option>
+      <option value="*">CH3 × CH4</option>
+      <option value="/">CH3 ÷ CH4</option>
+    </select>
+    <button type="button" id="reset">Reset Y</button>
     <div class="zoom"><button type="button" id="less" aria-label="Zoom out">−</button><output id="scale"></output><button type="button" id="more" aria-label="Zoom in">+</button></div>
     <button type="button" id="fit">Fit record</button>
   </section>
@@ -31,6 +39,7 @@
         <button type="button" id="pan" aria-pressed="false">Pan</button>
       </div>
       <output id="region">Drag a range or move the time cursor</output>
+      <button type="button" id="lock" aria-pressed="false" disabled>Lock Δt</button>
       <button type="button" id="clear" disabled>Clear</button>
     </div>
   <div class="work">
@@ -44,13 +53,12 @@
     </section>
     <aside>
       <div class="title"><strong>Measurements</strong><span id="extent">Visible range</span></div>
-      <table><thead><tr><th>Signal</th><th>Peak to peak</th><th>RMS</th><th>Mean</th><th>At cursor</th></tr></thead>
-      <tbody><tr><th><b>3</b> CH3</th><td></td><td></td><td></td><td></td></tr>
-      <tr><th><b>4</b> CH4</th><td></td><td></td><td></td><td></td></tr></tbody></table>
+      <div id="metrics"></div>
       <div class="readout"><span>Time cursor</span><output id="cursor"></output></div>
     </aside>
   </div>
-  <footer><span>Tap to place cursor · Drag its line to move · Shift-drag to pan · Esc to clear</span><span>Time from record start</span></footer>
+  <footer><span>Drag channel labels to shift traces · Shift-drag to pan · Esc to clear</span><span>Time from record start</span></footer>
+  <canvas hidden id="loupe" width="320" height="160" aria-hidden="true"></canvas>
 </main>
 </body>
 </html>

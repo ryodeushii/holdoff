@@ -51,6 +51,10 @@ Open `/concepts.html` on the same local server and choose a CH3 + CH4 loopback C
 
 Tap or click to place the time cursor. Drag its line or use the arrow keys to move it. Drag elsewhere on the waveform to measure a region, then drag either purple handle to adjust it. The selection includes its first sample and excludes the end boundary. Peak-to-peak, RMS and mean stay pinned to that region across zoom and pan. **Clear** or Escape returns to visible-range measurements. Scroll or use the zoom buttons to zoom. Choose **Pan** for touch panning, or hold Shift while dragging.
 
+Drag the channel labels at the left of the plot to move traces independently. Double-click a label to reset it, or use **Reset Y** for all traces. Display shifts never affect measured values. The math menu applies `+`, `−`, `×` or `÷` to aligned CH3 and CH4 samples. Division by zero leaves a gap.
+
+Drag A or B to resize a selection. **Lock Δt** slides both together. The table shows readings at A and B, their difference and average slope per millisecond. At the end of the record, B has no sample and reads `—`. The reciprocal interval is distinct from frequency, which uses complete rising-edge cycles at the local midpoint. Duty uses those same cycles. Both are estimates for periodic signals, not evidence that a noisy signal is periodic.
+
 ## Generator loopback
 
 Use only a 6204BD with PCB V1.00 and FPGA E005. Connect the generator by BNC to CH1 by default or CH3 for `--ch4-cal`. Disconnect unrelated circuits. Check the current address with the probe. Create `captures/` and choose a new output file.

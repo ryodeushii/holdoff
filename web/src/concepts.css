@@ -110,9 +110,6 @@ button[aria-pressed="true"] kbd {
 	display: flex;
 	gap: 4px;
 }
-#clear {
-	margin-left: auto;
-}
 #trace {
 	user-select: none;
 }
@@ -197,7 +194,7 @@ footer {
 }
 .work {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 254px;
+	grid-template-columns: minmax(0, 1fr) 330px;
 	flex: 1;
 	min-height: 0;
 }
@@ -253,87 +250,101 @@ footer {
 		12px "Geist Variable",
 		sans-serif;
 }
-table {
-	border-collapse: collapse;
+#math {
 	font: 13px var(--mono);
+	background: var(--panel);
+	color: var(--c3);
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	padding: 7px;
+}
+#trace[data-tool="position"] {
+	cursor: ns-resize;
+}
+#loupe {
+	position: fixed;
+	pointer-events: none;
+	width: 160px;
+	height: 80px;
+	border: 2px solid #c3b9ff;
+	border-radius: 10px;
+	background: var(--base);
+}
+#loupe[hidden],
+main:not(.math) tr > :last-child,
+main:not(.selected) .boundaries,
+.overview,
+.xy {
+	display: none;
+}
+#metrics {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	overflow: auto;
+	gap: 12px;
+	padding: 6px 12px;
+}
+body[data-mode="bench"] #metrics {
+	grid-template-columns: 1fr;
+}
+table {
+	width: 100%;
+	border-collapse: collapse;
+	font: 12px var(--mono);
+	text-align: right;
 	font-variant-numeric: tabular-nums;
 }
-th,
-td {
-	text-align: right;
-	padding: 8px 18px;
+td,
+th {
+	padding: 2px 4px;
+	white-space: nowrap;
 }
-th,
-.readout {
+th {
 	font:
-		13px "Geist Variable",
+		12px "Geist Variable",
 		sans-serif;
 	color: var(--muted);
 }
 th:where(:first-child) {
 	text-align: left;
 }
-tr:first-child {
-	--channel: var(--c3);
-}
-tr:nth-child(2) {
-	--channel: var(--c4);
-}
-tbody th {
-	color: var(--channel);
+thead th {
+	border-bottom: 1px solid var(--edge);
 	font-weight: 600;
 }
-b {
-	background: var(--channel);
-	color: #111;
-	padding: 1px 6px;
-	border-radius: 4px;
-	margin-right: 6px;
+thead th:nth-child(2) {
+	color: var(--c3);
 }
-td:last-child {
-	color: var(--channel);
+thead th:nth-child(3) {
+	color: var(--c4);
+}
+thead th:nth-child(4),
+tbody .boundaries th {
+	color: #c3b9ff;
 }
 .readout {
-	padding: 12px 18px;
-	border-top: 1px solid var(--edge);
-	gap: 10px;
+	padding: 10px 18px;
+	font-size: 13px;
+	gap: 12px;
 }
-.readout output {
-	color: #eeeae2;
+body:not([data-mode="bench"]) #metrics {
+	max-height: max(180px, 26vh);
 }
-.overview,
-.xy {
-	display: none;
+#lock {
+	margin-left: auto;
 }
-body[data-mode="bench"] thead {
-	display: none;
-}
-body[data-mode="bench"] :is(table, tbody, tr, th) {
-	display: block;
-}
-body[data-mode="bench"] tr {
-	padding: 10px 0;
-	border-bottom: 1px solid var(--edge);
-}
-body[data-mode="bench"] td {
-	display: flex;
-	justify-content: space-between;
-	align-items: baseline;
-	padding: 5px 18px;
-}
-body[data-mode="bench"] td:before {
-	content: attr(data-label);
-	font:
-		13px "Geist Variable",
-		sans-serif;
-	color: var(--muted);
-}
-body[data-mode="bench"] td:first-of-type {
-	font-size: 18px;
-	letter-spacing: -0.5px;
-}
-body[data-mode="bench"] .readout {
-	border: none;
+@media (max-width: 980px) {
+	.dim {
+		display: none;
+	}
+	.tools {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	#region {
+		order: 3;
+		flex-basis: 100%;
+	}
 }
 body:not([data-mode="bench"]) .work {
 	grid-template-columns: minmax(0, 1fr);
@@ -350,9 +361,6 @@ body:not([data-mode="bench"]) .readout {
 	right: 155px;
 	top: 0;
 	border: none;
-}
-body:not([data-mode="bench"]) tr:first-child td {
-	border-bottom: 1px solid #302d29;
 }
 body[data-mode="timeline"] .overview {
 	display: flex;
@@ -393,7 +401,7 @@ body[data-mode="compare"] .xy {
 		padding: 0 9px;
 	}
 	.work {
-		grid-template-columns: minmax(0, 1fr) 215px;
+		grid-template-columns: minmax(0, 1fr) 292px;
 	}
 	button {
 		padding: 6px 8px;
@@ -448,22 +456,23 @@ body[data-mode="compare"] .xy {
 	th {
 		font-size: 11px;
 	}
-	b {
+	.bar {
+		flex-wrap: wrap;
+		height: auto;
+		padding: 6px 10px;
+		font-size: 12px;
+	}
+	.tag {
 		display: none;
 	}
-	.bar {
-		font-size: 12px;
+	body:not([data-mode="bench"]) #metrics {
+		max-height: none;
+		grid-template-columns: 1fr;
 	}
 	aside {
 		border-left: none;
 	}
 	footer {
 		font-size: 11px;
-	}
-	body[data-mode="bench"] tr {
-		padding: 4px 0;
-	}
-	body[data-mode="bench"] td {
-		padding: 3px 15px;
 	}
 }

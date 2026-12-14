@@ -1,6 +1,7 @@
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./concepts.css";
+import { arithmetic, measure } from "./measure.ts";
 
 function node<T extends HTMLElement = HTMLElement>(selector: string) {
 	const el = document.querySelector<T>(selector);
@@ -14,10 +15,60 @@ const file = node<HTMLInputElement>("#file");
 const main = node("main");
 const message = node("#message");
 const modes = [...document.querySelectorAll<HTMLButtonElement>("nav button")];
-const rows = [...document.querySelectorAll<HTMLTableRowElement>("tbody tr")];
+const math = node<HTMLSelectElement>("#math");
+const shifts = [0, 0, 0];
+const markers: number[] = [];
+const lock = node<HTMLButtonElement>("#lock");
+const loupe = node<HTMLCanvasElement>("#loupe");
+const labels = ["CH3", "CH4", "M"];
+const groups = [
+	[
+		["cursor", "At cursor"],
+		["a", "A"],
+		["b", "B"],
+		["delta", "B − A"],
+		["slope", "Δ / ms"],
+		["frequency", "Hz"],
+		["duty", "Duty %"],
+	],
+	[
+		["peak", "Pk–pk"],
+		["rms", "RMS"],
+		["mean", "Mean"],
+		["min", "Min"],
+		["max", "Max"],
+		["deviation", "Std dev"],
+	],
+];
+const readings = new Map<string, HTMLTableCellElement[]>();
+const headings: HTMLTableCellElement[] = [];
+for (const group of groups) {
+	const table = document.createElement("table");
+	const header = table.createTHead().insertRow();
+	for (const label of ["Signal", "CH3 V", "CH4 V", "M"]) {
+		const th = document.createElement("th");
+		th.textContent = label;
+		header.append(th);
+		if (label === "M") headings.push(th);
+	}
+	const body = table.createTBody();
+	for (const [key, label] of group) {
+		const row = body.insertRow();
+		const th = document.createElement("th");
+		th.textContent = label;
+		row.append(th);
+		readings.set(
+			key,
+			labels.map(() => row.insertCell()),
+		);
+		if (["a", "b", "delta", "slope"].includes(key))
+			row.className = "boundaries";
+	}
+	node("#metrics").append(table);
+}
 const less = node<HTMLButtonElement>("#less"),
 	more = node<HTMLButtonElement>("#more");
-const colors = ["#66e1cc", "#f6bc68"];
+const colors = ["#66e1cc", "#f6bc68", "#bda9ff"];
 const axis = "#aaa49a";
 const grid = "#302f2b";
 const ink = "#efebe2";
@@ -30,6 +81,7 @@ let first = 0,
 const limits = [
 	[-0.8, 0.8],
 	[-1, 3],
+	[-4, 4],
 ];
 function parse(text: string) {
 	const [header, ...lines] = text.trim().split(/\r?\n/);
@@ -125,10 +177,16 @@ function rangeOverlay(
 	ctx.fillRect(x, top, Math.min(left + width, x2) - x, height);
 	if (!handles) return;
 	ctx.fillStyle = "#b9a7ff";
-	for (const boundary of [x1, x2]) {
+	for (const [i, boundary] of [x1, x2].entries()) {
 		if (boundary < left || boundary > left + width) continue;
 		ctx.fillRect(boundary - 0.75, top, 1.5, height);
-		ctx.fillRect(boundary - 5, top + height - 13, 10, 13);
+		const tag = boundary + (i === 0 ? -17 : 0);
+		ctx.fillStyle = "#b9a7ff";
+		ctx.fillRect(tag, top + height - 18, 17, 18);
+		ctx.fillStyle = "#141312";
+		ctx.textAlign = "center";
+		ctx.fillText(i === 0 ? "A" : "B", tag + 8.5, top + height - 9);
+		ctx.fillStyle = "#b9a7ff";
 	}
 }
 function waveform() {
@@ -152,15 +210,17 @@ function waveform() {
 	}
 	text("ms", 9, timeline ? 15 : h - 16);
 	rangeOverlay(ctx, left, width, top, height, first, span, true);
-	for (let c = 0; c < 2; c++) {
+	markers.length = 0;
+	for (let c = 0; c < data.length; c++) {
 		const [low, high] = limits[c];
-		const y0 = compare ? top : top + (height * c) / 2;
-		const lane = compare ? height : height / 2;
-		const y = (v: number) => y0 + (lane * (high - v)) / (high - low);
+		const lane = compare ? height : height / data.length;
+		const y0 = compare ? top : top + lane * c;
+		const y = (v: number) =>
+			y0 + (lane * (high - v)) / (high - low) + shifts[c] * height;
 		if (!compare || c === 0) {
 			for (let j = 0; j <= 8; j++) {
 				const v = high - ((high - low) * j) / 8;
-				const py = y(v);
+				const py = y0 + (lane * j) / 8;
 				line(
 					left,
 					py,
@@ -168,29 +228,72 @@ function waveform() {
 					py,
 					Math.abs(v) < 0.001 ? "#605d55" : grid,
 				);
-				if (!compare && j % 2 === 0 && j !== 0 && j !== 8)
-					text(`${v.toFixed(1)} V`, left - 8, py, axis, "right");
+				if (!compare && j === 0)
+					text(
+						`${Number(((high - low) / 8).toPrecision(3))}/div`,
+						left - 4,
+						py + 8,
+						axis,
+						"right",
+					);
 			}
 		}
-		text(`CH${3 + c}`, 9, compare ? top + 16 + c * 20 : y0 + 10, colors[c]);
-		if (compare)
-			text(
-				c === 0 ? "200 mV/div" : "500 mV/div",
-				left + 10,
-				top + 14 + c * 18,
+		const zero = y(0);
+		let tagY = Math.min(top + height - 10, Math.max(top + 10, zero));
+		for (let d = 0; d < height; d += 20) {
+			const candidate = [tagY - d, tagY + d].find(
+				(v) =>
+					v >= top + 9 &&
+					v <= top + height - 9 &&
+					markers.every((m) => Math.abs(v - m) >= 19),
+			);
+			if (candidate !== undefined) {
+				tagY = candidate;
+				break;
+			}
+		}
+		if (tagY !== zero)
+			line(
+				left - 2,
+				tagY,
+				left + 5,
+				Math.min(top + height, Math.max(top, zero)),
 				colors[c],
 			);
+		markers.push(tagY);
+		ctx.fillStyle = colors[c];
+		ctx.fillRect(left - 45, tagY - 9, 43, 18);
+		text(`${labels[c]} ↕`, left - 24, tagY, "#111", "center");
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(left, top, width, height);
+		ctx.clip();
+		ctx.setLineDash([2, 5]);
+		line(left, zero, left + width, zero, colors[c]);
+		ctx.setLineDash([]);
 		ctx.lineWidth = 1.55;
 		ctx.strokeStyle = colors[c];
 		ctx.beginPath();
-		for (let i = first; i < first + span; i++)
-			ctx.lineTo(left + ((i - first) * width) / span, y(data[c][i]));
+		let gap = true;
+		for (let i = first; i < first + span; i++) {
+			const v = data[c][i];
+			if (!Number.isFinite(v)) {
+				gap = true;
+				continue;
+			}
+			const x = left + ((i - first) * width) / span;
+			if (gap) ctx.moveTo(x, y(v));
+			else ctx.lineTo(x, y(v));
+			gap = false;
+		}
 		ctx.stroke();
 		const cx = left + ((cursor - first) * width) / span;
 		ctx.fillStyle = colors[c];
 		ctx.beginPath();
-		ctx.arc(cx, y(data[c][cursor]), 3.5, 0, 2 * Math.PI);
+		if (Number.isFinite(data[c][cursor]))
+			ctx.arc(cx, y(data[c][cursor]), 3.5, 0, 2 * Math.PI);
 		ctx.fill();
+		ctx.restore();
 	}
 	const cx = left + ((cursor - first) * width) / span;
 	ctx.setLineDash([4, 4]);
@@ -270,37 +373,31 @@ function draw() {
 	const end = region?.end ?? first + span;
 	const count = end - start;
 	clearButton.disabled = !region;
+	lock.disabled = !region;
+	if (!region) lock.setAttribute("aria-pressed", "false");
+	main.classList.toggle("selected", !!region);
 	extent.textContent = region ? "Selection" : "Visible range";
 	extent.dataset.selected = summary.dataset.selected = String(!!region);
 	summary.textContent = region
-		? `${(start * us).toFixed(1)}–${(end * us).toFixed(1)} µs · Δ ${(count * us).toFixed(1)} µs · ${count} samples`
+		? `A ${(start * us).toFixed(1)} · B ${(end * us).toFixed(1)} · Δt ${(count * us).toFixed(1)} µs · 1/Δt ${(1000 / (count * us)).toFixed(3)} kHz · ${count} samples`
 		: pan
 			? "Drag to pan · Tap to place cursor"
 			: "Drag a range or move the time cursor";
 	node("#interval").textContent =
 		`${span.toLocaleString("en-US")} samples · ${(us * span).toFixed(1)} µs`;
-	for (let c = 0; c < 2; c++) {
-		let low = Infinity,
-			high = -Infinity,
-			sum = 0,
-			squares = 0;
-		for (let i = start; i < end; i++) {
-			const value = data[c][i];
-			low = Math.min(low, value);
-			high = Math.max(high, value);
-			sum += value;
-			squares += value * value;
-		}
-		const cells = rows[c].cells;
-		for (const [i, value] of [
-			high - low,
-			Math.sqrt(squares / count),
-			sum / count,
-			data[c][cursor],
-		].entries()) {
-			cells[i + 1].textContent = `${value.toFixed(3)} V`;
-			cells[i + 1].dataset.label =
-				node(`thead th:nth-child(${i + 2})`).textContent ?? "";
+	for (let c = 0; c < data.length; c++) {
+		const values: Record<string, number> = {
+			...measure(data[c], start, end, us),
+			cursor: data[c][cursor],
+		};
+		for (const [key, cells] of readings) {
+			const v = key === "slope" ? values[key] * 1000 : values[key];
+			const precision = key === "frequency" || key === "duty" ? 1 : 3;
+			cells[c].textContent = !Number.isFinite(v)
+				? "—"
+				: v !== 0 && (Math.abs(v) < 0.0005 || Math.abs(v) >= 10000)
+					? v.toExponential(1)
+					: v.toFixed(precision);
 		}
 	}
 }
@@ -324,13 +421,75 @@ function fraction(e: MouseEvent) {
 		),
 	);
 }
-type Tool = "pan" | "cursor" | "range" | "start" | "end";
+function marker(e: MouseEvent) {
+	const rect = trace.getBoundingClientRect();
+	const { left } = geometry();
+	if (e.clientX - rect.left > left || e.clientX - rect.left < left - 50)
+		return -1;
+	const y = e.clientY - rect.top;
+	let closest = -1,
+		dist = 20;
+	for (const [i, m] of markers.entries()) {
+		if (Math.abs(y - m) < dist) {
+			dist = Math.abs(y - m);
+			closest = i;
+		}
+	}
+	return closest;
+}
+function setMath() {
+	data.length = 2;
+	main.classList.toggle("math", !!math.value);
+	if (math.value) {
+		const values = arithmetic(data[0], data[1], math.value);
+		data.push(values);
+		let peak = 0;
+		for (const v of values)
+			if (Number.isFinite(v)) peak = Math.max(peak, Math.abs(v));
+		const scale = peak ? 10 ** Math.floor(Math.log10(peak)) : 1;
+		const bound = Math.ceil(peak / scale + 0.01) * scale;
+		limits[2] = [-bound, bound];
+		shifts[2] = 0;
+		for (const th of headings)
+			th.textContent =
+				math.value === "*" ? "M V²" : math.value === "/" ? "M ratio" : "M V";
+	}
+	draw();
+}
+math.onchange = setMath;
+node("#reset").onclick = () => {
+	shifts.fill(0);
+	draw();
+};
+trace.ondblclick = (e) => {
+	const c = marker(e);
+	if (c >= 0) {
+		shifts[c] = 0;
+		draw();
+	}
+};
+lock.onclick = () =>
+	lock.setAttribute(
+		"aria-pressed",
+		String(lock.getAttribute("aria-pressed") !== "true"),
+	);
+type Tool = "pan" | "cursor" | "range" | "start" | "end" | "position";
 function tool(e: PointerEvent): Tool {
+	if (marker(e) >= 0) return "position";
 	if (e.shiftKey || pan) return "pan";
 	const { width } = geometry();
 	const position = fraction(e) * span + first;
 	const tolerance = ((e.pointerType === "mouse" ? 8 : 22) * span) / width;
 	const cursorDistance = Math.abs(cursor - position);
+	if (
+		region &&
+		e.clientY - trace.getBoundingClientRect().top > trace.clientHeight - 53
+	) {
+		const px = ((position - region.start) * width) / span;
+		const bx = ((position - region.end) * width) / span;
+		if (px >= -17 && px <= 0) return "start";
+		if (bx >= 0 && bx <= 17) return "end";
+	}
 	if (region) {
 		const a = Math.abs(position - region.start),
 			b = Math.abs(position - region.end);
@@ -349,6 +508,9 @@ type Gesture = {
 	x: number;
 	origin: number;
 	anchor: number;
+	y: number;
+	channel: number;
+	shift: number;
 	action: Tool;
 	previous: Region | undefined;
 	cursor: number;
@@ -358,25 +520,71 @@ let drag: Gesture | undefined;
 function updatePointer(e: PointerEvent) {
 	if (!drag || drag.id !== e.pointerId) return;
 	const delta = e.clientX - drag.x;
-	if (!drag.moved && Math.abs(delta) < (e.pointerType === "mouse" ? 3 : 6))
+	const dy = e.clientY - drag.y;
+	if (
+		!drag.moved &&
+		Math.abs(drag.action === "position" ? dy : delta) <
+			(e.pointerType === "mouse" ? 3 : 6)
+	)
 		return;
 	drag.moved = true;
+	if (drag.action === "position") {
+		const height =
+			trace.clientHeight -
+			(document.body.dataset.mode === "timeline" ? 69 : 52);
+		shifts[drag.channel] = Math.max(-1, Math.min(1, drag.shift + dy / height));
+		waveform();
+		return;
+	}
 	if (drag.action === "pan") {
 		move(drag.origin - (delta * span) / geometry().width);
 		return;
 	}
 	const index = first + Math.round(fraction(e) * span);
 	if (drag.action === "cursor") cursor = Math.min(first + span - 1, index);
-	else {
+	else if (
+		drag.previous &&
+		lock.getAttribute("aria-pressed") === "true" &&
+		(drag.action === "start" || drag.action === "end")
+	) {
+		const { start, end } = drag.previous;
+		const steps = Math.max(
+			-start,
+			Math.min(size - end, Math.round((delta * span) / geometry().width)),
+		);
+		region = { start: start + steps, end: end + steps };
+	} else {
 		const a = drag.anchor;
 		if (index === a) return;
 		region = { start: Math.min(a, index), end: Math.max(a, index) };
 	}
 	draw();
+	if (e.pointerType === "touch") {
+		const rect = trace.getBoundingClientRect(),
+			ctx = loupe.getContext("2d");
+		if (!ctx) return;
+		loupe.hidden = false;
+		loupe.style.left = `${Math.max(0, Math.min(innerWidth - 164, e.clientX - 82))}px`;
+		loupe.style.top = `${e.clientY > 132 ? e.clientY - 125 : e.clientY + 35}px`;
+		const d = devicePixelRatio;
+		ctx.clearRect(0, 0, 320, 160);
+		ctx.drawImage(
+			trace,
+			(e.clientX - rect.left - 40) * d,
+			(e.clientY - rect.top - 20) * d,
+			80 * d,
+			40 * d,
+			0,
+			0,
+			320,
+			160,
+		);
+	}
 }
 trace.onpointerdown = (e) => {
 	if (drag || !e.isPrimary || e.button !== 0) return;
 	const action = tool(e);
+	const channel = marker(e);
 	let anchor = first + Math.round(fraction(e) * span);
 	if (region && action === "start") anchor = region.end;
 	if (region && action === "end") anchor = region.start;
@@ -385,13 +593,17 @@ trace.onpointerdown = (e) => {
 		id: e.pointerId,
 		x: e.clientX,
 		origin: first,
+		y: e.clientY,
+		channel,
+		shift: shifts[channel] ?? 0,
 		anchor,
 		action,
 		previous: region,
 		cursor,
 		moved: false,
 	};
-	trace.dataset.tool = action === "pan" ? "moving" : "resize";
+	trace.dataset.tool =
+		action === "position" ? "position" : action === "pan" ? "moving" : "resize";
 };
 trace.onpointermove = (e) => {
 	if (drag) {
@@ -400,12 +612,19 @@ trace.onpointermove = (e) => {
 	}
 	const action = tool(e);
 	trace.dataset.tool =
-		action === "pan" ? "pan" : action === "range" ? "select" : "resize";
+		action === "position"
+			? "position"
+			: action === "pan"
+				? "pan"
+				: action === "range"
+					? "select"
+					: "resize";
 };
 trace.onpointerup = (e) => {
 	if (!drag || drag.id !== e.pointerId) return;
 	updatePointer(e);
-	if (!drag.moved) {
+	loupe.hidden = true;
+	if (!drag.moved && drag.action !== "position") {
 		cursor = first + Math.min(span - 1, Math.round(fraction(e) * span));
 		draw();
 	}
@@ -414,6 +633,8 @@ trace.onpointerup = (e) => {
 };
 trace.onpointercancel = trace.onlostpointercapture = (e) => {
 	if (drag?.id !== e.pointerId) return;
+	loupe.hidden = true;
+	if (drag.channel >= 0) shifts[drag.channel] = drag.shift;
 	region = drag.previous;
 	cursor = drag.cursor;
 	first = drag.origin;
@@ -452,6 +673,7 @@ for (const mode of modes)
 	};
 window.onkeydown = (e) => {
 	if (e.altKey || e.ctrlKey || e.metaKey || drag) return;
+	if (e.target === math) return;
 	if (e.key === "Escape") {
 		clearButton.click();
 		return;
@@ -493,6 +715,9 @@ file.onchange = async () => {
 		span = size;
 		cursor = size / 2;
 		region = undefined;
+		math.value = "";
+		main.classList.remove("math");
+		shifts.fill(0);
 		setPan(false);
 	} catch (err) {
 		data = [];

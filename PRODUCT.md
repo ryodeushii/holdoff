@@ -54,6 +54,24 @@ Offer automatic signal detection and an explicit autoset preview. Keep the unpro
 | Generator | Sine, square, triangle, ramp, pulse, noise and custom tables. Frequency, amplitude, offset, phase, duty, bursts, sweep, AM/FM, CSV import and replay. Verify each on this revision. Use simultaneous input and output measurements for Bode plots. |
 | Reproducibility | Local session files, recording and playback, real-data demo, automation, CSV and binary data, PNG/SVG plots and measurement reports. Save reference data and processing settings, not just pixels. |
 
+## Workstation interaction decisions
+
+Bench is the default. Timeline adds a record navigator; Compare overlays traces and links the time view to XY. They share the record, cursor, selection and measurement definitions. The [layout study](README.md#workstation-layout-studies) is a replay experiment, not the live feature list.
+
+### Positioning and channel math
+
+- Drag a channel's zero marker vertically, or drag its trace in positioning mode. Double-click to reset. Allow independent scale, automatic stacking, overlay and linked movement. Keep display transforms separate from hardware offset and probe scaling. Moving a trace must not change its samples, trigger, measurements or math.
+- Support inversion, calibrated transducer factors and units, horizontal probe deskew and subtraction of a saved reference. Preserve original samples. Label any resampling and do not imply timing precision beyond what the acquisition supports.
+- Treat derived channels like inputs for color, positioning, scaling, cursors, region measurements and FFT. Evaluate aligned values, not screen coordinates. Propagate units: subtraction of volts gives volts, V × A gives watts, V × V gives V². A zero denominator or absent sample creates a gap, never a zero reading.
+- Start with channel arithmetic. Extend to a unit-aware expression editor with live preview, syntax highlighting, completion and reusable formulas. Examples: `CH1 - CH2`, `CH1 + CH2`, `CH1 * CH2`, `CH1 / CH2`, `CH1 / 0.1Ω`, `abs(CH1)`, `integrate(CH1)`, `diff(CH1)`, `lowpass(CH1, 10kHz)` and `delay(CH2, 20ns)`. Keep filter history independent of display zoom.
+
+### Cursors and gates
+
+- Tap to place a tracking cursor. Drag the line to move it. Drag empty plot space in either direction to create a selection. Use the same interactions for mouse, touch and stylus. Provide a magnified view above the finger, larger touch targets, sample stepping and an explicit pan tool.
+- Label the earlier boundary A and the later one B. Show both times, Δt, reciprocal interval, sample count, and each trace's A, B, B−A and average slope. Use the reference period for phase only when known. Reciprocal interval is not a measured frequency. Show no reading at a boundary past the final sample.
+- Allow moving a locked pair without changing separation. Offer vertical time cursors, horizontal voltage thresholds, crosshair and waveform tracking. Snap to samples, rising or falling edges, peaks or zero crossings. Make any interpolation explicit.
+- Measure the half-open interval [A, B). Keep it pinned when zooming or panning. Show min, max, peak-to-peak, mean, RMS and population standard deviation. Estimate frequency and duty only from complete cycles. Update during drags, including for math traces. Clear restores visible-range measurements.
+
 ## First decision: can the browser run the instrument?
 
 1. Establish the native baseline on the repaired V1.00/E005 unit. Reuse the CH3 sine and CH4 compensation setup, then test four active inputs. Only the two channel pairs have been verified so far.
