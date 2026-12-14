@@ -1,0 +1,218 @@
+export interface Decoded {
+	start: number;
+	end: number;
+	kind: string;
+	detail: string;
+}
+
+const hex = (value: number) =>
+	`0x${value.toString(16).toUpperCase().padStart(2, "0")}`;
+
+function level(samples: Float64Array, index: number, threshold: number) {
+	const value = samples[index];
+	return Number.isFinite(value) ? Number(value >= threshold) : -1;
+}
+
+export function decodeUart(
+	rx: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+	samplesPerBit: number,
+	maxRows = Infinity,
+): Decoded[] {
+	const rows: Decoded[] = [];
+	if (samplesPerBit < 4 || !Number.isFinite(samplesPerBit)) return rows;
+	end = Math.min(end, rx.length);
+	let previous = level(rx, start, threshold);
+	for (let i = start + 1; i < end && rows.length < maxRows; ++i) {
+		const bit = level(rx, i, threshold);
+		const falling = previous === 1 && bit === 0;
+		previous = bit;
+		if (
+			!falling ||
+			level(rx, i + Math.floor(samplesPerBit / 2), threshold) !== 0
+		)
+			continue;
+		const frameEnd = i + Math.round(10 * samplesPerBit);
+		if (frameEnd > end) break;
+		let gap = i + 1;
+		while (gap < frameEnd && Number.isFinite(rx[gap])) ++gap;
+		if (gap < frameEnd) {
+			i = gap;
+			previous = -1;
+			continue;
+		}
+		let value = 0;
+		for (let b = 0; b < 8; ++b) {
+			value |=
+				level(rx, i + Math.floor((b + 1.5) * samplesPerBit), threshold) << b;
+		}
+		const stop = level(rx, i + Math.floor(9.5 * samplesPerBit), threshold);
+		rows.push({
+			start: i,
+			end: frameEnd,
+			kind: "UART",
+			detail: stop ? hex(value) : `${hex(value)} · framing error`,
+		});
+		// Check for the next start just after the stop-bit decision; with a
+		// non-integer sample period, the nominal end can be off by a sample.
+		i += Math.floor(9.5 * samplesPerBit);
+		previous = stop;
+	}
+	return rows;
+}
+
+export function decodeI2c(
+	scl: Float64Array,
+	sda: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+	maxRows = Infinity,
+): Decoded[] {
+	const rows: Decoded[] = [];
+	end = Math.min(end, scl.length, sda.length);
+	let prevClock = level(scl, start, threshold);
+	let prevData = level(sda, start, threshold);
+	let active = false;
+	let address = true;
+	let tenBitLow = false;
+	let bits = 0;
+	let value = 0;
+	let byteStart = 0;
+	for (let i = start + 1; i < end && rows.length < maxRows; ++i) {
+		const clock = level(scl, i, threshold);
+		const data = level(sda, i, threshold);
+		if (clock < 0 || data < 0 || prevClock < 0 || prevData < 0) {
+			active = false;
+		} else if (clock === 1 && prevClock === 1 && data !== prevData) {
+			if (data === 0) {
+				rows.push({
+					start: i,
+					end: i + 1,
+					kind: active ? "Repeated START" : "START",
+					detail: "",
+				});
+				active = true;
+				address = true;
+				tenBitLow = false;
+				bits = 0;
+				value = 0;
+			} else if (active) {
+				rows.push({ start: i, end: i + 1, kind: "STOP", detail: "" });
+				active = false;
+			}
+		} else if (active && clock === 1 && prevClock === 0) {
+			if (data !== prevData) {
+				// The order of two transitions between the same samples is unknown.
+				active = false;
+			} else if (bits === 8) {
+				let kind = "Data";
+				let detail = hex(value);
+				if (address) {
+					const direction = value & 1 ? "R" : "W";
+					if ((value & 0xf8) === 0xf0) {
+						kind = "10-bit header";
+						detail = `${hex(value)} ${direction}`;
+						tenBitLow = !(value & 1);
+					} else {
+						kind = "Address";
+						detail = `${hex(value >> 1)} ${direction}`;
+					}
+					address = false;
+				} else if (tenBitLow) {
+					kind = "Address low byte";
+					tenBitLow = false;
+				}
+				rows.push({
+					start: byteStart,
+					end: i + 1,
+					kind,
+					detail: `${detail} · ${data ? "NACK" : "ACK"}`,
+				});
+				bits = 0;
+				value = 0;
+			} else {
+				if (bits === 0) byteStart = i;
+				value = (value << 1) | data;
+				++bits;
+			}
+		}
+		prevClock = clock;
+		prevData = data;
+	}
+	return rows;
+}
+
+interface SpiSignals {
+	mosi?: Float64Array;
+	miso?: Float64Array;
+	cs?: Float64Array;
+	csActiveHigh: boolean;
+	mode: number;
+	lsb: boolean;
+}
+
+export function decodeSpi(
+	sclk: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+	{ mosi, miso, cs, csActiveHigh, mode, lsb }: SpiSignals,
+	maxRows = Infinity,
+): Decoded[] {
+	const rows: Decoded[] = [];
+	if (!mosi && !miso) return rows;
+	end = Math.min(
+		end,
+		sclk.length,
+		mosi?.length ?? end,
+		miso?.length ?? end,
+		cs?.length ?? end,
+	);
+	const idle = mode >> 1;
+	const sampleLevel = mode & 1 ? idle : 1 - idle;
+	const activeLevel = Number(csActiveHigh);
+	let prevClock = level(sclk, start, threshold);
+	let prevCs = cs ? level(cs, start, threshold) : activeLevel;
+	let framed = !cs;
+	let bits = 0;
+	let tx = 0;
+	let rx = 0;
+	let byteStart = 0;
+	for (let i = start + 1; i < end && rows.length < maxRows; ++i) {
+		const clock = level(sclk, i, threshold);
+		const chip = cs ? level(cs, i, threshold) : activeLevel;
+		const out = mosi ? level(mosi, i, threshold) : 0;
+		const input = miso ? level(miso, i, threshold) : 0;
+		const invalid =
+			clock < 0 || prevClock < 0 || chip < 0 || out < 0 || input < 0;
+		if (invalid || chip !== activeLevel) {
+			framed = !cs;
+			bits = 0;
+		} else if (cs && prevCs === 1 - activeLevel) {
+			// If the window starts with CS asserted, wait for the next assertion.
+			// A clock already away from idle at assertion cannot establish phase.
+			framed = clock === idle && prevClock === idle;
+			bits = 0;
+		} else if (framed && clock === sampleLevel && clock !== prevClock) {
+			if (bits === 0) {
+				byteStart = i;
+				tx = 0;
+				rx = 0;
+			}
+			const shift = lsb ? bits : 7 - bits;
+			tx |= out << shift;
+			rx |= input << shift;
+			if (++bits === 8) {
+				const detail = `${mosi ? `MOSI ${hex(tx)}` : ""}${mosi && miso ? " · " : ""}${miso ? `MISO ${hex(rx)}` : ""}`;
+				rows.push({ start: byteStart, end: i + 1, kind: "SPI", detail });
+				bits = 0;
+			}
+		}
+		prevClock = clock;
+		prevCs = chip;
+	}
+	return rows;
+}

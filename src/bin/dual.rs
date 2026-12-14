@@ -1,5 +1,6 @@
 use hantek6xx4_lib::{
-    CaptureOptions, Channel, Config, Scope, Sweep, UsbTransport, VoltsPerDiv, protocol as p,
+    CaptureOptions, Channel, Config, Coupling, Scope, Sweep, TimeBase, UsbTransport, VoltsPerDiv,
+    protocol as p,
 };
 use std::time::Instant;
 
@@ -19,73 +20,103 @@ fn profile() -> Result<Config> {
     Ok(cfg)
 }
 
-// Emit only the fixed, non-unit-specific parts of the V1.00/E005 profile.
-fn export(cfg: &Config) {
-    let mask = cfg.channel_mask();
-    let k = p::channel_mode(cfg.enabled_count(), cfg.timebase);
-    let interval = p::sample_interval_ns(cfg.timebase, k);
-    let t = &cfg.trigger;
-    let ranges = cfg.channels.map(|c| c.volts_per_div.index());
-    let adc = p::adc_register_writes(mask, ranges, cfg.timebase);
-    let (a, b) = p::cmd_relays(&cfg.channels);
-    let mut steps = Vec::new();
-    let mut step =
-        |cmd: &[u8], delay: u64| steps.push(format!("{{\"bytes\":{cmd:?},\"delay\":{delay}}}"));
-    for (chip, reg, value, delay) in p::INIT_SEQUENCE {
-        step(&p::spi_write(chip, reg, value), delay);
-    }
-    step(
-        &p::spi_write(p::SpiChip::Adc, 0x55, p::adc_gain_register(100, k)),
+// Export protocol tables from the pinned driver, without any per-unit data or USB access.
+fn export(cfg: &Config) -> Result<()> {
+    const FPGA: u16 = 0xe005;
+    const ADC_MODE: u8 = 4;
+    let samples = cfg.buffer_len;
+    let base = TimeBase::from_index(8)?; // 1 µs/div
+    let mut init = p::INIT_SEQUENCE.to_vec();
+    init.push((
+        p::SpiChip::Adc,
+        0x55,
+        p::adc_gain_register(100, ADC_MODE),
         0,
-    );
-    for &(reg, value) in &adc {
-        step(&p::spi_write(p::SpiChip::Adc, reg, value), 3);
-    }
-    step(&p::cmd_timebase(cfg.timebase), 0);
-    step(
-        &p::cmd_horizontal(
+    ));
+    let steps = init
+        .into_iter()
+        .map(|(chip, reg, value, delay)| {
+            let bytes = p::spi_write(chip, reg, value);
+            format!("{{\"bytes\":{bytes:?},\"delay\":{delay}}}")
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let adc = p::adc_register_writes(15, [8; 4], base);
+    let adc: Vec<_> = adc
+        .into_iter()
+        .map(|(reg, value)| p::spi_write(p::SpiChip::Adc, reg, value))
+        .collect();
+    let routes_at = |timebase| {
+        (1u8..=15)
+            .map(|mask| {
+                Channel::ALL.map(|ch| p::cmd_trigger_source(timebase, mask, ch.index(), false))
+            })
+            .collect::<Vec<_>>()
+    };
+    let routes = [routes_at(base), routes_at(TimeBase::from_index(9)?)];
+    let mut times = Vec::new();
+    for index in 8..=20 {
+        let timebase = TimeBase::from_index(index)?;
+        let us = timebase.ns_per_div() / 1000.0;
+        let route = usize::from(index > 8);
+        assert_eq!(routes_at(timebase), routes[route]);
+        assert!((1..=4).all(|n| p::channel_mode(n, timebase) == ADC_MODE));
+        let interval = p::sample_interval_ns(timebase, ADC_MODE);
+        let clock = p::cmd_timebase(timebase);
+        let horizontal = p::cmd_horizontal(
             interval,
-            cfg.buffer_len,
-            t.horizontal_position_percent,
-            0xe005,
-        ),
-        0,
-    );
-    step(&a, 4);
-    step(&b, 50);
-    for (reg, value) in adc {
-        step(&p::spi_write(p::SpiChip::Adc, reg, value), 3);
+            samples,
+            cfg.trigger.horizontal_position_percent,
+            FPGA,
+        );
+        times.push(format!(
+            "{{\"us\":{us},\"intervalNs\":{interval},\"clock\":{clock:?},\"horizontal\":{horizontal:?},\"route\":{route}}}"
+        ));
     }
-    step(
-        &p::cmd_trigger_source(cfg.timebase, mask, t.source.index(), false),
-        0,
-    );
-    let zeros = cfg
-        .channels
-        .map(|c| hantek6xx4_lib::zero_code_for_position(c.position, c.volts_per_div, k));
-    let bytes = cfg.buffer_len * p::frame_stride(cfg.enabled_count()) as u32;
-    assert_eq!((k, ranges, bytes), (4, [8, 8, 6, 7], 8192));
+    let mut ranges = Vec::new();
+    for index in 0..VoltsPerDiv::COUNT {
+        let range = VoltsPerDiv::from_index(index)?;
+        let volts = range.volts();
+        let zero = hantek6xx4_lib::zero_code_for_position(128, range, ADC_MODE);
+        let gain = p::adc_register_writes(15, [index, 8, 8, 8], base)[4].1;
+        let mut channels = cfg.channels;
+        channels[0].volts_per_div = range;
+        let (dc, _) = p::cmd_relays(&channels);
+        channels[0].coupling = Coupling::Ac;
+        let (ac, _) = p::cmd_relays(&channels);
+        ranges.push(format!(
+            "{{\"volts\":{volts},\"zero\":{zero},\"gain\":{gain},\"dc\":{},\"ac\":{}}}",
+            dc[2], ac[2]
+        ));
+    }
+    let layouts = (1..=4)
+        .map(|enabled| {
+            let stride = p::frame_stride(enabled);
+            let bytes = samples * stride as u32;
+            let readback = p::cmd_readback(bytes);
+            format!("{{\"stride\":{stride},\"bytes\":{bytes},\"readback\":{readback:?}}}")
+        })
+        .collect::<Vec<_>>()
+        .join(",");
     println!(
-        "{{\"steps\":[{}],\"zero\":{:?},\"counts\":{},\"interval\":{},\"count\":{},\"bytes\":{},",
-        steps.join(","),
-        zeros,
-        hantek6xx4_lib::counts_per_div(k),
-        interval,
-        COUNT,
-        bytes
+        "{{\"init\":[{steps}],\"ranges\":[{}],\"times\":[{}],\"adc\":{adc:?},\"routes\":{routes:?},\"layouts\":[{layouts}],\"counts\":{},\"count\":{COUNT},\"samples\":{samples},\"fpga\":{FPGA},",
+        ranges.join(","),
+        times.join(","),
+        hantek6xx4_lib::counts_per_div(ADC_MODE),
     );
     println!(
-        "\"level\":{:?},\"edge\":{:?},\"reset\":{:?},\"start\":{:?},\"state\":{:?},\"status\":{:?},\"stop\":{:?},\"readback\":{:?},\"preamble\":{:?}}}",
-        p::cmd_trigger_level(t.level),
-        p::cmd_trigger_mode_edge(t.slope),
+        "\"rising\":{:?},\"falling\":{:?},\"reset\":{:?},\"normal\":{:?},\"auto\":{:?},\"state\":{:?},\"status\":{:?},\"stop\":{:?},\"preamble\":{:?}}}",
+        p::cmd_trigger_mode_edge(hantek6xx4_lib::Slope::Rising),
+        p::cmd_trigger_mode_edge(hantek6xx4_lib::Slope::Falling),
         p::CMD_RESET,
-        p::cmd_start(t.sweep),
+        p::cmd_start(Sweep::Normal),
+        p::cmd_start(Sweep::Auto),
         p::CMD_STATE,
         p::CMD_BUFFER_STATUS,
         p::CMD_STOP,
-        p::cmd_readback(bytes),
         p::preamble()
     );
+    Ok(())
 }
 
 fn main() -> Result<()> {
@@ -95,8 +126,7 @@ fn main() -> Result<()> {
         return Err("usage: dual BUS:DEVICE | --profile".into());
     };
     if target == "--profile" {
-        export(&cfg);
-        return Ok(());
+        return export(&cfg);
     }
     let (bus, addr) = target.split_once(':').ok_or("expected BUS:DEVICE")?;
     let address = (bus.parse::<u8>()?, addr.parse::<u8>()?);

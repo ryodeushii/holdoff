@@ -3,39 +3,91 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CH3 + CH4 · Open Hantek</title>
+  <meta name="theme-color" content="#191816">
+  <title>Open Hantek · 6204BD</title>
   <link rel="icon" href="data:,">
   <script type="module" src="/src/main.ts"></script>
 </head>
-<body>
-  <main>
-    <header><svg width="34" height="24" viewBox="0 0 34 24" fill="none" aria-hidden="true"><path stroke="currentColor" stroke-width="2" d="M0 13h7V4h10v16h10v-7h7"/></svg>Open Hantek <span>6204BD</span></header>
-    <div class="controls">
-      <button id="run" type="button" disabled>Run live</button>
-      <button id="stop" type="button" disabled>Stop</button>
-      <button id="check" type="button" disabled>Check connection</button>
-      <span>CH4 rising · ~0.5 V · 1.25 MS/s</span>
+<body data-mode="bench">
+<header>
+  <strong><svg width="31" height="24" viewBox="0 0 34 24" fill="none" aria-hidden="true"><path stroke="currentColor" stroke-width="2" d="M0 13h7V4h10v16h10v-7h7"/></svg>Open Hantek <small>6204BD</small></strong>
+  <nav aria-label="Workspace">
+    <button data-mode="bench" aria-pressed="true"><kbd>1</kbd> Bench</button>
+    <button data-mode="timeline" aria-pressed="false"><kbd>2</kbd> Timeline</button>
+    <button data-mode="compare" aria-pressed="false"><kbd>3</kbd> Compare</button>
+    <button data-mode="analysis" aria-pressed="false"><kbd>4</kbd> Analyze</button>
+  </nav>
+  <div class="actions">
+    <button id="open">Open</button><input id="file" type="file" hidden accept=".csv,.json">
+    <button id="save" disabled>Save</button>
+    <button id="device">Device</button>
+  </div>
+</header>
+<main>
+  <section class="transport" aria-label="Acquisition">
+    <button id="run" disabled>Run</button><button id="single" disabled>Single</button>
+    <button id="setup">Inputs &amp; trigger</button><button id="autoset" disabled>Autoset</button><button id="undo" disabled>Undo</button>
+    <div id="channels"></div><span id="trigger"></span>
+  </section>
+  <div class="notice"><span id="state" class="tag">Ready</span><span id="status" role="status">Choose Run to connect, or open a recording.</span><span id="stats"></span></div>
+  <section id="welcome">
+    <div><h1>Connect your 6204BD</h1><p>Use a V1.00 / E005 board with other scope software closed. Run configures the inputs and resets acquisition. It does not start the generator.</p>
+      <p>Default: CH3 and CH4, rising edge on CH4. Connect the ×1 probe to the compensation output or choose Auto in Inputs &amp; trigger.</p>
+      <button id="check">Check connection</button><button id="demo">Explore demo</button>
     </div>
-    <p id="status" role="status">Checking browser support…</p>
-    <div class="plot">
-      <div class="channel"><b>CH3</b> 200 mV/div <output id="v3">—</output></div>
-      <canvas id="ch3" aria-label="Channel 3 voltage versus time"></canvas>
-      <div class="channel"><b>CH4</b> 500 mV/div <output id="v4">—</output></div>
-      <canvas id="ch4" aria-label="Channel 4 voltage versus time"></canvas>
-      <div class="axis"><span>−1.6 ms</span><span>Trigger · 0</span><span>+1.6 ms</span></div>
+  </section>
+  <div id="record" hidden>
+    <section class="bar">
+      <strong id="name"></strong><span id="metadata"></span>
+      <select id="math" aria-label="Math trace"><option value="">Math off</option></select>
+      <button id="reset">Reset Y</button><button id="reference" aria-pressed="false">Reference</button>
+      <div class="zoom"><button id="less" aria-label="Zoom out">−</button><output id="scale"></output><button id="more" aria-label="Zoom in">+</button></div>
+      <button id="fit">Fit</button>
+    </section>
+    <section class="overview"><span>Record</span><canvas id="overview" aria-label="Full record, click to navigate"></canvas></section>
+    <div class="tools">
+      <div role="group" aria-label="Drag waveform"><button id="select" aria-pressed="true">Select</button><button id="pan" aria-pressed="false">Pan</button></div>
+      <output id="region">Drag a range or move the time cursor</output>
+      <button id="lock" aria-pressed="false" disabled>Lock Δt</button><button id="clear" disabled>Clear</button>
     </div>
-    <div class="stats" id="stats">4,096 samples per channel · 800 ns/sample · 200 µs/div</div>
-    <footer>6204BD V1.00 / E005 only. Run resets acquisition and switches input ranges. Use ×1 on CH4 with the 1 kHz compensation output. Generator unchanged.</footer>
-    <details>
-    <summary>USB connection diagnostics</summary>
-    <dl>
-      <div><dt>Board family / PCB</dt><dd id="board">—</dd></div>
-      <div><dt>Offset marker</dt><dd id="offset">—</dd></div>
-      <div><dt>Gain marker</dt><dd id="gain">—</dd></div>
-      <div><dt>Median round trip</dt><dd id="median">—</dd></div>
-      <div><dt>95th percentile</dt><dd id="p95">—</dd></div>
-    </dl>
-    </details>
-  </main>
+    <div class="work">
+      <section class="scope">
+        <div class="title"><strong id="trace-title">Voltage vs time</strong><span id="interval"></span></div>
+        <div class="graph"><canvas id="trace" tabindex="0" aria-label="Voltage against time. Drag a channel label to position it, or drag a range to measure it. Arrow keys move the cursor."></canvas></div>
+      </section>
+      <section class="xy"><div class="title"><strong>XY plot</strong><span id="pair"></span></div><div class="graph"><canvas id="phase" aria-label="Second input voltage against first input voltage"></canvas></div></section>
+      <div id="analysis"></div>
+      <aside><div class="title"><strong>Measurements</strong><span id="extent">Visible range</span></div><div id="metrics"></div><div class="readout"><span>Time cursor</span><output id="cursor"></output></div></aside>
+    </div>
+    <div class="history"><button id="prev" aria-label="Previous frame">‹</button><input type="range" id="history" aria-label="Acquisition history" min="0" max="0" value="0"><button id="next" aria-label="Next frame">›</button><output id="position"></output><span>Separate records · gaps unknown</span></div>
+    <canvas hidden id="loupe" width="320" height="160" aria-hidden="true"></canvas>
+  </div>
+  <footer><span>Space Run / Stop · S Single · A Autoset · Shift-drag Pan</span><span id="info">Local processing · No uploads</span></footer>
+</main>
+<dialog id="config">
+  <form id="settings">
+    <h2>Inputs &amp; trigger</h2>
+    <div id="inputs" class="settings-grid"><strong>Input</strong><strong>Range at BNC</strong><strong>Coupling</strong><strong>Probe</strong></div>
+    <div class="timing">
+      <label>Time per division<select id="time"></select></label>
+      <label>Trigger source<select id="source"></select></label>
+      <label>Edge<select id="edge"><option value="rise">Rising</option><option value="fall">Falling</option></select></label>
+      <label>Threshold at probe (V)<input id="level" type="number" step="any" required></label>
+      <label>Sweep<select id="sweep"><option>Normal</option><option>Auto</option></select></label>
+    </div>
+    <p id="budget"></p><p id="config-error" role="alert"></p>
+    <div class="actions"><button type="button" id="defaults">Defaults</button><button type="button" data-close>Cancel</button><button class="primary" type="submit">Apply</button></div>
+  </form>
+</dialog>
+<dialog id="hardware">
+  <h2>6204BD · V1.00 / E005</h2><p id="identity">Check the board and calibration markers without starting capture.</p>
+  <button id="verify">Check connection</button><button id="forget">Release device</button>
+  <hr><h3>Generator loopback</h3>
+  <p>One 64-cycle sine burst at nominal 1 kHz, 1 Vpp, zero offset. Replaces the generator waveform. Use a direct BNC cable to CH3 and the ×1 compensation probe on CH4 only. Disconnect all other circuits.</p>
+  <label><input id="wired" type="checkbox"> I verified the wiring and board revision</label>
+  <p>If interrupted, unplug USB power before changing cables.</p>
+  <div class="actions"><button data-close>Close</button><button id="burst" disabled>Send one burst</button></div>
+</dialog>
+<dialog id="exports"><h2>Save displayed frame</h2><p id="save-info"></p><div class="actions"><button id="session">Session</button><button id="csv">CSV</button><button id="png">Plot PNG</button><button data-close>Close</button></div></dialog>
 </body>
 </html>

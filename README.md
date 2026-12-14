@@ -1,6 +1,6 @@
 # open-hantek-6204bd
 
-A Rust project for using the Hantek 6204BD USB oscilloscope on Linux. Independent of Hantek.
+A Linux oscilloscope workstation for the Hantek 6204BD, with a WebUSB app and Rust command-line tools. Independent of Hantek.
 
 The default probe only lists USB candidates, alternate settings and endpoints. It does not claim an interface or upload firmware. A separate experimental loopback command uses [hantek6xx4-lib](https://github.com/DKrepsky/hantek6xx4-lib) for acquisition.
 
@@ -10,7 +10,7 @@ The [recovery utility](docs/eeprom.md) can back up a 24LC64, boot a recognized f
 
 ## Workstation plans
 
-The [browser-first workstation proposal](PRODUCT.md) covers the planned interface, Rust core and WebUSB trial. The [feature research](docs/feature-research.md) links user reports to proposed behavior and acceptance checks. Neither document describes a released GUI.
+[Run the web app](#web-oscilloscope) for live acquisition or local replay. [Product plans](PRODUCT.md) and [field research](docs/feature-research.md) cover the longer-term roadmap.
 
 ## Run the probe
 
@@ -29,31 +29,36 @@ Use stable Rust with Cargo and a C toolchain. Install `libusb` and `pkgconf` on 
 
 If the probe finds neither ID, compare `lsusb` before and after connection. Share only the changed line, without serial numbers. Do not load firmware based on a USB ID alone.
 
-## WebUSB connection trial
+## Web oscilloscope
 
-Use the running 6204BD only, with other scope software closed. From `web/`, run `pnpm install --frozen-lockfile` and `pnpm dev` (Node 24 or newer). Open the local URL in Chromium, click **Check connection** and select the DSO device. The trial claims interface 0, checks the board and calibration markers, then closes the handle. It does not reset the FPGA, capture waveforms, enable output or change EEPROM. The board family and revision alone do not prove the model.
+Install the native build prerequisites above and Node 24 or newer. From `web/`, run `pnpm install --frozen-lockfile` and `pnpm dev`. The build uses Cargo to generate protocol tables from the pinned Rust driver. Open the local URL in Chromium. A production build (`pnpm build`) generates `web/dist/` for a static HTTPS server. No local USB daemon is required.
 
-For a native comparison, run `cargo run --locked --bin usb-latency -- BUS:DEVICE` from the repository root using the address from the probe. Both paths time 20 consecutive 71-byte identity reads after one warm-up. These are control-transfer round trips, not waveform throughput. Neither path prints serial numbers. Run `pnpm check`, `pnpm test` and `pnpm build` in `web/` for the browser checks.
+**Live hardware:** use only the 6204BD with PCB V1.00 and FPGA E005. Other models can share the USB ID and board family. Close other scope applications and disconnect unrelated circuits. Choose **Check connection** for a read-only board, calibration marker and latency check. Select the DSO device if prompted. The app can reuse an existing browser grant. WebUSB requires localhost or HTTPS and user access to the USB interface.
 
-### Live CH3 and CH4
+1. Connect the compensation output to CH4 with a ×1 probe. The default trigger is CH4 rising at 0.5 V. Leave the generator off. Use **Inputs & trigger** to switch to Auto without an edge.
+2. **Run** starts repeated acquisitions. **Single** stops after one record. Normal waits for an edge until stopped. **Stop** releases USB and keeps the last 100 records of this run for inspection. There are unknown gaps between records. New runs replace history on the first frame.
+3. Set one to four inputs, 2 mV–10 V/div at the BNC, AC/DC coupling, probe factors, 1 µs–10 ms/div, edge, threshold and sweep. Applying changes during Run stops and rearms. **Autoset** captures one Auto record and previews suggested settings. Review before applying; **Undo** restores the prior configuration.
+4. Save a stopped frame as a local JSON session with sample arrays, available raw ADC bytes and view settings, as input-voltage CSV (selection or full record), or as a plot PNG. **Open** accepts these sessions and CSV files, including native loopback CSVs. Replay does not apply settings to hardware. **Explore demo** uses synthetic signals.
 
-Use only the tested V1.00 / E005 6204BD. Disconnect unrelated circuits. Connect the compensation output to CH4 with a ×1 probe and leave the generator off. **Run live** resets acquisition and configures the ADC, clock, ranges and CH4 rising trigger. CH3 reads the idle generator when connected. Neither live path programs the generator. **Stop** ends the run and retains the last trace. If a transfer fails, reconnect before retrying.
+Each frame has 4,096 samples per input. The center marker is the nominal trigger position. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration. Hardware coverage varies by profile. This is not a gapless recorder.
 
-`pnpm dev`, `pnpm test` and `pnpm build` use Cargo to generate the fixed browser profile offline. The browser reads the unit's own calibration. The viewer plots 4,096 samples/channel at 800 ns/sample. The center line is the nominal trigger position. Voltages use the driver's estimated scale, not an absolute calibration.
+**Device → Generator loopback** is separate from Run. It requires a direct BNC cable from generator to CH3, the compensation probe on CH4 and an explicit wiring confirmation. It requests a single 64-cycle, nominal 1 Vpp, 1 kHz sine burst, replaces the generator table, sends output-off and checks CH3 afterward. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output.
 
-Run `cargo run --locked --bin dual -- BUS:DEVICE` separately for 100 native captures at the same settings. Compare against a full 100-frame window in Chromium. Latency runs from arm to completed readback. Display skips count records replaced before paint, not missed trigger events. Acquisition is discontinuous; the number of events between frames is unknown.
+### Workstation controls
 
-On the repaired V1.00 unit, the first 100 triggered frames measured 46.12 frames/s natively (median 21.62 ms, p95 22.02 ms) and 44.7 frames/s in headed Chromium (median 22.3 ms, p95 22.9 ms). Chromium stopped after 409 complete frames with no display skips reported through frame 400. Both showed 2.195 Vpp on CH4 and 0.017 Vpp on idle CH3. This short run tests the fixed profile, not maximum bulk throughput or continuous coverage.
-
-### Workstation layout studies
-
-Open `/concepts.html` on the same local server and choose a CH3 + CH4 loopback CSV from the 1 kHz sine and compensation test. This offline viewer keeps the file in the tab and makes no USB calls. Switch between Bench, Timeline and Compare with `1`, `2`, `3`.
+Switch between Bench, Timeline, Compare and Analyze with `1`–`4`. **Reference** holds a dashed trace for comparison. Compare overlays lanes and plots the first two inputs against each other. Analyze uses the visible input samples for a Hann-windowed FFT or software UART, I²C and SPI decoding. Configure thresholds and signal assignments, then select a decoded event to measure its interval. Check sample density before interpreting results.
 
 Tap or click to place the time cursor. Drag its line or use the arrow keys to move it. Drag elsewhere on the waveform to measure a region, then drag either purple handle to adjust it. The selection includes its first sample and excludes the end boundary. Peak-to-peak, RMS and mean stay pinned to that region across zoom and pan. **Clear** or Escape returns to visible-range measurements. Scroll or use the zoom buttons to zoom. Choose **Pan** for touch panning, or hold Shift while dragging.
 
-Drag the channel labels at the left of the plot to move traces independently. Double-click a label to reset it, or use **Reset Y** for all traces. Display shifts never affect measured values. The math menu applies `+`, `−`, `×` or `÷` to aligned CH3 and CH4 samples. Division by zero leaves a gap.
+Drag the channel labels at the left of the plot to move traces independently. Double-click a label to reset it, or use **Reset Y** for all traces. Display shifts never affect measured values. The math menu applies `+`, `−`, `×` or `÷` to any pair of aligned inputs. Division by zero leaves a gap.
 
-Drag A or B to resize a selection. **Lock Δt** slides both together. The table shows readings at A and B, their difference and average slope per millisecond. At the end of the record, B has no sample and reads `—`. The reciprocal interval is distinct from frequency, which uses complete rising-edge cycles at the local midpoint. Duty uses those same cycles. Both are estimates for periodic signals, not evidence that a noisy signal is periodic.
+Drag A or B to resize a selection. **Lock Δt** slides both together. The table shows readings at A and B, their difference and average slope per millisecond. At the end of the record, B has no sample and reads `—`. The reciprocal interval is distinct from frequency, which uses complete rising-edge cycles at the local midpoint. Duty uses those same cycles. Both are estimates for periodic signals. On raw scope inputs, signals at or below ¼ division peak-to-peak have no frequency or duty reading.
+
+### Native comparison and checks
+
+In `web/`, use `pnpm check`, `pnpm test` and `pnpm build`. From the repository root, `cargo run --locked --bin usb-latency -- BUS:DEVICE` times 20 identity reads, and `cargo run --locked --bin dual -- BUS:DEVICE` measures 100 acquisitions at the default CH3 + CH4 settings. Stop the browser first. A display skip means a newer record arrived before paint, not a count of missed edges.
+
+The original fixed-profile trial measured 46.12 frames/s natively (median 21.62 ms, p95 22.02 ms) and 44.7 frames/s in headed Chromium (median 22.3 ms, p95 22.9 ms). Both showed 2.195 Vpp on CH4 and 0.017 Vpp on idle CH3. These figures are not a benchmark of every profile or the current UI.
 
 ## Generator loopback
 

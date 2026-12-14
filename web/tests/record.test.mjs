@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { csvText, demo, load, serialize } from "../src/record.ts";
+
+const view = {
+	first: 0,
+	span: 4096,
+	cursor: 97,
+	shifts: [0.5, -0.5, 0, 0, 0],
+	math: "0-1",
+	region: { start: 0, end: 4096 },
+};
+
+test("offline session restores voltage gaps, raw view bytes, math and one-past-end cursors", () => {
+	const frame = demo();
+	frame.values[0][0] = NaN;
+	frame.raw = new DataView(new ArrayBuffer(8196), 4, 8192);
+	frame.raw.setUint8(0, 37);
+	const restored = load(serialize(frame, view), "saved.json");
+	assert.deepEqual(restored.view, view);
+	assert.deepEqual(restored.frame.values, frame.values);
+	assert.equal(restored.frame.raw.getUint8(0), 37);
+	assert.equal(restored.frame.raw.byteLength, 8192);
+});
+test("selected CSV round-trips timing, physical lanes and missing samples", () => {
+	const frame = demo();
+	frame.values[1][21] = NaN;
+	const csv = csvText(frame, 20, 30);
+	const restored = load(csv, "saved.csv").frame;
+	assert.equal(restored.us, 0.8);
+	assert.deepEqual(restored.channels, [3, 4]);
+	assert.deepEqual(
+		restored.values,
+		frame.values.map((row) => row.slice(20, 30)),
+	);
+});
+test("native voltage and ADC column pairs preserve channel numbers", () => {
+	const csv =
+		"time_ns,ch1_adc,ch1_volts,ch2_adc,ch2_volts\n0,128,0,130,0.3\n800,127,-0.1,129,0.2";
+	const frame = load(csv, "pair.csv").frame;
+	assert.deepEqual(frame.channels, [1, 2]);
+	assert.equal(frame.values[0][1], -0.1);
+	assert.equal(frame.values[1][0], 0.3);
+});
+test("out-of-bounds views, invalid samples and discontinuous time are refused", () => {
+	const frame = demo();
+	assert.throws(
+		() => load(serialize(frame, { ...view, cursor: 4096 }), "bad.json"),
+		/Invalid/,
+	);
+	assert.throws(
+		() => load("time_ns,ch4_volts\n0,0\n20,1\n80,0", "bad.csv"),
+		/timing/,
+	);
+	assert.throws(
+		() => load("time_ns,ch4_volts\n0,0\n20,abc", "bad.csv"),
+		/voltage/,
+	);
+});

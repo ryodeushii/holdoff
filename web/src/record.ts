@@ -1,0 +1,216 @@
+export interface Frame {
+	name: string;
+	channels: number[];
+	values: Float64Array[];
+	us: number;
+	triggered: boolean | null;
+	ranges: number[];
+	raw?: DataView;
+	setup?: string;
+}
+export interface View {
+	first: number;
+	span: number;
+	cursor: number;
+	region?: { start: number; end: number };
+	shifts: number[];
+	math: string;
+}
+const MAX = 4096;
+
+export function demo(): Frame {
+	const values = [new Float64Array(MAX), new Float64Array(MAX)];
+	for (let i = 0; i < MAX; i++) {
+		const angle = ((i - 2048) * 2 * Math.PI) / 1250;
+		values[0][i] = 0.5 * Math.sin(angle + 0.5);
+		values[1][i] = Math.sin(angle) >= 0 ? 2 : 0;
+	}
+	return {
+		values,
+		name: "Synthetic demo",
+		channels: [3, 4],
+		us: 0.8,
+		ranges: [0.2, 0.5],
+		triggered: null,
+	};
+}
+
+export function serialize(frame: Frame, view: View) {
+	return JSON.stringify({
+		format: "open-hantek/1",
+		...frame,
+		values: frame.values.map((v) => Array.from(v)),
+		raw: frame.raw
+			? Array.from(
+					new Uint8Array(
+						frame.raw.buffer,
+						frame.raw.byteOffset,
+						frame.raw.byteLength,
+					),
+				)
+			: undefined,
+		view,
+	});
+}
+
+function number(v: unknown): v is number {
+	return typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e9;
+}
+function channelIds(ids: number[]) {
+	return (
+		Array.isArray(ids) &&
+		ids.length >= 1 &&
+		ids.length <= 4 &&
+		ids.every(
+			(n, i) =>
+				Number.isInteger(n) && n >= 1 && n <= 4 && (!i || n > ids[i - 1]),
+		)
+	);
+}
+function session(text: string, name: string) {
+	const s = JSON.parse(text);
+	const invalid = new Error("Invalid or unsupported Open Hantek session.");
+	if (
+		s?.format !== "open-hantek/1" ||
+		!channelIds(s.channels) ||
+		!number(s.us) ||
+		s.us < 0.001 ||
+		s.us > 1e5 ||
+		!Array.isArray(s.ranges) ||
+		s.ranges.length !== s.channels.length ||
+		!s.ranges.every((v: number) => number(v) && v >= 1e-9) ||
+		!Array.isArray(s.values) ||
+		s.values.length !== s.channels.length ||
+		![true, false, null].includes(s.triggered)
+	)
+		throw invalid;
+	const size = s.values[0]?.length;
+	if (!Number.isInteger(size) || size < 2 || size > MAX) throw invalid;
+	const values = s.values.map((row: unknown[]) => {
+		if (
+			!Array.isArray(row) ||
+			row.length !== size ||
+			!row.every((v) => v === null || number(v))
+		)
+			throw invalid;
+		return Float64Array.from(row, (v) => (v === null ? NaN : Number(v)));
+	});
+	let raw: DataView | undefined;
+	if (s.raw !== undefined) {
+		if (
+			!Array.isArray(s.raw) ||
+			s.raw.length !== size * (values.length === 3 ? 4 : values.length) ||
+			!s.raw.every((n: number) => Number.isInteger(n) && n >= 0 && n <= 255)
+		)
+			throw invalid;
+		raw = new DataView(Uint8Array.from(s.raw).buffer);
+	}
+	const view: View = s.view;
+	if (
+		!view ||
+		![view.first, view.span, view.cursor].every(Number.isInteger) ||
+		view.span < 2 ||
+		view.first < 0 ||
+		view.first + view.span > size ||
+		view.cursor < view.first ||
+		view.cursor >= view.first + view.span ||
+		!Array.isArray(view.shifts) ||
+		view.shifts.length !== 5 ||
+		!view.shifts.every((v) => number(v) && Math.abs(v) <= 1) ||
+		typeof view.math !== "string"
+	)
+		throw invalid;
+	if (view.region !== undefined) {
+		const r = view.region;
+		if (
+			!r ||
+			!Number.isInteger(r.start) ||
+			!Number.isInteger(r.end) ||
+			r.start < 0 ||
+			r.end > size ||
+			r.end <= r.start
+		)
+			throw invalid;
+	}
+	const frame: Frame = {
+		name,
+		channels: s.channels,
+		us: s.us,
+		ranges: s.ranges,
+		triggered: s.triggered,
+		values,
+		raw,
+		setup: typeof s.setup === "string" ? s.setup.slice(0, 512) : undefined,
+	};
+	return { frame, view };
+}
+
+export function csvText(frame: Frame, start = 0, end = frame.values[0].length) {
+	const out = [
+		["time_ns", ...frame.channels.map((ch) => `ch${ch}_volts`)].join(","),
+	];
+	for (let i = start; i < end; i++)
+		out.push(
+			[
+				Math.round(i * frame.us * 1000),
+				...frame.values.map((v) => (Number.isFinite(v[i]) ? v[i] : "")),
+			].join(","),
+		);
+	return out.join("\n");
+}
+
+export function load(
+	text: string,
+	name: string,
+): { frame: Frame; view?: View } {
+	if (text.trimStart().startsWith("{")) return session(text, name);
+	const [header, ...lines] = text.trimEnd().split(/\r?\n/);
+	const fields = header.split(",");
+	const columns = fields.flatMap((f, i) =>
+		/^ch[1-4]_volts$/.test(f) ? [i] : [],
+	);
+	if (header === "time_ns,adc,volts") columns.push(2);
+	const channels = columns.map((i) =>
+		fields[i] === "volts" ? 1 : Number(fields[i][2]),
+	);
+	if (
+		fields[0] !== "time_ns" ||
+		!channelIds(channels) ||
+		lines.length < 2 ||
+		lines.length > MAX
+	)
+		throw new Error(
+			"Expected 2–4,096 evenly spaced rows with time_ns and chN_volts columns.",
+		);
+	const values = columns.map(() => new Float64Array(lines.length));
+	let origin = 0,
+		step = 0;
+	for (const [i, line] of lines.entries()) {
+		const row = line.split(",");
+		const t = Number(row[0]);
+		if (i === 0) origin = t;
+		if (i === 1) step = t - origin;
+		if (
+			row.length !== fields.length ||
+			!row[0].trim() ||
+			!Number.isSafeInteger(t) ||
+			t !== origin + step * i ||
+			(i > 0 && (step < 1 || step > 1e8))
+		)
+			throw new Error(`Invalid sample timing at row ${i + 2}.`);
+		for (const [c, col] of columns.entries()) {
+			const v = Number(row[col]);
+			if (!number(v)) throw new Error(`Invalid voltage at row ${i + 2}.`);
+			values[c][i] = row[col].trim() ? v : NaN;
+		}
+	}
+	const ranges = values.map((v) => {
+		let peak = 0;
+		for (const sample of v)
+			if (Number.isFinite(sample)) peak = Math.max(peak, Math.abs(sample));
+		return Math.max(0.002, peak / 5);
+	});
+	return {
+		frame: { name, channels, values, ranges, us: step / 1000, triggered: null },
+	};
+}

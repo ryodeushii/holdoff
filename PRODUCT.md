@@ -1,6 +1,6 @@
 # Open Hantek measurement workstation
 
-**Product proposal.** The first target is a Hantek 6204BD on Linux. The [hardware notes](docs/hardware.md) describe what works today. The graphical application, browser transport and features below are proposed, not shipped. See [field research](docs/feature-research.md) for additions and priorities.
+**Product roadmap.** The first target is a Hantek 6204BD on Linux. See the [web oscilloscope](README.md#web-oscilloscope) for the implemented controls, the [hardware notes](docs/hardware.md) for bench evidence and [field research](docs/feature-research.md) for priorities. The capabilities below are goals, not a release checklist.
 
 ## What the user should be able to do
 
@@ -56,7 +56,7 @@ Offer automatic signal detection and an explicit autoset preview. Keep the unpro
 
 ## Workstation interaction decisions
 
-Bench is the default. Timeline adds a record navigator; Compare overlays traces and links the time view to XY. They share the record, cursor, selection and measurement definitions. The [layout study](README.md#workstation-layout-studies) is a replay experiment, not the live feature list.
+Bench is the default. Timeline adds a record navigator; Compare overlays traces and links the time view to XY. Analyze links spectrum and software decoding to the waveform. The [workstation views](README.md#workstation-controls) share the record, cursor, selection and measurement definitions for live capture and replay.
 
 ### Positioning and channel math
 

@@ -27,6 +27,7 @@ export function measure(
 	start: number,
 	end: number,
 	stepUs: number,
+	minimumSwing = 0,
 ) {
 	const count = end - start;
 	const a = values[start],
@@ -37,24 +38,28 @@ export function measure(
 		max = -Infinity,
 		sum = 0,
 		squares = 0;
+	// Center on a real sample to avoid losing small variations on a DC offset.
 	for (let i = start; i < end; i++) {
 		const v = values[i];
 		if (!Number.isFinite(v)) return endpoints;
 		min = Math.min(min, v);
 		max = Math.max(max, v);
-		sum += v;
-		squares += v * v;
+		const d = v - a;
+		sum += d;
+		squares += d * d;
 	}
-	const mean = sum / count;
+	const mean = a + sum / count;
+	const variance = Math.max(0, squares / count - (sum / count) ** 2);
 	const stats = {
 		...endpoints,
 		min,
 		max,
 		peak: max - min,
 		mean,
-		rms: Math.sqrt(squares / count),
-		deviation: Math.sqrt(Math.max(0, squares / count - mean * mean)),
+		rms: Math.sqrt(variance + mean * mean),
+		deviation: Math.sqrt(variance),
 	};
+	if (max - min <= minimumSwing) return stats;
 	// Require excursions past 40/60% before counting midpoint crossings.
 	let first = -1,
 		last = -1,

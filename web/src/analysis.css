@@ -1,0 +1,158 @@
+.signal-analysis {
+	background: var(--panel);
+	color: inherit;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	height: 100%;
+	min-width: 0;
+	min-height: 0;
+	padding: 10px 12px;
+	overflow: auto;
+}
+
+.signal-analysis [hidden] {
+	display: none;
+}
+
+.signal-toolbar,
+.signal-fields {
+	display: flex;
+	align-items: end;
+	flex-wrap: wrap;
+	gap: 6px 10px;
+}
+
+.signal-mode {
+	border-inline-end: 1px solid var(--edge);
+	padding-inline-end: 10px;
+}
+
+.signal-field {
+	display: grid;
+	gap: 3px;
+	font-size: 11px;
+	color: var(--muted);
+}
+
+.signal-field :is(select, input) {
+	height: 28px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	padding: 2px 6px;
+	background: var(--base);
+	color: #eeeae2;
+	font: 12px var(--mono);
+}
+
+.signal-field input {
+	width: 9ch;
+}
+
+.signal-field :is(select, input):focus-visible {
+	outline: 1px solid var(--c4);
+	outline-offset: 1px;
+}
+
+.signal-field select:disabled {
+	color: var(--muted);
+	opacity: 0.65;
+}
+
+.signal-summary {
+	color: var(--muted);
+	font: 11px / 1.4 var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+
+.signal-summary:empty {
+	display: none;
+}
+
+.signal-spectrum {
+	flex: 1 1 0;
+	width: 100%;
+	height: 0;
+	min-height: 68px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	background: var(--base);
+	display: block;
+}
+
+.signal-events {
+	overflow: auto;
+	flex: 1 1 0;
+	min-height: 72px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	background: var(--base);
+}
+
+.signal-results-heading,
+.signal-results button {
+	display: grid;
+	align-items: baseline;
+	grid-template-columns: minmax(9ch, 14ch) minmax(10ch, 15ch) minmax(0, 1fr);
+	gap: 8px;
+	padding: 5px 9px;
+	text-align: left;
+	font: 11px / 1.4 var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+
+.signal-results-heading {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	color: var(--muted);
+	background: var(--panel);
+	border-bottom: 1px solid var(--edge);
+}
+
+.signal-results button {
+	width: 100%;
+	border: 0;
+	border-bottom: 1px solid var(--edge);
+	border-radius: 0;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+}
+
+.signal-results button:last-child {
+	border-bottom: 0;
+}
+
+.signal-results button:focus-visible {
+	outline: 1px solid var(--c4);
+	outline-offset: -2px;
+}
+
+.signal-results button:is(:hover, :focus-visible) {
+	background: var(--panel);
+}
+
+.signal-results button > :first-child {
+	color: var(--muted);
+}
+
+.signal-results button > :last-child {
+	color: var(--c3);
+	overflow-wrap: anywhere;
+}
+
+.signal-empty {
+	display: grid;
+	place-items: center;
+	flex: 1 0 auto;
+	min-height: 74px;
+	margin: 0;
+	padding: 12px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	background: var(--base);
+	color: var(--muted);
+	font-size: 13px;
+	text-align: center;
+}

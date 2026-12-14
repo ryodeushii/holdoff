@@ -70,7 +70,14 @@ export async function probe(
 		if (!device.configuration) await device.selectConfiguration(1);
 		if (device.configuration?.configurationValue !== 1)
 			throw new Error("Unexpected active configuration.");
-		await device.claimInterface(0);
+		try {
+			await device.claimInterface(0);
+		} catch (cause) {
+			throw new Error(
+				"Cannot claim USB interface 0. Stop other scope tabs or apps and check USB permissions.",
+				{ cause },
+			);
+		}
 		progress("Reading board identity…");
 		const info = await read(0x1580, 71);
 		function field(start: number, end: number) {

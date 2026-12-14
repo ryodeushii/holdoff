@@ -1,28 +1,40 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acquire, calibration } from "../src/acquire.ts";
+import { acquire } from "../src/acquire.ts";
+import { decode, defaults, intervalUs, validate } from "../src/settings.ts";
 
 const offset = new DataView(new ArrayBuffer(1154));
 const gain = new DataView(new ArrayBuffer(578));
-for (let i = 0; i < 4; i++) {
-	const index = 2 * (100 + 144 * i);
-	offset.setUint16(index, 1000, true);
-	offset.setUint16(index + 2, 5000, true);
-	gain.setUint16(2 * (44 + i * 72), 1023 + i, true);
+for (let ch = 0; ch < 4; ch++) {
+	for (const [row, lo, hi] of [
+		[5, 2000, 6000],
+		[8, 1000, 5000],
+		[11, 3000, 7000],
+	]) {
+		const index = 2 * (4 + 12 * (12 * ch + row));
+		offset.setUint16(index, lo, true);
+		offset.setUint16(index + 2, hi, true);
+	}
+	for (const row of [5, 7, 9]) {
+		gain.setUint16(
+			2 * ((ch * 12 + row) * 6 + 2),
+			1023 + ch + 16 * (row - 7),
+			true,
+		);
+	}
 }
-test("unit-specific trim and centered positions account for disabled channels", () => {
-	const { positions, amp } = calibration(offset, gain);
-	assert.deepEqual(positions, [
-		[0, 0, 191, 11],
-		[1, 0, 191, 11],
-		[2, 0, 185, 11],
-		[4, 0, 185, 11],
-	]);
-	assert.deepEqual(amp.slice(2, 10), [255, 3, 0, 4, 1, 4, 2, 4]);
-	assert.deepEqual(amp.slice(18, 22), [129, 255, 255, 1]);
-});
-function fixture(version = 0xe005, length = 8192) {
+
+function fixture({
+	version = 0xe005,
+	state = 3,
+	length,
+	sample,
+	onRead,
+	onWrite,
+} = {}) {
 	const commands = [];
+	const controller = new AbortController();
+	const frames = [];
 	const device = {
 		controlTransferOut(setup) {
 			assert.equal(setup.request, 0xb3);
@@ -35,60 +47,270 @@ function fixture(version = 0xe005, length = 8192) {
 		transferOut(ep, bytes) {
 			assert.equal(ep, 2);
 			commands.push([...bytes]);
+			onWrite?.(bytes, controller);
 			return { status: "ok", bytesWritten: bytes.length };
 		},
 		transferIn(ep, size) {
 			assert.equal(ep, 6);
 			const cmd = commands.at(-1)[0];
-			const data = new DataView(new ArrayBuffer(cmd === 5 ? length : size));
+			onRead?.(cmd, controller);
+			const data = new DataView(
+				new ArrayBuffer(cmd === 5 ? (length ?? size) : size),
+			);
 			if (cmd === 12) data.setUint16(0, version, true);
-			else if (cmd === 6) data.setUint16(0, 3, true);
+			else if (cmd === 6) data.setUint16(0, state, true);
 			else if (cmd === 13) data.setUint16(2, 0x1007, true);
-			else if (cmd === 5) data.setUint16(0, 0xc080, true);
-			else assert.fail("unexpected read");
+			else if (cmd === 5) {
+				const bytes = new Uint8Array(data.buffer);
+				const values = sample ?? [0x80, 0xc0];
+				for (let i = 0; i < bytes.length; i++)
+					bytes[i] = values[i % values.length];
+			} else assert.fail("unexpected read");
 			return { status: "ok", data };
 		},
 	};
-	const controller = new AbortController();
-	const frames = [];
 	return {
 		commands,
 		frames,
-		run: () =>
+		run: (settings = defaults, beforeArm, report = () => {}) =>
 			acquire(
 				device,
 				offset,
 				gain,
 				controller.signal,
-				(frame) => {
-					frames.push(frame);
+				(frame, _elapsed, triggered) => {
+					frames.push({ frame, triggered });
 					controller.abort();
 				},
-				() => {},
+				report,
+				settings,
+				beforeArm,
 			),
 	};
 }
+
+const stop = [3, 0, 4, 0];
+const command = (f, id) => f.commands.find(([cmd]) => cmd === id);
+
 test("reject another FPGA before sending any configuration", async () => {
-	const f = fixture(0xd001);
+	const f = fixture({ version: 0xd001 });
 	await assert.rejects(f.run(), /E005/);
 	assert.deepEqual(f.commands, [[12, 0]]);
 });
-test("wrapped RAM window maintains CH3, CH4 order and disarms on stop", async () => {
+
+test("the default keeps the native CH3 and CH4 calibration and wraps triggered RAM", async () => {
 	const f = fixture();
-	await f.run();
+	await f.run(defaults, async () => {
+		assert.equal(f.commands.at(-1)[0], 0x1e);
+		assert.equal(command(f, 3), undefined);
+	});
 	assert.deepEqual(f.commands.slice(-6), [
 		[3, 0, 0, 0],
 		[6, 0],
 		[13, 0],
 		[14, 0, 0, 240],
 		[5, 0, 0, 16],
-		[3, 0, 4, 0],
+		stop,
 	]);
 	assert.equal(f.frames.length, 1);
-	assert.equal(f.frames[0].getUint16(0, true), 0xc080);
+	const [{ frame, triggered }] = f.frames;
+	assert.equal(triggered, true);
+	assert.equal(frame.getUint16(0, true), 0xc080);
+	assert.deepEqual(command(f, 7).slice(18), Array(8).fill(152));
+	assert.deepEqual(command(f, 0x1e).slice(2, 10), [255, 3, 0, 4, 1, 4, 2, 4]);
+	assert.deepEqual(command(f, 0x1e).slice(18, 22), [129, 255, 255, 1]);
+	const pos = f.commands.indexOf(command(f, 18)) + 1;
+	assert.deepEqual(f.commands.slice(pos, pos + 4), [
+		[0, 0, 191, 11],
+		[1, 0, 191, 11],
+		[2, 0, 185, 11],
+		[4, 0, 185, 11],
+	]);
+	const [ch3, ch4] = decode(frame, defaults, triggered);
+	assert.ok(Math.abs(ch3[0]) < 0.002);
+	assert.ok(Math.abs(ch4[0] - 1.3323) < 0.001);
+	assert.equal(intervalUs(defaults), 0.8);
 });
-test("truncated RAM is never displayed", async () => {
-	const f = fixture(0xe005, 512);
-	await assert.rejects(f.run(), /Incomplete frame/);
+
+test("one input at 1 µs/div uses packed samples, quad ADC and the fast routing", async () => {
+	const settings = {
+		...defaults,
+		channels: defaults.channels.map((channel, ch) => ({
+			...channel,
+			enabled: ch === 1,
+		})),
+		timeUs: 1,
+		source: 1,
+		level: 0,
+	};
+	const f = fixture();
+	await f.run(settings);
+	assert.deepEqual(command(f, 15), [15, 0, 0, 0, 0, 0]);
+	assert.deepEqual(command(f, 18), [18, 0, 10, 0, 1, 1]);
+	assert.ok(
+		f.commands.some(
+			(bytes) =>
+				bytes[0] === 8 && bytes[5] === 0x31 && bytes[3] === 4 && bytes[4] === 2,
+		),
+	);
+	assert.deepEqual(command(f, 5), [5, 0, 0, 8]);
+	const [{ frame, triggered }] = f.frames;
+	assert.equal(frame.byteLength, 4096);
+	const [ch2] = decode(frame, settings, triggered);
+	assert.ok(Math.abs(ch2[0]) < 0.01);
+	assert.ok(ch2[1] > 2.5);
+	assert.equal(intervalUs(settings), 0.004);
+});
+
+test("three inputs at 10 ms/div apply per-range AC/DC, calibration, falling threshold and physical lane positions", async () => {
+	const settings = {
+		...defaults,
+		channels: [
+			{ enabled: true, volts: 0.01, probe: 1, ac: true },
+			{ ...defaults.channels[1] },
+			{ enabled: true, volts: 0.5, probe: 10, ac: false },
+			{ enabled: true, volts: 2, probe: 1, ac: false },
+		],
+		timeUs: 10_000,
+		source: 2,
+		level: -2.5,
+		falling: true,
+	};
+	const f = fixture({ sample: [150, 41, 176, 77] });
+	await f.run(settings);
+	assert.deepEqual(command(f, 15), [15, 0, 0x87, 0x13, 0, 0]);
+	const horizontal = new DataView(Uint8Array.from(command(f, 16)).buffer);
+	assert.equal(horizontal.getUint32(2, true), 10_740_028);
+	assert.equal(horizontal.getUint32(8, true), 10_280_000);
+	assert.deepEqual(command(f, 18), [18, 0, 53, 0, 0, 2]);
+	assert.deepEqual(command(f, 17), [17, 0, 0, 1, 0, 0]);
+	assert.deepEqual(command(f, 7).slice(2, 6), [120, 120, 112, 112]);
+	assert.deepEqual(
+		f.commands.filter((bytes) => bytes[0] === 8 && bytes[6] === 1),
+		[
+			[8, 0, 0x2a, 0x36, 0x36, 0x56, 1, 0],
+			[8, 0, 2, 6, 6, 6, 1, 0],
+		],
+	);
+	assert.deepEqual(
+		f.commands.filter((bytes) => bytes[0] === 8 && bytes[5] === 0x2a),
+		[
+			[8, 0, 0, 7, 0x52, 0x2a, 4, 0],
+			[8, 0, 0, 7, 0x52, 0x2a, 4, 0],
+		],
+	);
+	assert.deepEqual(command(f, 0).slice(2), [160, 15]);
+	assert.deepEqual(command(f, 4).slice(2), [137, 19]);
+	// Quad calibration reads rows 5, 7, 7, 9; the fixture steps 16 per row.
+	assert.deepEqual(command(f, 0x1e).slice(2, 10), [223, 3, 0, 4, 1, 4, 34, 4]);
+	assert.deepEqual(command(f, 14), [14, 0, 0, 0xd0]);
+	assert.deepEqual(command(f, 5), [5, 0, 0, 32]);
+	const [{ frame, triggered }] = f.frames;
+	const [ch1, ch3, ch4] = decode(frame, settings, triggered);
+	assert.ok(Math.abs(ch1[0] - 0.00916) < 0.0001);
+	assert.ok(Math.abs(ch3[0] - 10.01) < 0.02);
+	assert.ok(Math.abs(ch4[0] + 4.213) < 0.01);
+	assert.equal(intervalUs(settings), 40);
+});
+
+test("four-channel Auto reads from zero and leaves the stale first 16 time slots blank", async () => {
+	const settings = {
+		...defaults,
+		channels: defaults.channels.map((channel) => ({
+			...channel,
+			enabled: true,
+		})),
+		auto: true,
+	};
+	const f = fixture({ state: 2, sample: [80, 100, 145, 180] });
+	await f.run(settings);
+	assert.deepEqual(command(f, 3), [3, 0, 1, 0]);
+	assert.deepEqual(command(f, 14), [14, 0, 0, 0]);
+	assert.deepEqual(command(f, 5), [5, 0, 0, 32]);
+	const [{ frame, triggered }] = f.frames;
+	assert.equal(triggered, false);
+	const channels = decode(frame, settings, triggered);
+	assert.equal(channels.length, 4);
+	for (const samples of channels) {
+		assert.equal(samples.length, 4096);
+		assert.ok(samples.subarray(0, 16).every(Number.isNaN));
+		assert.ok(Number.isFinite(samples[16]));
+	}
+	assert.ok(channels[0][16] < channels[1][16]);
+	assert.ok(channels[2][16] > 0 && channels[3][16] > 1);
+});
+
+test("Normal rejects an untriggered ready state and disarms", async () => {
+	const f = fixture({ state: 2 });
+	await assert.rejects(f.run(), /Normal frame triggered/);
 	assert.equal(f.frames.length, 0);
+	assert.equal(command(f, 5), undefined);
+	assert.deepEqual(f.commands.at(-1), stop);
+});
+
+test("truncated RAM is never displayed and the engine is disarmed", async () => {
+	const f = fixture({ length: 512 });
+	await assert.rejects(f.run(), /Incomplete frame: 512\/8192 bytes/);
+	assert.equal(f.frames.length, 0);
+	assert.deepEqual(f.commands.at(-1), stop);
+});
+
+test("Stop during relay switching clears the drive bits without arming", async () => {
+	const f = fixture({
+		onWrite: (bytes, controller) => {
+			if (bytes[0] === 8 && bytes[6] === 1 && bytes[2] & 0x30)
+				controller.abort();
+		},
+	});
+	await f.run();
+	assert.deepEqual(f.commands.slice(-2), [
+		[8, 0, 0x36, 0x36, 0x36, 0x36, 1, 0],
+		[8, 0, 6, 6, 6, 6, 1, 0],
+	]);
+	assert.equal(command(f, 3), undefined);
+});
+
+test("waiting for a Normal trigger keeps the first arm pending until Stop", async () => {
+	let polls = 0;
+	let armed = 0;
+	const f = fixture({
+		state: 0,
+		onRead: (cmd, controller) => {
+			if (cmd === 6 && ++polls === 2) controller.abort();
+		},
+	});
+	await f.run(defaults, undefined, (message) => {
+		if (!message.startsWith("Armed")) return;
+		armed++;
+		assert.deepEqual(f.commands.at(-1), [3, 0, 0, 0]);
+	});
+	assert.equal(armed, 1);
+	assert.equal(polls, 2);
+	assert.deepEqual(
+		f.commands.filter(([cmd]) => cmd === 3),
+		[[3, 0, 0, 0], stop],
+	);
+	assert.equal(f.frames.length, 0);
+});
+
+test("Stop during a USB read drains the response without delivering a frame", async () => {
+	const f = fixture({
+		onRead: (cmd, controller) => {
+			if (cmd === 5) controller.abort();
+		},
+	});
+	await f.run();
+	assert.equal(f.frames.length, 0);
+	assert.deepEqual(f.commands.at(-1), stop);
+});
+
+test("invalid trigger settings cannot write configuration", async () => {
+	const f = fixture();
+	await assert.rejects(f.run({ ...defaults, source: 0 }), /enabled channel/);
+	await assert.rejects(
+		f.run({ ...defaults, level: Number.NaN }),
+		/Trigger level/,
+	);
+	assert.deepEqual(f.commands, []);
+	assert.throws(() => validate({ ...defaults, timeUs: 3 }), /timebase/);
 });

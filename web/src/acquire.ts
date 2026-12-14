@@ -1,25 +1,36 @@
 import { transfer } from "./probe.ts";
 import profile from "./profile.json" with { type: "json" };
+import {
+	ranges,
+	type Settings,
+	times,
+	triggerCode,
+	validate,
+} from "./settings.ts";
 
-// hantek6xx4-lib 0.2.0, protocol::Calibration / cmd_amp_calibration.
-// This fixed timebase uses ADC mode 4 even with only two inputs enabled.
-export function calibration(offset: DataView, gain: DataView) {
+// hantek6xx4-lib 0.2.0: all exported timebases use quad ADC calibration slots,
+// even when one or two channels are enabled.
+function calibration(offset: DataView, gain: DataView, indices: number[]) {
 	const positions: number[][] = [];
 	const amp = new DataView(new ArrayBuffer(26));
 	amp.setUint8(0, 0x1e);
 	for (let ch = 0; ch < 4; ch++) {
-		const index = 2 * (4 + 12 * (12 * ch + 8));
+		const range = indices[ch];
+		const row = range <= 5 ? 5 : range <= 8 ? 8 : 11;
+		const index = 2 * (4 + 12 * (12 * ch + row));
 		let lo = offset.getUint16(index, true),
 			hi = offset.getUint16(index + 2, true);
-		if (ch >= 2) {
+		if (range !== row) {
 			const center = (lo + hi + 1) >> 1;
-			const delta = Math.floor((hi - center) * 0.2 + 0.5);
+			const scale = [0.02, 0.05, 0.1][range] ?? 0.2;
+			const delta = Math.floor((hi - center) * scale + 0.5);
 			lo = center - delta;
 			hi = center + delta;
 		}
 		const word = Math.trunc(((hi - lo) * 128) / 255 + lo);
 		positions.push([[0, 1, 2, 4][ch], 0, word & 255, word >>> 8]);
-		const trim = gain.getUint16(2 * ((ch * 12 + 7) * 6 + 2), true);
+		const gainRow = range <= 5 ? 5 : range <= 8 ? 7 : 9;
+		const trim = gain.getUint16(2 * ((ch * 12 + gainRow) * 6 + 2), true);
 		amp.setUint16(2 + ch * 2, trim, true);
 		const correction = Math.trunc(128 * (1024 - trim) + 0.5);
 		amp.setUint32(
@@ -28,7 +39,60 @@ export function calibration(offset: DataView, gain: DataView) {
 			true,
 		);
 	}
-	return { positions, amp: Array.from(new Uint8Array(amp.buffer)) };
+	return { positions, amp: new Uint8Array(amp.buffer) };
+}
+
+function configure(settings: Settings, offset: DataView, gain: DataView) {
+	const { channels, timeUs, source, falling } = settings;
+	const time = profile.times[times.indexOf(timeUs)];
+	const indices = channels.map(({ volts }) => ranges.indexOf(volts));
+	const mask = channels.reduce(
+		(bits, { enabled }, ch) => (enabled ? bits | (1 << ch) : bits),
+		0,
+	);
+	const layout =
+		profile.layouts[channels.filter(({ enabled }) => enabled).length - 1];
+	const adc = profile.adc.map((command) => ({ bytes: command, delay: 3 }));
+	const gainCommand = adc[adc.length - 1].bytes.slice();
+	const gainWord = indices.reduce(
+		(word, index, ch) => word | (profile.ranges[index].gain << (4 * ch)),
+		0,
+	);
+	gainCommand[3] = gainWord & 255;
+	gainCommand[4] = gainWord >>> 8;
+	adc[adc.length - 1].bytes = gainCommand;
+	const relays = channels.map(
+		({ ac }, ch) => profile.ranges[indices[ch]][ac ? "ac" : "dc"],
+	);
+	const { positions, amp } = calibration(offset, gain, indices);
+	const mid = triggerCode(settings);
+	const hi = Math.min(mid + 4, 228);
+	const lo = Math.max(mid - 4, 0);
+	const threshold = new Uint8Array(26);
+	threshold[0] = 7;
+	for (let i = 2; i < 18; i += 4) threshold.set([hi, hi, lo, lo], i);
+	threshold.fill(mid, 18);
+	return {
+		layout,
+		steps: [
+			...profile.init,
+			...adc,
+			{ bytes: time.clock, delay: 0 },
+			{ bytes: time.horizontal, delay: 0 },
+			{ bytes: [8, 0, ...relays, 1, 0], delay: 4 },
+			{
+				bytes: [8, 0, ...relays.map((relay) => relay & 0x86), 1, 0],
+				delay: 50,
+				releaseRelays: true,
+			},
+			...adc,
+			{ bytes: profile.routes[time.route][mask - 1][source], delay: 0 },
+			...positions.map((bytes) => ({ bytes, delay: 10 })),
+			{ bytes: threshold, delay: 0 },
+			{ bytes: falling ? profile.falling : profile.rising, delay: 0 },
+			{ bytes: amp, delay: 0 },
+		],
+	};
 }
 
 const vendor = {
@@ -38,7 +102,9 @@ const vendor = {
 	index: 0,
 } as const;
 const preamble = new Uint8Array(profile.preamble);
-async function send(device: USBDevice, bytes: number[]) {
+type Command = readonly number[] | Uint8Array<ArrayBuffer>;
+
+export async function send(device: USBDevice, bytes: Command): Promise<void> {
 	const pre = await transfer(
 		device.controlTransferOut({ ...vendor, request: 0xb3 }, preamble),
 	);
@@ -53,86 +119,124 @@ async function send(device: USBDevice, bytes: number[]) {
 		!ready.data.getUint8(0)
 	)
 		throw new Error("High-speed transfer unavailable.");
-	const result = await transfer(device.transferOut(2, new Uint8Array(bytes)));
+	const result = await transfer(
+		device.transferOut(
+			2,
+			bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes),
+		),
+	);
 	if (result.status !== "ok" || result.bytesWritten !== bytes.length)
 		throw new Error("Incomplete scope command.");
 }
-async function query(device: USBDevice, bytes: number[], minimum: number) {
+export async function query(
+	device: USBDevice,
+	bytes: Command,
+	minimum: number,
+): Promise<DataView> {
 	await send(device, bytes);
 	const { status, data } = await transfer(device.transferIn(6, 512));
 	if (status !== "ok" || !data || data.byteLength < minimum)
 		throw new Error(`Invalid reply to command ${bytes[0]}.`);
 	return data;
 }
-async function delay(ms: number) {
+function delay(ms: number): Promise<void> {
 	const { promise, resolve } = Promise.withResolvers<void>();
 	setTimeout(resolve, ms);
-	await promise;
+	return promise;
 }
 
-async function frame(device: USBDevice, signal: AbortSignal) {
-	await send(device, profile.start);
-	const deadline = performance.now() + 2000;
+async function frame(
+	device: USBDevice,
+	signal: AbortSignal,
+	{ bytes, readback }: (typeof profile.layouts)[number],
+	auto: boolean,
+	deadline: number,
+) {
+	let triggered: boolean;
 	for (;;) {
 		if (signal.aborted) return;
 		const state = (await query(device, profile.state, 2)).getUint16(0, true);
+		if (signal.aborted) return;
 		if (state & 2) {
-			if (!(state & 1))
-				throw new Error("Hardware did not mark this frame triggered.");
+			triggered = !!(state & 1);
+			if (!triggered && !auto)
+				throw new Error("Hardware did not mark this Normal frame triggered.");
 			break;
 		}
 		if (performance.now() >= deadline) {
-			await send(device, profile.stop);
-			throw new Error("No rising edge within 2 s. Check CH4 and the ×1 probe.");
+			throw new Error(
+				auto
+					? "No Auto frame within 2 s."
+					: "No trigger within 2 s. Check the source, slope and level.",
+			);
 		}
 		await delay(20);
 	}
 	const end = (await query(device, profile.status, 4)).getUint16(2, true);
-	const start = (end - profile.bytes) & 0xfff8;
+	if (signal.aborted) return;
+	const start = triggered ? (end - bytes) & 0xfff8 : 0;
 	await send(device, [14, 0, start & 255, start >>> 8]);
-	await send(device, profile.readback);
-	const { status, data } = await transfer(device.transferIn(6, profile.bytes));
-	if (status !== "ok" || data?.byteLength !== profile.bytes)
+	if (signal.aborted) return;
+	await send(device, readback);
+	// A posted RAM readback must be drained before disarming, even on Stop.
+	const { status, data } = await transfer(device.transferIn(6, bytes));
+	if (status !== "ok" || data?.byteLength !== bytes)
 		throw new Error(
-			`Incomplete frame: ${data?.byteLength ?? 0}/${profile.bytes} bytes.`,
+			`Incomplete frame: ${data?.byteLength ?? 0}/${bytes} bytes.`,
 		);
-	return data;
+	return { data, triggered };
 }
 
+/** Stream frames until aborted. beforeArm runs once, after configuration and before the first arm. */
 export async function acquire(
 	device: USBDevice,
 	offset: DataView,
 	gain: DataView,
 	signal: AbortSignal,
-	onFrame: (samples: DataView, elapsed: number) => void,
+	onFrame: (samples: DataView, elapsedMs: number, triggered: boolean) => void,
 	report: (message: string) => void,
-) {
+	settings: Settings,
+	beforeArm?: () => Promise<void>,
+): Promise<void> {
 	if (signal.aborted) return;
+	validate(settings);
+	const { source, auto, falling } = settings;
 	report("Checking FPGA revision…");
 	const version = await query(device, profile.reset, 2);
-	if (version.getUint16(0, true) !== 0xe005)
+	if (version.getUint16(0, true) !== profile.fpga)
 		throw new Error("Expected FPGA E005. Configuration stopped.");
+	if (signal.aborted) return;
 	report("Configuring ADC, clock and input ranges…");
-	const { positions, amp } = calibration(offset, gain);
-	for (const { bytes, delay: ms } of profile.steps) {
-		if (signal.aborted) return;
-		await send(device, bytes);
-		if (ms) await delay(ms);
+	const { layout, steps } = configure(settings, offset, gain);
+	for (const step of steps) {
+		// Once the relays are pulsed, always clear their drive bits.
+		if (signal.aborted && !("releaseRelays" in step)) return;
+		await send(device, step.bytes);
+		if (step.delay) await delay(step.delay);
 	}
-	for (const pos of positions) {
-		if (signal.aborted) return;
-		await send(device, pos);
-		await delay(10);
-	}
-	for (const cmd of [profile.level, profile.edge, amp]) {
-		if (signal.aborted) return;
-		await send(device, cmd);
-	}
-	report("Armed · Waiting for CH4 rising edge…");
-	while (!signal.aborted) {
-		const start = performance.now();
-		const samples = await frame(device, signal);
-		if (samples) onFrame(samples, performance.now() - start);
+	if (signal.aborted) return;
+	if (beforeArm) await beforeArm();
+	if (signal.aborted) return;
+	let first = true;
+	try {
+		while (!signal.aborted) {
+			const start = performance.now();
+			await send(device, auto ? profile.auto : profile.normal);
+			const deadline = auto || beforeArm ? performance.now() + 2000 : Infinity;
+			if (first && !signal.aborted) {
+				first = false;
+				report(
+					`Armed · ${auto ? "Auto" : "Normal"} sweep · CH${source + 1} ${falling ? "falling" : "rising"} edge…`,
+				);
+			}
+			const capture = await frame(device, signal, layout, auto, deadline);
+			if (capture && !signal.aborted)
+				onFrame(capture.data, performance.now() - start, capture.triggered);
+		}
+	} catch (error) {
+		// If USB also fails during cleanup, retain the original capture failure.
+		await send(device, profile.stop).catch(() => {});
+		throw error;
 	}
 	await send(device, profile.stop);
 }

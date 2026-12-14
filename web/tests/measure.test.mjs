@@ -24,6 +24,17 @@ test("end of record has no invented B, slope or cycle", () => {
 	assert.ok(Number.isNaN(result.slope));
 	assert.equal(result.frequency, undefined);
 });
+test("idle ADC chatter has an amplitude but no period or duty reading", () => {
+	const samples = Float64Array.of(0, 0, 0.017, 0.017, 0, 0, 0.017, 0.017, 0, 0);
+	const idle = measure(samples, 0, samples.length, 0.8, 0.05);
+	assert.equal(idle.peak, 0.017);
+	assert.equal(idle.frequency, undefined);
+	assert.equal(idle.duty, undefined);
+	assert.equal(
+		measure(new Float64Array(4096).fill(0.005), 0, 4096, 0.8).deviation,
+		0,
+	);
+});
 test("cycle measurements ignore incomplete leading and trailing periods", () => {
 	const result = measure(
 		Float64Array.of(4, 4, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0),

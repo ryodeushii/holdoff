@@ -1,9 +1,11 @@
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
-import "./concepts.css";
+import "./style.css";
+import { createAnalysis } from "./analysis.ts";
 import { arithmetic, measure } from "./measure.ts";
+import type { Frame, View } from "./record.ts";
 
-function node<T extends HTMLElement = HTMLElement>(selector: string) {
+export function node<T extends HTMLElement = HTMLElement>(selector: string) {
 	const el = document.querySelector<T>(selector);
 	if (!el) throw new Error(selector);
 	return el;
@@ -11,16 +13,28 @@ function node<T extends HTMLElement = HTMLElement>(selector: string) {
 const trace = node<HTMLCanvasElement>("#trace"),
 	phase = node<HTMLCanvasElement>("#phase"),
 	overview = node<HTMLCanvasElement>("#overview");
-const file = node<HTMLInputElement>("#file");
 const main = node("main");
-const message = node("#message");
+const analysis = createAnalysis(node("#analysis"), (start, end) => {
+	if (start >= 0 && end > start && end <= size) {
+		region = { start, end };
+		cursor = start;
+		draw();
+	}
+});
 const modes = [...document.querySelectorAll<HTMLButtonElement>("nav button")];
 const math = node<HTMLSelectElement>("#math");
-const shifts = [0, 0, 0];
+const shifts = [0, 0, 0, 0, 0];
 const markers: number[] = [];
 const lock = node<HTMLButtonElement>("#lock");
 const loupe = node<HTMLCanvasElement>("#loupe");
-const labels = ["CH3", "CH4", "M"];
+let labels: string[] = [];
+let inputs = 0;
+let reference: Float64Array[] | undefined;
+const pin = node("#reference");
+const record = node("#record");
+let current: Frame | undefined;
+const palette = ["#85b9ff", "#f28eae", "#66e1cc", "#f6bc68", "#bda9ff"];
+let colors: string[] = [];
 const groups = [
 	[
 		["cursor", "At cursor"],
@@ -41,16 +55,13 @@ const groups = [
 	],
 ];
 const readings = new Map<string, HTMLTableCellElement[]>();
-const headings: HTMLTableCellElement[] = [];
+const headings: HTMLTableRowElement[] = [];
 for (const group of groups) {
 	const table = document.createElement("table");
 	const header = table.createTHead().insertRow();
-	for (const label of ["Signal", "CH3 V", "CH4 V", "M"]) {
-		const th = document.createElement("th");
-		th.textContent = label;
-		header.append(th);
-		if (label === "M") headings.push(th);
-	}
+	headings.push(header);
+	for (let i = 0; i < 6; i++) header.append(document.createElement("th"));
+	header.cells[0].textContent = "Signal";
 	const body = table.createTBody();
 	for (const [key, label] of group) {
 		const row = body.insertRow();
@@ -59,7 +70,7 @@ for (const group of groups) {
 		row.append(th);
 		readings.set(
 			key,
-			labels.map(() => row.insertCell()),
+			palette.map(() => row.insertCell()),
 		);
 		if (["a", "b", "delta", "slope"].includes(key))
 			row.className = "boundaries";
@@ -68,46 +79,16 @@ for (const group of groups) {
 }
 const less = node<HTMLButtonElement>("#less"),
 	more = node<HTMLButtonElement>("#more");
-const colors = ["#66e1cc", "#f6bc68", "#bda9ff"];
 const axis = "#aaa49a";
 const grid = "#302f2b";
 const ink = "#efebe2";
-const size = 4096,
+let size = 4096,
 	us = 0.8;
 let data: Float64Array[] = [];
 let first = 0,
 	span = size,
 	cursor = size / 2;
-const limits = [
-	[-0.8, 0.8],
-	[-1, 3],
-	[-4, 4],
-];
-function parse(text: string) {
-	const [header, ...lines] = text.trim().split(/\r?\n/);
-	if (
-		header !== "time_ns,ch3_adc,ch3_volts,ch4_adc,ch4_volts" ||
-		lines.length !== size
-	)
-		throw new Error("Choose a 4,096-sample CH3 + CH4 loopback CSV.");
-	const channels = [new Float64Array(size), new Float64Array(size)];
-	for (const [i, line] of lines.entries()) {
-		const raw = line.split(",");
-		const values = raw.map(Number);
-		if (
-			raw.length !== 5 ||
-			raw.some((s) => !s.trim()) ||
-			!values.every(Number.isFinite) ||
-			values[0] !== 800 * i ||
-			Math.abs(values[2]) > 2 ||
-			Math.abs(values[4]) > 4
-		)
-			throw new Error(`Unexpected loopback data at sample ${i}.`);
-		channels[0][i] = values[2];
-		channels[1][i] = values[4];
-	}
-	return channels;
-}
+let limits: number[][] = [];
 function surface(canvas: HTMLCanvasElement) {
 	const w = canvas.clientWidth,
 		h = canvas.clientHeight;
@@ -196,19 +177,28 @@ function waveform() {
 	const compare = document.body.dataset.mode === "compare";
 	const top = timeline ? 35 : 18;
 	const height = h - top - 34;
-	const ticks = width < 460 ? 4 : 8;
-	for (let t = 0; t <= ticks; t++) {
-		const x = left + (width * t) / ticks;
+	const divisions = span >= 1000 ? span / 250 : width < 460 ? 4 : 8;
+	const every = Math.max(1, Math.ceil((divisions * 68) / width));
+	const unit = span * us >= 1000 ? "ms" : span * us >= 1 ? "µs" : "ns";
+	const factor = unit === "ms" ? 0.001 : unit === "ns" ? 1000 : 1;
+	for (let t = 0; t <= divisions; t++) {
+		const x = left + (width * t) / divisions;
 		line(x, top, x, top + height);
+		if (t % every !== 0) continue;
 		text(
-			`${(((first + (t * span) / ticks) * us) / 1000).toFixed(3)}`,
+			`${Number(((first + (t * span) / divisions) * us * factor).toFixed(3))}`,
 			x,
 			timeline ? 15 : h - 16,
 			axis,
 			"center",
 		);
 	}
-	text("ms", 9, timeline ? 15 : h - 16);
+	text(unit, 9, timeline ? 15 : h - 16);
+	if (current?.triggered && first <= size / 2 && first + span > size / 2) {
+		const tx = left + ((size / 2 - first) * width) / span;
+		line(tx, top, tx, top + height, "#8a6936");
+		text("T", tx + 8, top + 9, colors[0]);
+	}
 	rangeOverlay(ctx, left, width, top, height, first, span, true);
 	markers.length = 0;
 	for (let c = 0; c < data.length; c++) {
@@ -218,9 +208,10 @@ function waveform() {
 		const y = (v: number) =>
 			y0 + (lane * (high - v)) / (high - low) + shifts[c] * height;
 		if (!compare || c === 0) {
-			for (let j = 0; j <= 8; j++) {
-				const v = high - ((high - low) * j) / 8;
-				const py = y0 + (lane * j) / 8;
+			const rows = c < inputs ? 12 : 8;
+			for (let j = 0; j <= rows; j++) {
+				const v = high - ((high - low) * j) / rows;
+				const py = y0 + (lane * j) / rows;
 				line(
 					left,
 					py,
@@ -228,9 +219,9 @@ function waveform() {
 					py,
 					Math.abs(v) < 0.001 ? "#605d55" : grid,
 				);
-				if (!compare && j === 0)
+				if (!compare && j === 0 && lane >= 62 && left >= 70)
 					text(
-						`${Number(((high - low) / 8).toPrecision(3))}/div`,
+						`${Number(((high - low) / rows).toPrecision(3))}/div`,
 						left - 4,
 						py + 8,
 						axis,
@@ -271,22 +262,32 @@ function waveform() {
 		ctx.setLineDash([2, 5]);
 		line(left, zero, left + width, zero, colors[c]);
 		ctx.setLineDash([]);
-		ctx.lineWidth = 1.55;
-		ctx.strokeStyle = colors[c];
-		ctx.beginPath();
-		let gap = true;
-		for (let i = first; i < first + span; i++) {
-			const v = data[c][i];
-			if (!Number.isFinite(v)) {
-				gap = true;
-				continue;
+		const path = (samples: Float64Array) => {
+			ctx.beginPath();
+			let gap = true;
+			for (let i = first; i < first + span; i++) {
+				const v = samples[i];
+				if (!Number.isFinite(v)) {
+					gap = true;
+					continue;
+				}
+				const x = left + ((i - first) * width) / span;
+				if (gap) ctx.moveTo(x, y(v));
+				else ctx.lineTo(x, y(v));
+				gap = false;
 			}
-			const x = left + ((i - first) * width) / span;
-			if (gap) ctx.moveTo(x, y(v));
-			else ctx.lineTo(x, y(v));
-			gap = false;
+			ctx.stroke();
+		};
+		ctx.strokeStyle = colors[c];
+		if (reference?.[c]) {
+			ctx.globalAlpha = 0.45;
+			ctx.setLineDash([5, 4]);
+			path(reference[c]);
+			ctx.setLineDash([]);
+			ctx.globalAlpha = 1;
 		}
-		ctx.stroke();
+		ctx.lineWidth = 1.55;
+		path(data[c]);
 		const cx = left + ((cursor - first) * width) / span;
 		ctx.fillStyle = colors[c];
 		ctx.beginPath();
@@ -306,22 +307,29 @@ function waveform() {
 	ctx.lineTo(cx, top + 7);
 	ctx.fill();
 	if (timeline) {
-		line(0, top + height / 2, w, top + height / 2, "#514c43");
-		text("CH3 + CH4 · DC", left, h - 15);
-		text("800 ns/sample", w - 20, h - 15, axis, "right");
+		text(labels.join(" + "), left, h - 15);
+		text(`${Math.round(us * 1000)} ns/sample`, w - 20, h - 15, axis, "right");
 	}
 }
 function navigatorPlot() {
 	const { ctx, w, h } = surface(overview);
-	for (let c = 0; c < 2; c++) {
+	for (let c = 0; c < inputs; c++) {
 		const [low, high] = limits[c];
 		ctx.beginPath();
 		ctx.strokeStyle = colors[c];
-		for (let i = 0; i < size; i++)
-			ctx.lineTo(
-				(w * i) / size,
-				(h * (c + (high - data[c][i]) / (high - low))) / 2,
-			);
+		let gap = true;
+		for (let i = 0; i < size; i++) {
+			const v = data[c][i];
+			if (!Number.isFinite(v)) {
+				gap = true;
+				continue;
+			}
+			const x = (w * i) / size,
+				y = (h * (c + (high - v) / (high - low))) / inputs;
+			if (gap) ctx.moveTo(x, y);
+			else ctx.lineTo(x, y);
+			gap = false;
+		}
 		ctx.stroke();
 	}
 	const x = (w * first) / size,
@@ -338,16 +346,21 @@ function xy() {
 	const left = 58,
 		width = w - left - 23,
 		height = h - 52;
-	const x = (v: number) => left + (width * (v + 0.8)) / 1.6;
-	const y = (v: number) => 18 + (height * (3 - v)) / 4;
+	if (inputs < 2) {
+		text("Enable two inputs for XY", w / 2, h / 2, axis, "center");
+		return;
+	}
+	const [[x0, x1], [y0, y1]] = limits;
+	const x = (v: number) => left + (width * (v - x0)) / (x1 - x0);
+	const y = (v: number) => 18 + (height * (y1 - v)) / (y1 - y0);
 	for (let j = 0; j <= 8; j++) {
-		const a = j / 5 - 0.8,
-			b = j / 2 - 1;
-		line(x(a), 18, x(a), h - 34, j === 4 ? "#665f54" : grid);
-		line(left, y(b), w - 23, y(b), j === 2 ? "#665f54" : grid);
+		const a = x0 + (j * (x1 - x0)) / 8,
+			b = y0 + (j * (y1 - y0)) / 8;
+		line(x(a), 18, x(a), h - 34, a === 0 ? "#665f54" : grid);
+		line(left, y(b), w - 23, y(b), b === 0 ? "#665f54" : grid);
 		if (j % 2 === 0) {
-			text(`${a.toFixed(1)} V`, x(a), h - 16, colors[0], "center");
-			text(`${b} V`, left - 10, y(b), colors[1], "right");
+			text(`${Number(a.toPrecision(3))}`, x(a), h - 16, colors[0], "center");
+			text(`${Number(b.toPrecision(3))}`, left - 10, y(b), colors[1], "right");
 		}
 	}
 	ctx.fillStyle = "#bba9ff85";
@@ -365,10 +378,19 @@ function draw() {
 	waveform();
 	if (document.body.dataset.mode === "timeline") navigatorPlot();
 	if (document.body.dataset.mode === "compare") xy();
+	if (document.body.dataset.mode === "analysis" && current)
+		analysis.update(
+			current.values,
+			labels.slice(0, inputs),
+			us,
+			first,
+			first + span,
+		);
 	less.disabled = span === size;
-	more.disabled = span === 128;
-	node("#scale").textContent = `${size / span}×`;
-	node("#cursor").textContent = `${(cursor * us).toFixed(1)} µs`;
+	more.disabled = span <= Math.min(32, size);
+	node("#scale").textContent = `${Number((size / span).toPrecision(3))}×`;
+	const time = (index: number) => Number((index * us).toFixed(3));
+	node("#cursor").textContent = `${time(cursor)} µs`;
 	const start = region?.start ?? first;
 	const end = region?.end ?? first + span;
 	const count = end - start;
@@ -379,15 +401,23 @@ function draw() {
 	extent.textContent = region ? "Selection" : "Visible range";
 	extent.dataset.selected = summary.dataset.selected = String(!!region);
 	summary.textContent = region
-		? `A ${(start * us).toFixed(1)} · B ${(end * us).toFixed(1)} · Δt ${(count * us).toFixed(1)} µs · 1/Δt ${(1000 / (count * us)).toFixed(3)} kHz · ${count} samples`
+		? `A ${time(start)} · B ${time(end)} · Δt ${time(count)} µs · 1/Δt ${Number((1000 / (count * us)).toPrecision(5))} kHz · ${count} samples`
 		: pan
 			? "Drag to pan · Tap to place cursor"
 			: "Drag a range or move the time cursor";
 	node("#interval").textContent =
-		`${span.toLocaleString("en-US")} samples · ${(us * span).toFixed(1)} µs`;
+		`${span.toLocaleString("en-US")} pts · ${time(span)} µs · ${Number(((span >= 1000 ? 250 : span / (trace.clientWidth < 540 ? 4 : 8)) * us).toPrecision(5))} µs/div`;
 	for (let c = 0; c < data.length; c++) {
 		const values: Record<string, number> = {
-			...measure(data[c], start, end, us),
+			...measure(
+				data[c],
+				current?.triggered === false && !region && end > 16
+					? Math.max(16, start)
+					: start,
+				end,
+				us,
+				current?.raw && c < inputs ? current.ranges[c] / 4 : 0,
+			),
 			cursor: data[c][cursor],
 		};
 		for (const [key, cells] of readings) {
@@ -408,7 +438,7 @@ function move(start: number) {
 }
 function zoom(factor: number, at = 0.5) {
 	const previous = span;
-	span = Math.max(128, Math.min(size, span * factor));
+	span = Math.min(size, Math.max(32, Math.round(span * factor)));
 	move(first + (previous - span) * at);
 }
 function fraction(e: MouseEvent) {
@@ -437,26 +467,125 @@ function marker(e: MouseEvent) {
 	}
 	return closest;
 }
+function configureColumns() {
+	const op = math.value[1];
+	labels = labels.slice(0, inputs);
+	colors = colors.slice(0, inputs);
+	if (op) {
+		labels.push("M");
+		colors.push(palette[4]);
+	}
+	for (let i = 0; i < 5; i++) {
+		for (const header of headings) {
+			const th = header.cells[i + 1];
+			th.hidden = i >= labels.length;
+			th.style.color = colors[i] ?? "";
+			th.textContent =
+				i === inputs
+					? op === "*"
+						? "M V²"
+						: op === "/"
+							? "M ratio"
+							: "M V"
+					: `${labels[i]} V`;
+		}
+		for (const cells of readings.values()) cells[i].hidden = i >= labels.length;
+	}
+}
 function setMath() {
-	data.length = 2;
-	main.classList.toggle("math", !!math.value);
+	data.length = inputs;
 	if (math.value) {
-		const values = arithmetic(data[0], data[1], math.value);
+		const [a, op, b] = math.value;
+		const values = arithmetic(data[Number(a)], data[Number(b)], op);
 		data.push(values);
 		let peak = 0;
 		for (const v of values)
 			if (Number.isFinite(v)) peak = Math.max(peak, Math.abs(v));
 		const scale = peak ? 10 ** Math.floor(Math.log10(peak)) : 1;
 		const bound = Math.ceil(peak / scale + 0.01) * scale;
-		limits[2] = [-bound, bound];
-		shifts[2] = 0;
-		for (const th of headings)
-			th.textContent =
-				math.value === "*" ? "M V²" : math.value === "/" ? "M ratio" : "M V";
+		limits[inputs] = [-bound, bound];
 	}
 	draw();
 }
-math.onchange = setMath;
+math.onchange = () => {
+	shifts[inputs] = 0;
+	configureColumns();
+	setMath();
+};
+function clearReference() {
+	reference = undefined;
+	pin.setAttribute("aria-pressed", "false");
+}
+pin.onclick = () => {
+	if (reference) clearReference();
+	else {
+		reference = data.slice(0, inputs);
+		pin.setAttribute("aria-pressed", "true");
+	}
+	draw();
+};
+export function show(frame: Frame, reset: boolean, view?: View) {
+	const changed =
+		!current ||
+		frame.us !== us ||
+		frame.channels.join() !== current.channels.join() ||
+		frame.values[0].length !== size;
+	if ((changed || reset) && drag) {
+		drag = undefined;
+		loupe.hidden = true;
+	}
+	current = frame;
+	record.hidden = false;
+	node("#welcome").hidden = true;
+	size = frame.values[0].length;
+	us = frame.us;
+	inputs = frame.values.length;
+	data = frame.values.slice();
+	node("#name").textContent = frame.name;
+	node("#metadata").textContent =
+		`${size.toLocaleString("en-US")} pts · ${Number((1 / us).toPrecision(4))} MS/s`;
+	node("#trace-title").textContent =
+		frame.triggered === null
+			? "Voltage vs time"
+			: frame.triggered
+				? "Triggered · T at center"
+				: "Auto · untriggered";
+	node("#info").textContent = frame.setup ?? "Time from record start";
+	if (changed || reset) {
+		clearReference();
+		first = view?.first ?? 0;
+		span = view?.span ?? size;
+		cursor = view?.cursor ?? Math.floor(size / 2);
+		region = view?.region;
+		lock.setAttribute("aria-pressed", "false");
+		for (let i = 0; i < 5; i++) shifts[i] = view?.shifts[i] ?? 0;
+		labels = frame.channels.map((ch) => `CH${ch}`);
+		colors = frame.channels.map((ch) => palette[ch - 1]);
+		node("#pair").textContent =
+			inputs >= 2 ? `${labels[0]} × ${labels[1]} · V` : "";
+		math.replaceChildren(new Option("Math off", ""));
+		for (const [a, la] of labels.entries())
+			for (const [b, lb] of labels.entries())
+				if (a !== b)
+					for (const op of ["-", "+", "*", "/"])
+						math.add(new Option(`${la} ${op} ${lb}`, `${a}${op}${b}`));
+		math.disabled = inputs < 2;
+		if (
+			view?.math &&
+			Array.from(math.options).some((o) => o.value === view.math)
+		)
+			math.value = view.math;
+		configureColumns();
+		pan = false;
+		panButton.setAttribute("aria-pressed", "false");
+		selectButton.setAttribute("aria-pressed", "true");
+	}
+	limits = frame.ranges.map((r) => [-r * 6, r * 6]);
+	setMath();
+}
+export function snapshot(): View {
+	return { first, span, cursor, shifts: [...shifts], math: math.value, region };
+}
 node("#reset").onclick = () => {
 	shifts.fill(0);
 	draw();
@@ -673,7 +802,12 @@ for (const mode of modes)
 	};
 window.onkeydown = (e) => {
 	if (e.altKey || e.ctrlKey || e.metaKey || drag) return;
-	if (e.target === math) return;
+	if (
+		e.target instanceof HTMLSelectElement ||
+		e.target instanceof HTMLInputElement ||
+		document.querySelector("dialog[open]")
+	)
+		return;
 	if (e.key === "Escape") {
 		clearButton.click();
 		return;
@@ -690,40 +824,6 @@ window.onkeydown = (e) => {
 		e.preventDefault();
 		cursor += e.key === "ArrowRight" ? 1 : -1;
 		move(first);
-	}
-};
-node("#open").onclick = () => file.click();
-file.onchange = async () => {
-	const csv = file.files?.[0];
-	if (!csv) return;
-	file.value = "";
-	try {
-		if (csv.size > 512 * 1024)
-			throw new Error("Choose a loopback CSV below 512 KiB.");
-		data = parse(await csv.text());
-		for (let c = 0; c < 2; c++) {
-			if (data[c].some((v) => v < limits[c][0] || v > limits[c][1]))
-				throw new Error(
-					"This study requires the 1 Vpp sine and 2 Vpp square-wave profile.",
-				);
-		}
-		node("#name").textContent = csv.name;
-		node("#metadata").textContent = "4,096 samples · 1.25 MS/s";
-		message.hidden = true;
-		main.hidden = false;
-		first = 0;
-		span = size;
-		cursor = size / 2;
-		region = undefined;
-		math.value = "";
-		main.classList.remove("math");
-		shifts.fill(0);
-		setPan(false);
-	} catch (err) {
-		data = [];
-		main.hidden = true;
-		message.hidden = false;
-		message.textContent = String(err);
 	}
 };
 new ResizeObserver(draw).observe(trace);
