@@ -30,6 +30,7 @@ function fixture({
 	length,
 	sample,
 	onRead,
+	pointer,
 	onWrite,
 	onFrame,
 } = {}) {
@@ -60,7 +61,7 @@ function fixture({
 			);
 			if (cmd === 12) data.setUint16(0, version, true);
 			else if (cmd === 6) data.setUint16(0, state, true);
-			else if (cmd === 13) data.setUint16(2, 0x1007, true);
+			else if (cmd === 13) data.setUint16(2, pointer?.() ?? 0x1007, true);
 			else if (cmd === 5) {
 				const bytes = new Uint8Array(data.buffer);
 				const values = sample ?? [0x80, 0xc0];
@@ -338,6 +339,46 @@ test("acquisition does not rearm while the previous frame is being stored", asyn
 		f.commands.filter(([cmd]) => cmd === 3),
 		[[3, 0, 0, 0], stop],
 	);
+});
+
+const rolling = { ...defaults, roll: true, timeUs: 10000 };
+test("Roll crosses RAM wrap, skips startup once and delivers adjacent blocks on one arm", async () => {
+	const pointers = [0xfff8, 0x1ff8, 0x2020, 0x4020];
+	const f = fixture({
+		pointer: () => pointers.shift(),
+		onFrame(controller) {
+			if (f.frames.length === 2) controller.abort();
+		},
+	});
+	await f.run(rolling);
+	assert.deepEqual(
+		f.commands.filter(([id]) => id === 3),
+		[[3, 0, 3, 0], stop],
+	);
+	assert.deepEqual(
+		f.commands.filter(([id]) => id === 14),
+		[
+			[14, 0, 24, 0],
+			[14, 0, 24, 32],
+		],
+	);
+	for (const { frame, triggered } of f.frames) {
+		assert.equal(triggered, false);
+		assert.ok(decode(frame, rolling, triggered)[0].every(Number.isFinite));
+	}
+});
+test("Roll rejects a backlog near one lap without publishing ambiguous samples", async () => {
+	const pointers = [0, 0xfff8];
+	const f = fixture({ pointer: () => pointers.shift() });
+	await assert.rejects(f.run(rolling), /overrun/);
+	assert.equal(f.frames.length, 0);
+	assert.deepEqual(f.commands.at(-1), stop);
+});
+test("invalid Roll profiles cannot arm", async () => {
+	const f = fixture();
+	for (const change of [{ auto: true }, { timeUs: 200 }, { samples: 8192 }])
+		await assert.rejects(f.run({ ...rolling, ...change }), /Roll requires/);
+	assert.deepEqual(f.commands, []);
 });
 
 test("unsupported capture depth is rejected before sending USB commands", async () => {

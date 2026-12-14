@@ -2,7 +2,7 @@ use hantek6xx4_lib::{
     CaptureOptions, Channel, Config, Coupling, Scope, Sweep, TimeBase, UsbTransport, VoltsPerDiv,
     protocol as p,
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const COUNT: usize = 100;
@@ -126,11 +126,86 @@ fn export(cfg: &Config) -> Result<()> {
     Ok(())
 }
 
+// Keep the edge phase across reads: a missing word can straddle two USB transfers.
+#[derive(Default)]
+struct RollCheck {
+    samples: usize,
+    high: Option<bool>,
+    edge: Option<usize>,
+    intervals: usize,
+    irregular: usize,
+}
+
+impl RollCheck {
+    fn push(&mut self, high: bool) {
+        if self.high.replace(high).is_some_and(|prev| prev != high)
+            && let Some(previous) = self.edge.replace(self.samples)
+        {
+            self.intervals += 1;
+            // 1 kHz compensation at 25 kS/s: 12 or 13 samples per half-cycle.
+            if !(12..=13).contains(&(self.samples - previous)) {
+                self.irregular += 1;
+            }
+        }
+        self.samples += 1;
+    }
+}
+
+fn roll(scope: &mut Scope<UsbTransport>) -> Result<()> {
+    scope.start_roll()?;
+    let start = Instant::now();
+    let mut check = RollCheck::default();
+    let mut reads = 0;
+    let mut previous = start;
+    let mut longest = Duration::ZERO;
+    while start.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(25));
+        let before = Instant::now();
+        let frame = scope.poll_roll()?;
+        // Include both USB polls, not just the time between completed transfers.
+        longest = longest.max(previous.elapsed());
+        previous = before;
+        if longest >= Duration::from_millis(600) {
+            return Err("possible RAM overrun: poll window exceeded 600 ms".into());
+        }
+        let ch4 = &frame.samples[3];
+        if frame.sample_interval_ns != 40_000.0
+            || frame.samples.iter().any(|s| s.len() != ch4.len())
+        {
+            return Err("unexpected roll layout or interval".into());
+        }
+        if !ch4.is_empty() {
+            reads += 1;
+        }
+        for &code in ch4 {
+            check.push(frame.code_to_volts(Channel::Ch4, code) > 1.0);
+        }
+    }
+    let rate = check.samples as f64 / start.elapsed().as_secs_f64();
+    println!(
+        "{} samples/input · {rate:.0} S/s · {reads} nonempty reads · longest poll window {:.1} ms · {} irregular / {} CH4 half-cycles",
+        check.samples,
+        longest.as_secs_f64() * 1000.0,
+        check.irregular,
+        check.intervals
+    );
+    if !(24_500.0..=25_500.0).contains(&rate) || check.intervals < 3900 || check.irregular != 0 {
+        return Err(
+            "roll continuity check failed; verify the 1 kHz compensation probe on CH4".into(),
+        );
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
-    let cfg = profile()?;
+    let mut cfg = profile()?;
     let mut args = std::env::args().skip(1);
-    let (Some(target), None) = (args.next(), args.next()) else {
-        return Err("usage: dual BUS:DEVICE | --profile".into());
+    let usage = "usage: dual BUS:DEVICE [--roll] | --profile";
+    let target = args.next().ok_or(usage)?;
+    let streaming = match (args.next().as_deref(), args.next()) {
+        (None, None) => false,
+        (Some("--roll"), None) if target != "--profile" => true,
+        _ => return Err(usage.into()),
     };
     if target == "--profile" {
         return export(&cfg);
@@ -145,6 +220,16 @@ fn main() -> Result<()> {
     let info = scope.info();
     if info.name != "6000" || info.pcb_version != "V1.00" || info.fpga_version != 0xe005 {
         return Err("unsupported board".into());
+    }
+    if streaming {
+        cfg.timebase = TimeBase::from_index(20)?;
+        for channel in &mut cfg.channels {
+            channel.enabled = true;
+        }
+        scope.configure(&cfg)?;
+        let result = roll(&mut scope);
+        scope.stop()?;
+        return result;
     }
     scope.configure(&cfg)?;
     let mut times = [0.0; COUNT];

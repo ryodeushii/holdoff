@@ -12,6 +12,7 @@ import {
 import { node } from "./workspace.ts";
 
 export function describe(s: Settings) {
+	if (s.roll) return "Roll · 25 kS/s · 4,096 samples/block";
 	return `${s.timeUs} µs/div · ${s.samples.toLocaleString("en-US")} samples/input · ${s.auto ? "Auto" : "Normal"} CH${s.source + 1} ${s.falling ? "↓" : "↑"} ${s.level} V`;
 }
 export function describeInputs(s: Settings) {
@@ -105,6 +106,7 @@ export function editor(apply: (s: Settings) => void) {
 		return { enabled, scale, coupling, probe };
 	});
 	function read(): Settings {
+		const roll = sweep.value === "Roll";
 		return {
 			channels: rows.map((r) => ({
 				enabled: r.enabled.checked,
@@ -112,10 +114,11 @@ export function editor(apply: (s: Settings) => void) {
 				ac: r.coupling.value === "AC",
 				probe: 10 ** r.probe.selectedIndex,
 			})),
-			timeUs: Number(time.value),
-			samples: Number(depth.value),
+			roll,
+			timeUs: roll ? 10000 : Number(time.value),
+			samples: roll ? 4096 : Number(depth.value),
 			source: Number(source.value),
-			level: level.valueAsNumber,
+			level: roll ? 0 : level.valueAsNumber,
 			falling: edge.value === "fall",
 			auto: sweep.value === "Auto",
 		};
@@ -126,9 +129,18 @@ export function editor(apply: (s: Settings) => void) {
 		if (!rows[source.selectedIndex]?.enabled.checked)
 			source.selectedIndex = rows.findIndex((r) => r.enabled.checked);
 		const settings = read();
+		for (const input of [source, level, edge, time, depth])
+			input.disabled = !!settings.roll;
+		if (settings.roll) {
+			time.value = String(settings.timeUs);
+			depth.value = String(settings.samples);
+		}
 		const us = intervalUs(settings);
 		const duration = Number(((us * settings.samples) / 1000).toPrecision(5));
 		budget.textContent = `${us * 1000} ns/sample · ${settings.samples.toLocaleString("en-US")} samples/input · ${duration} ms per record. Range at BNC × probe = displayed scale.`;
+		if (settings.roll)
+			budget.textContent =
+				"Roll · 25 kS/s without a trigger. Each block spans 163.84 ms. Stop keeps complete blocks only.";
 		error.textContent = "";
 		try {
 			validate(settings);
@@ -148,7 +160,7 @@ export function editor(apply: (s: Settings) => void) {
 		time.value = String(s.timeUs);
 		depth.value = String(s.samples);
 		edge.selectedIndex = Number(s.falling);
-		sweep.selectedIndex = Number(s.auto);
+		sweep.value = s.roll ? "Roll" : s.auto ? "Auto" : "Normal";
 		level.value = String(s.level);
 		update();
 	}

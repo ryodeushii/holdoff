@@ -44,13 +44,21 @@ Install the native build prerequisites above and Node 24 or newer. From `web/`, 
 
 **Device → Generator loopback** is separate from Run. It requires a direct BNC cable from generator to CH3, the compensation probe on CH4 and an explicit wiring confirmation. It requests a single 64-cycle, nominal 1 Vpp, 1 kHz sine burst, replaces the generator table, sends output-off and checks CH3 afterward. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output.
 
+### Roll acquisition
+
+Choose **Inputs & trigger → Sweep → Roll**, then **Run**. Roll samples without rearming at 25 kS/s per enabled input. The display and history receive consecutive 4,096-sample blocks (163.84 ms each). **Single** takes one block. The trigger and Autoset are inactive. Stop keeps only complete blocks. The time axis starts at zero in each block.
+
+Keep the tab active. The scope has 655.36 ms of RAM at this rate with four inputs. If the browser risks falling a full buffer behind, acquisition stops instead of joining uncertain data. Disk recording also stops on that error. Timing checks cannot rule out every missed sample.
+
+For a native two-second continuity check, stop browser acquisition, connect the 1 kHz compensation output to CH4 at ×1 and run `cargo run --locked --bin dual -- BUS:DEVICE --roll` with the current USB address. This checks four inputs without turning on the generator.
+
 ### History and recording
 
 **History** sets both a time window (default 60 seconds) and a raw RAM budget (default 128 MiB). The oldest record drops out when either limit is reached, evaluated on each arrival. Limits apply to the next run. The browser remembers them when site storage is available. The budget counts raw sample buffers, not browser overhead or the decoded frame on screen. Three and four active inputs use the same four-byte layout. At 16,384 samples on four inputs, 128 MiB holds 2,048 records.
 
 After stopping, drag the history slider, step through records or choose **Play** to replay them using host completion times. **Pin** bookmarks the displayed record, including during Run. Select it from **Pins** to inspect it after stopping. Up to 32 pins survive eviction and new runs in the current tab, outside the rolling budget (at most 2 MiB of raw samples). They disappear on reload. Save a session for a portable copy.
 
-**History → Start recording** writes each new frame to this browser's local storage on the current origin. Stop manually or set a raw disk limit for that run. Each write finishes before the next arm. A slow disk or a background tab can increase the gaps. **There is no continuous coverage guarantee**: the timestamps are USB completion times, not precise trigger times. Use a deeper single record to capture a longer uninterrupted interval.
+**History → Start recording** writes each new frame to this browser's local storage on the current origin. Stop manually or set a raw disk limit for that run. Each write finishes before the next read. In Normal and Auto a slow disk or background tab can increase gaps between acquisitions. Timestamps are USB completion times, not precise trigger times. Choose a deeper single record for a longer triggered interval or Roll for sustained low-speed capture.
 
 Reopen **History** on the same origin to replay or delete a recording. Interrupted runs can retain an unfinished prefix of committed frames. Actual storage use includes database overhead; browser quota or eviction can override your limit. Clearing site data removes recordings. **Save** exports the displayed frame, not the entire recording.
 

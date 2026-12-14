@@ -8,6 +8,7 @@ export type Settings = {
 	level: number;
 	falling: boolean;
 	auto: boolean;
+	roll?: boolean;
 };
 
 export const defaults: Settings = {
@@ -66,6 +67,8 @@ export function validate(settings: Settings): void {
 		throw new Error("Trigger source must be an enabled channel.");
 	if (typeof falling !== "boolean" || typeof auto !== "boolean")
 		throw new Error("Invalid trigger slope or sweep.");
+	if (settings.roll && (auto || samples !== 4096 || timeUs !== 10000))
+		throw new Error("Roll requires 10 ms/div and 4,096 samples per block.");
 	const code = triggerCode(settings);
 	if (!Number.isFinite(settings.level) || code < 0 || code > 228)
 		throw new Error("Trigger level is outside the source channel's range.");
@@ -101,7 +104,7 @@ export function decode(
 	if (raw.byteLength !== bytes)
 		throw new Error(`Incomplete frame: ${raw.byteLength}/${bytes} bytes.`);
 	const samples: Float64Array[] = [];
-	const first = triggered ? 0 : 16;
+	const first = triggered || settings.roll ? 0 : 16;
 	for (let ch = 0; ch < channels.length; ch++) {
 		const { enabled, volts, probe } = channels[ch];
 		if (!enabled) continue;

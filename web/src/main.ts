@@ -93,6 +93,7 @@ function controls() {
 	run.disabled = !available || !!controller?.signal.aborted;
 	for (const b of [single, autoset, button("check"), button("verify")])
 		b.disabled = !available || busy;
+	if (settings.roll) autoset.disabled = true;
 	button("open").disabled =
 		button("device").disabled =
 		button("demo").disabled =
@@ -205,9 +206,11 @@ async function start(action: Action, diskLimit = 0) {
 		if (pending) skips++;
 		else pending = requestAnimationFrame(paintLatest);
 		report(
-			triggered
-				? `CH${s.source + 1} ${s.falling ? "falling" : "rising"} edge`
-				: "Untriggered · First 16 samples excluded",
+			s.roll
+				? "Roll · 25 kS/s · No trigger"
+				: triggered
+					? `CH${s.source + 1} ${s.falling ? "falling" : "rising"} edge`
+					: "Untriggered · First 16 samples excluded",
 			recording ? "Recording" : running ? "Live" : "Captured",
 		);
 		times.push(elapsed);
@@ -286,10 +289,15 @@ async function start(action: Action, diskLimit = 0) {
 		if (action === "check")
 			report(identity, result.offset && result.gain ? "Checked" : "Error");
 		else {
-			report(
-				`${frames} complete · Scope released.${action === "burst" ? " Output off." : ""}${writer ? ` Saved ${(savedBytes / MiB).toFixed(2)} MiB locally.${reachedLimit ? " Disk limit reached." : ""}` : ""}`,
-				"Stopped",
-			);
+			const summary = s.roll
+				? `Roll · ${frames} ${frames === 1 ? "block" : "blocks"}`
+				: `${frames} complete`;
+			let message = `${summary} · Scope released.`;
+			if (action === "burst") message += " Output off.";
+			if (writer)
+				message += ` Saved ${(savedBytes / MiB).toFixed(2)} MiB locally.`;
+			if (reachedLimit) message += " Disk limit reached.";
+			report(message, "Stopped");
 			if (action === "autoset" && frames) {
 				flush();
 				if (displayed) preview = suggest(displayed, s);

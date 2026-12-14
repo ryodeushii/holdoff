@@ -184,6 +184,17 @@ async function frame(
 			: triggered
 				? (end - bytes) & 0xfff8
 				: 0;
+	const data = await readRam(device, signal, start, bytes, readback);
+	if (data) return { data, triggered };
+}
+
+async function readRam(
+	device: USBDevice,
+	signal: AbortSignal,
+	start: number,
+	bytes: number,
+	readback: readonly number[],
+) {
 	await send(device, [14, 0, start & 255, start >>> 8]);
 	if (signal.aborted) return;
 	await send(device, readback);
@@ -193,7 +204,63 @@ async function frame(
 		throw new Error(
 			`Incomplete frame: ${data?.byteLength ?? 0}/${bytes} bytes.`,
 		);
-	return { data, triggered };
+	return data;
+}
+
+type OnFrame = (
+	samples: DataView,
+	elapsedMs: number,
+	triggered: boolean,
+) => void | Promise<void>;
+
+async function roll(
+	device: USBDevice,
+	signal: AbortSignal,
+	{ bytes, stride, readback }: CaptureLayout,
+	onFrame: OnFrame,
+) {
+	const pointer = async () =>
+		(await query(device, profile.status, 4)).getUint16(2, true) & 0xfff8;
+	await send(device, [3, 0, 3, 0]);
+	let sampled = performance.now();
+	let start = await pointer();
+	let skip = 16 * stride;
+	let unread = 0;
+	let last = sampled;
+	// Reserve 5% of RAM for clock uncertainty. The pointer alone cannot distinguish
+	// an empty buffer from an entire missed lap. Include USB and storage latency.
+	const checkWindow = () => {
+		if (unread + (performance.now() - sampled) * 25 * stride >= 65536 * 0.95)
+			throw new Error(
+				"Roll stopped: possible RAM overrun. Keep the tab active and retry.",
+			);
+	};
+	while (!signal.aborted) {
+		if (unread < skip + bytes) await delay(25);
+		if (signal.aborted) return;
+		const before = performance.now();
+		const end = await pointer();
+		checkWindow();
+		sampled = before;
+		unread = (end - start) & 0xffff;
+		checkWindow();
+		if (unread < skip + bytes) {
+			if (sampled - last > 500)
+				throw new Error("Roll stopped: no complete block in 500 ms.");
+			continue;
+		}
+		start = (start + skip) & 0xffff;
+		unread -= skip;
+		skip = 0;
+		const data = await readRam(device, signal, start, bytes, readback);
+		if (!data || signal.aborted) return;
+		checkWindow();
+		start = (start + bytes) & 0xffff;
+		unread -= bytes;
+		const now = performance.now();
+		await onFrame(data, now - last, false);
+		last = now;
+	}
 }
 
 /**
@@ -205,11 +272,7 @@ export async function acquire(
 	offset: DataView,
 	gain: DataView,
 	signal: AbortSignal,
-	onFrame: (
-		samples: DataView,
-		elapsedMs: number,
-		triggered: boolean,
-	) => void | Promise<void>,
+	onFrame: OnFrame,
 	report: (message: string) => void,
 	settings: Settings,
 	beforeArm?: () => Promise<void>,
@@ -235,24 +298,29 @@ export async function acquire(
 	if (signal.aborted) return;
 	let first = true;
 	try {
-		while (!signal.aborted) {
-			const start = performance.now();
-			await send(device, auto ? profile.auto : profile.normal);
-			const deadline = auto || beforeArm ? performance.now() + 2000 : Infinity;
-			if (first && !signal.aborted) {
-				first = false;
-				report(
-					`Armed · ${auto ? "Auto" : "Normal"} sweep · CH${source + 1} ${falling ? "falling" : "rising"} edge…`,
-				);
+		if (settings.roll) {
+			report("Armed · Roll · Waiting for first block…");
+			await roll(device, signal, layout, onFrame);
+		} else
+			while (!signal.aborted) {
+				const start = performance.now();
+				await send(device, auto ? profile.auto : profile.normal);
+				const deadline =
+					auto || beforeArm ? performance.now() + 2000 : Infinity;
+				if (first && !signal.aborted) {
+					first = false;
+					report(
+						`Armed · ${auto ? "Auto" : "Normal"} sweep · CH${source + 1} ${falling ? "falling" : "rising"} edge…`,
+					);
+				}
+				const capture = await frame(device, signal, layout, auto, deadline);
+				if (capture && !signal.aborted)
+					await onFrame(
+						capture.data,
+						performance.now() - start,
+						capture.triggered,
+					);
 			}
-			const capture = await frame(device, signal, layout, auto, deadline);
-			if (capture && !signal.aborted)
-				await onFrame(
-					capture.data,
-					performance.now() - start,
-					capture.triggered,
-				);
-		}
 	} catch (error) {
 		// If USB also fails during cleanup, retain the original capture failure.
 		await send(device, profile.stop).catch(() => {});

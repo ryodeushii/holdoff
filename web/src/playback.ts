@@ -21,8 +21,8 @@ function decodeFrame(record: RawRecord): Frame {
 	const enabled = s.channels.filter((c) => c.enabled);
 	return {
 		raw,
-		name: `Frame ${sequence}`,
-		triggered,
+		name: `${s.roll ? "Block" : "Frame"} ${sequence}`,
+		triggered: s.roll ? null : triggered,
 		channels: s.channels.flatMap((c, i) => (c.enabled ? [i + 1] : [])),
 		values: decode(raw, s, triggered),
 		us: intervalUs(s),
@@ -71,7 +71,7 @@ export function playback(
 			? "Pinned"
 			: `${index + 1} / ${length()}`;
 		stamp.textContent = current
-			? `${clock(current.time)} UTC · gaps unknown`
+			? `${clock(current.time)} UTC · ${current.settings.roll ? "Roll" : "gaps unknown"}`
 			: "";
 		usage.textContent = bookmarks.value
 			? "Pinned in this tab"
