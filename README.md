@@ -45,6 +45,10 @@ Run `cargo run --locked --bin dual -- BUS:DEVICE` separately for 100 native capt
 
 On the repaired V1.00 unit, the first 100 triggered frames measured 46.12 frames/s natively (median 21.62 ms, p95 22.02 ms) and 44.7 frames/s in headed Chromium (median 22.3 ms, p95 22.9 ms). Chromium stopped after 409 complete frames with no display skips reported through frame 400. Both showed 2.195 Vpp on CH4 and 0.017 Vpp on idle CH3. This short run tests the fixed profile, not maximum bulk throughput or continuous coverage.
 
+### Workstation layout studies
+
+Open `/concepts.html` on the same local server and choose a CH3 + CH4 loopback CSV from the 1 kHz sine and compensation test. This offline viewer keeps the file in the tab and makes no USB calls. Switch between Bench, Timeline and Compare with `1`, `2`, `3`. Click to place the cursor, use the arrow keys to step through samples, and scroll to zoom. Measurements follow the visible sample range.
+
 ## Generator loopback
 
 Use only a 6204BD with PCB V1.00 and FPGA E005. Connect the generator by BNC to CH1 by default or CH3 for `--ch4-cal`. Disconnect unrelated circuits. Check the current address with the probe. Create `captures/` and choose a new output file.
