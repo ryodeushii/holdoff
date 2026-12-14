@@ -3,10 +3,11 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "vite",
-		"build": "tsc --noEmit && vite build",
-		"check": "biome check src package.json tsconfig.json",
-		"test": "node --test tests/*.test.mjs"
+		"profile": "cargo run --quiet --locked --bin dual -- --profile > src/profile.json",
+		"dev": "pnpm run profile && vite",
+		"build": "pnpm run profile && tsc --noEmit && vite build",
+		"check": "biome check src/*.ts src/*.css tests package.json tsconfig.json",
+		"test": "pnpm run profile && node --test tests/*.test.mjs"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.11",

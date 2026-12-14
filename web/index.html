@@ -3,19 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>USB check · Open Hantek</title>
+  <title>CH3 + CH4 · Open Hantek</title>
   <link rel="icon" href="data:,">
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
   <main>
     <header><svg width="34" height="24" viewBox="0 0 34 24" fill="none" aria-hidden="true"><path stroke="currentColor" stroke-width="2" d="M0 13h7V4h10v16h10v-7h7"/></svg>Open Hantek <span>6204BD</span></header>
-    <section>
-      <h1>USB connection check</h1>
-      <p>Choose your 6204BD in the browser’s device list. This checks the board and times 20 reads, then releases the scope.</p>
-      <button type="button" disabled>Check connection</button>
-      <p id="status" role="status">Checking browser support…</p>
-    </section>
+    <div class="controls">
+      <button id="run" type="button" disabled>Run live</button>
+      <button id="stop" type="button" disabled>Stop</button>
+      <button id="check" type="button" disabled>Check connection</button>
+      <span>CH4 rising · ~0.5 V · 1.25 MS/s</span>
+    </div>
+    <p id="status" role="status">Checking browser support…</p>
+    <div class="plot">
+      <div class="channel"><b>CH3</b> 200 mV/div <output id="v3">—</output></div>
+      <canvas id="ch3" aria-label="Channel 3 voltage versus time"></canvas>
+      <div class="channel"><b>CH4</b> 500 mV/div <output id="v4">—</output></div>
+      <canvas id="ch4" aria-label="Channel 4 voltage versus time"></canvas>
+      <div class="axis"><span>−1.6 ms</span><span>Trigger · 0</span><span>+1.6 ms</span></div>
+    </div>
+    <div class="stats" id="stats">4,096 samples per channel · 800 ns/sample · 200 µs/div</div>
+    <footer>6204BD V1.00 / E005 only. Run resets acquisition and switches input ranges. Use ×1 on CH4 with the 1 kHz compensation output. Generator unchanged.</footer>
+    <details>
+    <summary>USB connection diagnostics</summary>
     <dl>
       <div><dt>Board family / PCB</dt><dd id="board">—</dd></div>
       <div><dt>Offset marker</dt><dd id="offset">—</dd></div>
@@ -23,7 +35,7 @@
       <div><dt>Median round trip</dt><dd id="median">—</dd></div>
       <div><dt>95th percentile</dt><dd id="p95">—</dd></div>
     </dl>
-    <footer>Read-only · No firmware changes or generator commands</footer>
+    </details>
   </main>
 </body>
 </html>

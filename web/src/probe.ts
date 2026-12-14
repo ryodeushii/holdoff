@@ -1,8 +1,22 @@
 export const filter = { vendorId: 0x04b5, productId: 0x6cde };
 
+export async function transfer<T>(operation: Promise<T>) {
+	const { promise, reject } = Promise.withResolvers<never>();
+	const timer = setTimeout(
+		() => reject(new Error("USB transfer timed out.")),
+		2000,
+	);
+	try {
+		return await Promise.race([operation, promise]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 export async function probe(
 	device: USBDevice,
 	progress: (text: string) => void,
+	capture?: (offset: DataView, gain: DataView) => Promise<void>,
 ) {
 	if (
 		device.vendorId !== filter.vendorId ||
@@ -32,33 +46,23 @@ export async function probe(
 	}
 
 	async function read(value: number, length: number) {
-		const { promise, reject } = Promise.withResolvers<never>();
-		const timer = setTimeout(
-			() => reject(new Error("USB read timed out.")),
-			2000,
+		const { status, data } = await transfer(
+			device.controlTransferIn(
+				{
+					requestType: "vendor",
+					recipient: "device",
+					request: 0xa2,
+					value,
+					index: 0,
+				},
+				length,
+			),
 		);
-		try {
-			const { status, data } = await Promise.race([
-				device.controlTransferIn(
-					{
-						requestType: "vendor",
-						recipient: "device",
-						request: 0xa2,
-						value,
-						index: 0,
-					},
-					length,
-				),
-				promise,
-			]);
-			if (status !== "ok" || data?.byteLength !== length)
-				throw new Error(
-					`Read at ${value.toString(16)}: ${status}, ${data?.byteLength ?? 0} of ${length} bytes.`,
-				);
-			return data;
-		} finally {
-			clearTimeout(timer);
-		}
+		if (status !== "ok" || data?.byteLength !== length)
+			throw new Error(
+				`Read at ${value.toString(16)}: ${status}, ${data?.byteLength ?? 0} of ${length} bytes.`,
+			);
+		return data;
 	}
 	progress("Opening interface 0…");
 	await device.open();
@@ -96,12 +100,18 @@ export async function probe(
 		progress("Checking calibration markers…");
 		const offset = await read(0x1600, 1154);
 		const gain = await read(0x1b00, 578);
-		return {
+		const result = {
 			median: (times[9] + times[10]) / 2,
 			p95: times[18],
 			offset: offset.getUint16(1152, true) === 0xfbcf,
 			gain: gain.getUint16(576, true) === 0xfacf,
 		};
+		if (capture) {
+			if (!result.offset || !result.gain)
+				throw new Error("Missing calibration marker. Capture refused.");
+			await capture(offset, gain);
+		}
+		return result;
 	} finally {
 		await device.close();
 	}

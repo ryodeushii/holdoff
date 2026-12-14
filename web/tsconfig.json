@@ -4,6 +4,8 @@
 		"module": "ESNext",
 		"moduleResolution": "bundler",
 		"strict": true,
+		"resolveJsonModule": true,
+		"allowImportingTsExtensions": true,
 		"types": ["w3c-web-usb", "vite/client"],
 		"noEmit": true
 	},

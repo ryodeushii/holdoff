@@ -10,9 +10,9 @@ body {
 	margin: 0;
 }
 main {
-	max-width: 560px;
-	margin: clamp(24px, 9vh, 112px) auto;
-	padding: 0 24px;
+	max-width: 1440px;
+	margin: 16px auto;
+	padding: 0 18px;
 }
 header {
 	display: flex;
@@ -37,18 +37,93 @@ dt,
 footer {
 	color: #b4aca1;
 }
-section {
-	margin-top: 24px;
-	padding-top: 28px;
+.controls,
+.channel,
+.axis {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+	font-size: 13px;
+}
+.controls {
+	margin-top: 16px;
 	border-top: 1px solid #383430;
+	padding-top: 14px;
+	gap: 8px;
 }
-h1 {
-	font-size: clamp(24px, 5vw, 32px);
-	letter-spacing: -0.035em;
-	margin: 0;
+.controls span,
+output {
+	margin-left: auto;
 }
-p {
-	margin: 8px 0 20px;
+.controls span,
+.stats,
+.channel,
+.axis {
+	font:
+		13px "Geist Mono Variable",
+		monospace;
+}
+#check,
+#stop {
+	background: #292623;
+	color: #eee8de;
+}
+.plot {
+	background: #121110;
+	border: 1px solid #383430;
+	border-radius: 6px;
+	overflow: hidden;
+}
+.channel {
+	padding: 9px 12px;
+	color: #b4aca1;
+}
+.channel b {
+	color: #7ed9cb;
+}
+.channel:nth-of-type(2) b,
+#ch4 {
+	color: #f3be75;
+}
+canvas {
+	display: block;
+	width: 100%;
+	height: clamp(150px, calc((100dvh - 390px) / 2), 420px);
+	color: #7ed9cb;
+}
+.axis {
+	justify-content: space-between;
+	color: #b4aca1;
+	padding: 6px 1.17%;
+	font-size: 12px;
+}
+.stats {
+	line-height: 1.6;
+	margin: 12px 0 4px;
+}
+details {
+	margin-top: 14px;
+	font-size: 14px;
+	max-width: 560px;
+}
+summary {
+	cursor: pointer;
+}
+@media (max-width: 600px) {
+	main {
+		padding: 0 10px;
+	}
+	.controls span {
+		margin: 4px 0;
+	}
+	button[type="button"] {
+		padding: 10px;
+		font-size: 13px;
+	}
+	.axis {
+		font-size: 11px;
+	}
 }
 button {
 	background: #eee8de;

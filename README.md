@@ -35,6 +35,16 @@ Use the running 6204BD only, with other scope software closed. From `web/`, run 
 
 For a native comparison, run `cargo run --locked --bin usb-latency -- BUS:DEVICE` from the repository root using the address from the probe. Both paths time 20 consecutive 71-byte identity reads after one warm-up. These are control-transfer round trips, not waveform throughput. Neither path prints serial numbers. Run `pnpm check`, `pnpm test` and `pnpm build` in `web/` for the browser checks.
 
+### Live CH3 and CH4
+
+Use only the tested V1.00 / E005 6204BD. Disconnect unrelated circuits. Connect the compensation output to CH4 with a ×1 probe and leave the generator off. **Run live** resets acquisition and configures the ADC, clock, ranges and CH4 rising trigger. CH3 reads the idle generator when connected. Neither live path programs the generator. **Stop** ends the run and retains the last trace. If a transfer fails, reconnect before retrying.
+
+`pnpm dev`, `pnpm test` and `pnpm build` use Cargo to generate the fixed browser profile offline. The browser reads the unit's own calibration. The viewer plots 4,096 samples/channel at 800 ns/sample. The center line is the nominal trigger position. Voltages use the driver's estimated scale, not an absolute calibration.
+
+Run `cargo run --locked --bin dual -- BUS:DEVICE` separately for 100 native captures at the same settings. Compare against a full 100-frame window in Chromium. Latency runs from arm to completed readback. Display skips count records replaced before paint, not missed trigger events. Acquisition is discontinuous; the number of events between frames is unknown.
+
+On the repaired V1.00 unit, the first 100 triggered frames measured 46.12 frames/s natively (median 21.62 ms, p95 22.02 ms) and 44.7 frames/s in headed Chromium (median 22.3 ms, p95 22.9 ms). Chromium stopped after 409 complete frames with no display skips reported through frame 400. Both showed 2.195 Vpp on CH4 and 0.017 Vpp on idle CH3. This short run tests the fixed profile, not maximum bulk throughput or continuous coverage.
+
 ## Generator loopback
 
 Use only a 6204BD with PCB V1.00 and FPGA E005. Connect the generator by BNC to CH1 by default or CH3 for `--ch4-cal`. Disconnect unrelated circuits. Check the current address with the probe. Create `captures/` and choose a new output file.
