@@ -170,7 +170,7 @@ main:not([hidden]) {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	max-width: 22vw;
+	width: min(14ch, 22vw);
 }
 .zoom {
 	margin-left: auto;
@@ -279,6 +279,7 @@ footer {
 }
 #swing {
 	color: inherit;
+	width: 17ch;
 	font-weight: 600;
 }
 #lock-v {
@@ -305,7 +306,7 @@ main:not(.selected) .boundaries,
 #metrics {
 	min-height: 0;
 	display: grid;
-	grid-template-columns: 1fr 1fr;
+	grid-template-columns: repeat(2, 1fr);
 	overflow: auto;
 	gap: 12px;
 	padding: 6px 12px;
@@ -315,6 +316,9 @@ body[data-mode="bench"] #metrics {
 }
 table {
 	width: 100%;
+	table-layout: fixed;
+	/* Both tables reserve the same space for values as wide as -9999.999. */
+	min-width: calc(68px + var(--traces, 1) * (9ch + 4px));
 	border-collapse: collapse;
 	font: 12px var(--mono);
 	text-align: right;
@@ -334,9 +338,16 @@ th {
 th:where(:first-child) {
 	text-align: left;
 }
+#cursor {
+	width: 14ch;
+	text-align: right;
+}
 thead th {
 	border-bottom: 1px solid var(--edge);
 	font-weight: 600;
+}
+thead th:first-child {
+	width: 68px;
 }
 tbody .boundaries th {
 	color: #c3b9ff;
@@ -594,6 +605,8 @@ header small {
 }
 #stats {
 	margin-left: auto;
+	white-space: pre-wrap;
+	max-width: 100%;
 	font: 11px var(--mono);
 	color: var(--muted);
 }
@@ -634,8 +647,12 @@ dialog p,
 	font-size: 20px;
 	padding: 0 10px;
 }
+#play,
+#pin {
+	width: 61px;
+}
 #bookmarks {
-	max-width: 145px;
+	width: 122px;
 	background: var(--panel);
 	color: var(--muted);
 	font: 12px var(--mono);
@@ -648,7 +665,21 @@ dialog p,
 	font-size: 11px;
 }
 #usage {
-	min-width: 16ch;
+	width: 24ch;
+	text-align: right;
+}
+#stamp {
+	width: 31ch;
+}
+#stamp:empty,
+#usage:empty {
+	display: none;
+}
+#position {
+	width: 15ch;
+}
+.history output {
+	white-space: nowrap;
 }
 #library-error {
 	color: #ff9288;
@@ -709,6 +740,9 @@ body:not([data-mode="bench"]) .readout {
 	gap: 6px;
 	flex-wrap: wrap;
 }
+#trace-title {
+	min-width: 11em;
+}
 body:not([data-mode="bench"]) #record .work {
 	min-height: 470px;
 }
@@ -720,7 +754,7 @@ body[data-mode="bench"] #record .work:has(th:nth-child(5):not([hidden])) {
 }
 #metrics td,
 #metrics th {
-	padding: 5px 4px;
+	padding: 5px 2px;
 }
 footer {
 	gap: 15px;
@@ -728,6 +762,7 @@ footer {
 }
 #info {
 	font-size: 11px;
+	font-variant-numeric: tabular-nums;
 }
 dialog {
 	background: var(--panel);
@@ -795,6 +830,71 @@ dialog input[type="number"] {
 #defaults {
 	margin-right: auto;
 }
+#config {
+	width: min(95vw, 630px);
+	padding: 18px;
+}
+#config .timing {
+	margin-top: 12px;
+	padding-top: 12px;
+}
+#config p {
+	font-size: 13px;
+	margin: 8px 0 12px;
+}
+#trigger-fields {
+	margin: 0 0 12px;
+	padding: 0;
+	border: none;
+	border-top: 1px solid var(--edge);
+	min-width: 0;
+}
+#trigger-fields legend {
+	padding: 0 10px 0 0;
+	font-weight: 600;
+}
+#config #trigger-fields .timing {
+	border: 0;
+	padding: 0;
+	margin-top: 8px;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#config #condition {
+	color: var(--c3);
+	min-height: 3em;
+	margin-bottom: 0;
+}
+#config #config-error:empty {
+	display: none;
+}
+#settings {
+	display: flex;
+	flex-direction: column;
+	max-height: calc(100dvh - 80px);
+}
+.settings-body {
+	overflow-y: auto;
+	padding: 2px;
+}
+#config .actions {
+	padding-top: 10px;
+	border-top: 1px solid var(--edge);
+}
+#changes {
+	white-space: pre-line;
+	min-height: 2lh;
+	font: 12px / 1.6 var(--mono);
+	color: var(--c4);
+	margin-bottom: 12px;
+}
+@media (max-width: 580px) {
+	#config #trigger-fields .timing {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	#config {
+		padding: 12px;
+	}
+}
 @media (max-height: 830px) {
 	main:not([hidden]) {
 		height: auto;
@@ -813,6 +913,9 @@ dialog input[type="number"] {
 	}
 	#stats {
 		margin-left: 0;
+	}
+	#stats:not(:empty) {
+		flex-basis: 100%;
 	}
 	#record .bar {
 		flex-wrap: wrap;

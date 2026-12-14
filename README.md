@@ -44,6 +44,8 @@ Install the native build prerequisites above and Node 24 or newer. From `web/`, 
 
 **Device → Generator loopback** is separate from Run. It requires a direct BNC cable from generator to CH3, the compensation probe on CH4 and an explicit wiring confirmation. It requests a single 64-cycle, nominal 1 Vpp, 1 kHz sine burst, replaces the generator table, sends output-off and checks CH3 afterward. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output.
 
+Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a new capture, replaces the current unpinned history and shows proposed changes to the input ranges, timebase and trigger. Cancel leaves the settings unchanged.
+
 ### Roll acquisition
 
 Choose **Inputs & trigger → Sweep → Roll**, then **Run**. Roll samples without rearming at 25 kS/s per enabled input. The display and history receive consecutive 4,096-sample blocks (163.84 ms each). **Single** takes one block. The trigger and Autoset are inactive. Stop keeps only complete blocks. The time axis starts at zero in each block.

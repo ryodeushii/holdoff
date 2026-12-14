@@ -56,6 +56,7 @@ const groups = [
 ];
 const readings = new Map<string, HTMLTableCellElement[]>();
 const headings: HTMLTableRowElement[] = [];
+const metrics = node("#metrics");
 for (const group of groups) {
 	const table = document.createElement("table");
 	const header = table.createTHead().insertRow();
@@ -75,7 +76,7 @@ for (const group of groups) {
 		if (["a", "b", "delta", "slope"].includes(key))
 			row.className = "boundaries";
 	}
-	node("#metrics").append(table);
+	metrics.append(table);
 }
 const less = node<HTMLButtonElement>("#less"),
 	more = node<HTMLButtonElement>("#more");
@@ -586,6 +587,7 @@ function configureColumns() {
 		labels.push("M");
 		colors.push(palette[4]);
 	}
+	metrics.style.setProperty("--traces", String(labels.length));
 	for (let i = 0; i < 5; i++) {
 		for (const header of headings) {
 			const th = header.cells[i + 1];

@@ -101,7 +101,7 @@ function controls() {
 	button("forget").disabled = !selected || busy;
 	button("burst").disabled = !available || !wired.checked || busy;
 	button("library").disabled = busy;
-	setup.disabled = busy && (!running || recording);
+	button("trigger").disabled = setup.disabled = busy && (!running || recording);
 	undo.disabled = !previous.length || setup.disabled;
 	save.disabled = !displayed || busy;
 	deck.controls(busy);
@@ -144,7 +144,7 @@ function configure(next: Settings, remember = true) {
 	} else report("Settings ready for the next acquisition.", "Ready");
 }
 const edit = editor(configure);
-setup.onclick = () => edit(settings);
+button("trigger").onclick = setup.onclick = () => edit(settings);
 undo.onclick = () => {
 	const value = previous.pop();
 	if (value) configure(value, false);
@@ -222,7 +222,13 @@ async function start(action: Action, diskLimit = 0) {
 		else if (frames === 1 || times.length % 10 === 0) {
 			const sorted = times.toSorted((a, b) => a - b),
 				n = sorted.length;
-			stats.textContent = `Frames ${frames - n + 1}–${frames} · ${((1000 * n) / (now - windowStart)).toFixed(1)} fps · p50 ${((sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2).toFixed(1)} / p95 ${sorted[Math.ceil(n * 0.95) - 1].toFixed(1)} ms · ${skips} display skips`;
+			// Figure spaces keep each field together when the status line wraps.
+			const range = `${frames - n + 1}–${frames}`.padEnd(15, "\u2007");
+			const fps = (1000 * n) / (now - windowStart);
+			const median = (sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2;
+			const p95 = sorted[Math.ceil(n * 0.95) - 1];
+			const field = (value: number) => value.toFixed(1).padStart(6, "\u2007");
+			stats.textContent = `Frames ${range} · ${field(fps)} fps · p50 ${field(median)} / p95 ${field(p95)} ms · ${String(skips).padStart(7, "\u2007")} display skips`;
 			if (n === 100) {
 				times.length = 0;
 				windowStart = now;
@@ -331,7 +337,7 @@ async function start(action: Action, diskLimit = 0) {
 		running = false;
 		recording = false;
 		controls();
-		if (preview) edit(preview, true);
+		if (preview) edit(preview, settings);
 		if (restart) {
 			restart = false;
 			void start("run");

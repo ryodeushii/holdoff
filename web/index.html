@@ -26,9 +26,9 @@
 <main>
   <section class="transport" aria-label="Acquisition">
     <button id="run" disabled>Run</button><button id="single" disabled>Single</button>
-    <button id="setup">Inputs &amp; trigger</button><button id="autoset" disabled>Autoset</button><button id="undo" disabled>Undo</button>
+    <button id="setup">Inputs &amp; trigger</button><button id="autoset" disabled title="Take one capture and preview suggested ranges, timebase and trigger. Your settings stay unchanged until you apply.">Autoset…</button><button id="undo" disabled>Undo</button>
     <button id="library">History</button>
-    <div id="channels"></div><span id="trigger"></span>
+    <div id="channels"></div><button id="trigger" title="Edit timebase and trigger for acquisition"></button>
   </section>
   <div class="notice"><span id="state" class="tag">Ready</span><span id="status" role="status">Choose Run to connect, or open a recording.</span><span id="stats"></span></div>
   <section id="welcome">
@@ -84,16 +84,29 @@
 <dialog id="config">
   <form id="settings">
     <h2>Inputs &amp; trigger</h2>
+    <div class="settings-body">
+    <div id="proposal" hidden>
+      <p>Autoset took one capture and chose the strongest signal relative to its range. Review the changes below. Cancel keeps your settings.</p>
+      <div id="changes"></div>
+    </div>
     <div id="inputs" class="settings-grid"><strong>Input</strong><strong>Range at BNC</strong><strong>Coupling</strong><strong>Probe</strong></div>
     <div class="timing">
       <label>Time per division<select id="time"></select></label>
       <label>Samples per input<select id="depth"></select></label>
-      <label>Trigger source<select id="source"></select></label>
-      <label>Edge<select id="edge"><option value="rise">Rising</option><option value="fall">Falling</option></select></label>
-      <label>Threshold at probe (V)<input id="level" type="number" step="any" required></label>
-      <label>Sweep<select id="sweep"><option>Normal</option><option>Auto</option><option>Roll</option></select></label>
     </div>
-    <p id="budget"></p><p id="config-error" role="alert"></p>
+    <p id="budget"></p>
+    <fieldset id="trigger-fields">
+      <legend>Trigger</legend>
+      <div class="timing">
+        <label>Sweep<select id="sweep"><option>Normal</option><option>Auto</option><option>Roll</option></select></label>
+        <label>Source<select id="source"></select></label>
+        <label>Edge<select id="edge"><option value="rise">Rising ↑</option><option value="fall">Falling ↓</option></select></label>
+        <label>Probe level (V)<input id="level" type="number" step="any" required></label>
+      </div>
+      <p id="condition" aria-live="polite"></p>
+    </fieldset>
+    <p id="config-error" role="alert"></p>
+    </div>
     <div class="actions"><button type="button" id="defaults">Defaults</button><button type="button" data-close>Cancel</button><button class="primary" type="submit">Apply</button></div>
   </form>
 </dialog>

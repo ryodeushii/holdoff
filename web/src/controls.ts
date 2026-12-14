@@ -11,9 +11,15 @@ import {
 } from "./settings.ts";
 import { node } from "./workspace.ts";
 
+function triggerSummary(s: Settings) {
+	return s.roll
+		? "Roll · No trigger"
+		: `${s.auto ? "Auto" : "Normal"} · CH${s.source + 1} ${s.falling ? "falling" : "rising"} at ${s.level} V`;
+}
+
 export function describe(s: Settings) {
-	if (s.roll) return "Roll · 25 kS/s · 4,096 samples/block";
-	return `${s.timeUs} µs/div · ${s.samples.toLocaleString("en-US")} samples/input · ${s.auto ? "Auto" : "Normal"} CH${s.source + 1} ${s.falling ? "↓" : "↑"} ${s.level} V`;
+	if (s.roll) return "Roll · 25 kS/s · No trigger";
+	return `${s.timeUs} µs/div · ${s.samples.toLocaleString("en-US")} pts · Trigger: ${triggerSummary(s)}`;
 }
 export function describeInputs(s: Settings) {
 	return s.channels.flatMap((c, i) =>
@@ -68,6 +74,25 @@ export function suggest(frame: Frame, s: Settings) {
 
 export function editor(apply: (s: Settings) => void) {
 	const dialog = node<HTMLDialogElement>("#config");
+	const condition = node("#condition"),
+		proposal = node("#proposal"),
+		changes = node("#changes");
+	let original: Settings | undefined;
+	function previewChanges(s: Settings, prior: Settings) {
+		const items: string[] = [];
+		for (const [i, c] of s.channels.entries()) {
+			const old = prior.channels[i];
+			if (old.volts !== c.volts)
+				items.push(`CH${i + 1} range: ${old.volts} → ${c.volts} V/div`);
+		}
+		if (s.timeUs !== prior.timeUs)
+			items.push(`Timebase: ${prior.timeUs} → ${s.timeUs} µs/div`);
+		const from = triggerSummary(prior),
+			to = triggerSummary(s);
+		if (from !== to) items.push(`Trigger: ${from} → ${to}`);
+		changes.textContent =
+			items.join("\n") || "No range, timebase or trigger changes.";
+	}
 	const form = node<HTMLFormElement>("#settings");
 	const error = node("#config-error"),
 		budget = node("#budget");
@@ -137,15 +162,22 @@ export function editor(apply: (s: Settings) => void) {
 		}
 		const us = intervalUs(settings);
 		const duration = Number(((us * settings.samples) / 1000).toPrecision(5));
-		budget.textContent = `${us * 1000} ns/sample · ${settings.samples.toLocaleString("en-US")} samples/input · ${duration} ms per record. Range at BNC × probe = displayed scale.`;
-		if (settings.roll)
-			budget.textContent =
-				"Roll · 25 kS/s without a trigger. Each block spans 163.84 ms. Stop keeps complete blocks only.";
-		error.textContent = "";
+		budget.textContent = `${us * 1000} ns/sample · ${duration} ms per ${settings.roll ? "block" : "record"} · BNC range × probe = displayed scale`;
+		error.textContent = condition.textContent = changes.textContent = "";
 		try {
 			validate(settings);
+			if (original) previewChanges(settings, original);
+			if (settings.roll) {
+				condition.textContent =
+					"Roll streams at 25 kS/s without a trigger. Stop keeps only complete blocks.";
+				return;
+			}
+			const crossing = `CH${settings.source + 1} ${settings.falling ? "falls below" : "rises above"} ${settings.level} V`;
+			condition.textContent = settings.auto
+				? `Trigger when ${crossing}. If no edge arrives, Auto still shows a trace. It does not adjust your settings.`
+				: `Wait until ${crossing}. Without that edge, Normal keeps waiting until you stop.`;
 		} catch (e) {
-			error.textContent = String(e);
+			error.textContent = e instanceof Error ? e.message : String(e);
 		}
 	}
 	function populate(s: Settings) {
@@ -173,11 +205,15 @@ export function editor(apply: (s: Settings) => void) {
 		dialog.close();
 		apply(read());
 	};
-	return (s: Settings, preview = false) => {
+	return (s: Settings, prior?: Settings) => {
+		original = prior;
+		proposal.hidden = !prior;
+		node("#settings .primary").textContent = prior ? "Apply settings" : "Apply";
 		populate(s);
-		node("#settings h2").textContent = preview
+		node("#settings h2").textContent = prior
 			? "Autoset preview"
 			: "Inputs & trigger";
 		dialog.showModal();
+		node("#settings .settings-body").scrollTop = 0;
 	};
 }
