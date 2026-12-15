@@ -1,6 +1,14 @@
+import { type Annotation, validNotes } from "./annotations.ts";
 import { durationMs, type Generator } from "./burst.ts";
 
 export interface Frame {
+	notes?: Annotation[];
+	trigger?: {
+		channel: number;
+		level: number;
+		falling: boolean;
+		sample: number;
+	};
 	generator?: Generator;
 	name: string;
 	channels: number[];
@@ -12,6 +20,9 @@ export interface Frame {
 	setup?: string;
 }
 export interface View {
+	expression?: string;
+	processing?: unknown;
+	reference?: number[][];
 	overlay?: { ideal: boolean; difference: boolean };
 	first: number;
 	span: number;
@@ -45,6 +56,7 @@ export function serialize(frame: Frame, view: View) {
 	return JSON.stringify({
 		format: "open-hantek/1",
 		...frame,
+		displayContinuity: undefined,
 		values: frame.values.map((v) => Array.from(v)),
 		raw: frame.raw
 			? Array.from(
@@ -126,6 +138,24 @@ function session(text: string, name: string) {
 		typeof view.math !== "string"
 	)
 		throw invalid;
+	if (s.notes !== undefined && !validNotes(s.notes, size)) throw invalid;
+	if (
+		view.expression !== undefined &&
+		(typeof view.expression !== "string" || view.expression.length > 4096)
+	)
+		throw invalid;
+	if (
+		view.reference !== undefined &&
+		(!Array.isArray(view.reference) ||
+			view.reference.length !== values.length ||
+			!view.reference.every(
+				(row) =>
+					Array.isArray(row) &&
+					row.length === size &&
+					row.every((v) => v === null || number(v)),
+			))
+	)
+		throw invalid;
 	if (view.voltage !== undefined) {
 		const v = view.voltage;
 		if (
@@ -166,8 +196,21 @@ function session(text: string, name: string) {
 			typeof view.overlay?.difference !== "boolean")
 	)
 		throw invalid;
+	if (
+		s.trigger !== undefined &&
+		(!s.trigger ||
+			!s.channels.includes(s.trigger.channel) ||
+			!number(s.trigger.level) ||
+			typeof s.trigger.falling !== "boolean" ||
+			!Number.isInteger(s.trigger.sample) ||
+			s.trigger.sample < 0 ||
+			s.trigger.sample >= size)
+	)
+		throw invalid;
 	const frame: Frame = {
 		name,
+		trigger: s.trigger,
+		notes: s.notes,
 		generator: s.generator,
 		channels: s.channels,
 		us: s.us,

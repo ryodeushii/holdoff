@@ -5,6 +5,40 @@ export interface Decoded {
 	detail: string;
 }
 
+export function matchesDecoded(row: Decoded, us: number, query: string) {
+	const text =
+		`${row.kind} ${row.detail} ${row.start * us} ${row.end * us}`.toLowerCase();
+	return query
+		.trim()
+		.toLowerCase()
+		.split(/\s+/)
+		.every((part) => text.includes(part));
+}
+
+export function overlapsRegion(
+	row: Decoded,
+	region?: { start: number; end: number },
+) {
+	return Boolean(
+		region &&
+			region.end > region.start &&
+			row.start < region.end &&
+			row.end > region.start,
+	);
+}
+
+export function decodedCsv(rows: readonly Decoded[], us: number) {
+	const cell = (text: string) => `"${text.replaceAll('"', '""')}"`;
+	return [
+		"start_us,end_us,event,detail",
+		...rows.map(
+			(row) =>
+				`${row.start * us},${row.end * us},${cell(row.kind)},${cell(row.detail)}`,
+		),
+		"",
+	].join("\r\n");
+}
+
 const hex = (value: number) =>
 	`0x${value.toString(16).toUpperCase().padStart(2, "0")}`;
 

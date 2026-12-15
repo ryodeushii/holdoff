@@ -1,0 +1,148 @@
+.measurement-lab {
+	min-width: 0;
+	font-size: 13px;
+	color: #eeeae2;
+}
+.measurement-lab .lab-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+}
+.measurement-lab label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+.measurement-lab :is(select, input[type="number"]) {
+	min-height: 30px;
+	min-width: 0;
+	max-width: 100%;
+	padding: 3px 6px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+	color: inherit;
+	font: inherit;
+}
+.measurement-lab input[type="number"],
+.measurement-lab [data-lab="gate"],
+.measurement-lab dd {
+	font-family: var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+.measurement-lab input[type="checkbox"] {
+	accent-color: var(--c4);
+}
+.measurement-lab [data-lab="gate"] {
+	margin: 0;
+	color: var(--muted);
+	font-size: 11px;
+}
+.measurement-lab .lab-readings {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+	gap: 8px 14px;
+	margin: 10px 0;
+}
+.measurement-lab figure div {
+	color: var(--muted);
+	font-size: 12px;
+}
+.measurement-lab .lab-readings div {
+	padding-top: 5px;
+	border-top: 1px solid var(--edge);
+}
+.measurement-lab dt,
+.measurement-lab .lab-note {
+	color: var(--muted);
+	font-size: 12px;
+	line-height: 1.45;
+}
+.measurement-lab dd {
+	margin: 2px 0 0;
+	font-size: 12px;
+}
+.measurement-lab details {
+	padding: 4px 0;
+	border-top: 1px solid var(--edge);
+}
+.measurement-lab summary {
+	width: fit-content;
+	padding: 5px 0;
+	cursor: pointer;
+}
+.measurement-lab summary span {
+	margin-inline-start: 5px;
+	color: var(--muted);
+	font: 11px var(--mono);
+}
+.measurement-lab summary [data-state="fail"] {
+	color: #ff9288;
+}
+.measurement-lab summary [data-state="pass"] {
+	color: var(--c3);
+}
+.measurement-lab summary [data-state="incomplete"] {
+	color: var(--c4);
+}
+.measurement-lab .lab-note {
+	max-width: 78ch;
+	margin: 4px 0;
+}
+.measurement-lab .lab-plots,
+.measurement-lab .lab-mask-bounds {
+	display: grid;
+	gap: 8px;
+}
+.measurement-lab .lab-plots {
+	grid-template-columns: repeat(auto-fit, minmax(min(236px, 100%), 1fr));
+	max-width: 780px;
+}
+.measurement-lab .lab-mask-bounds {
+	grid-template-columns: repeat(auto-fit, minmax(min(105px, 100%), 1fr));
+	max-width: 500px;
+	margin: 6px 0;
+}
+.measurement-lab .lab-mask-bounds label {
+	display: grid;
+	gap: 3px;
+}
+.measurement-lab figure {
+	margin: 0;
+	min-width: 0;
+	padding: 6px 8px 2px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+}
+.measurement-lab svg {
+	display: block;
+	width: 100%;
+	max-height: 165px;
+	color: var(--c3);
+}
+.measurement-lab svg text {
+	fill: var(--muted);
+	font: 10px var(--mono);
+}
+.measurement-lab .lab-axis {
+	fill: none;
+	stroke: var(--muted);
+	stroke-opacity: 0.6;
+}
+.measurement-lab .lab-mark {
+	fill: currentColor;
+}
+.measurement-lab button {
+	min-height: 30px;
+	border: 1px solid var(--edge);
+	color: inherit;
+}
+.measurement-lab .lab-export {
+	padding: 7px 0;
+}
+.measurement-lab .lab-method {
+	color: var(--muted);
+}

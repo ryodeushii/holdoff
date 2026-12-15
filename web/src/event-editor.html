@@ -1,0 +1,119 @@
+<div class="event-editor" role="group" aria-label="Event condition">
+	<label>
+		Condition
+		<select id="event-kind">
+			<option value="edge">Edge</option>
+			<option value="pulse">Pulse width</option>
+			<option value="logic">Logic</option>
+			<option value="sequence">Timed sequence</option>
+			<option value="window">Window</option>
+			<option value="runt">Runt</option>
+			<option value="timeout">Timeout</option>
+		</select>
+	</label>
+	<label data-event-for="logic" hidden>
+		Combine
+		<select id="event-logic">
+			<option value="and">Edge AND level</option>
+			<option value="or">Either edge (OR)</option>
+		</select>
+	</label>
+	<label>
+		<span id="event-channel-label">Input</span>
+		<select id="event-channel" disabled><option value="">No inputs</option></select>
+	</label>
+	<label data-event-for="edge logic sequence">
+		Edge
+		<select id="event-edge">
+			<option value="rising">Rising</option>
+			<option value="falling">Falling</option>
+		</select>
+	</label>
+	<label data-event-for="pulse runt" hidden>
+		Polarity
+		<select id="event-polarity">
+			<option value="positive">Positive</option>
+			<option value="negative">Negative</option>
+		</select>
+	</label>
+	<label data-event-for="timeout" hidden>
+		Hold level
+		<select id="event-hold-state">
+			<option value="high">High</option>
+			<option value="low">Low</option>
+		</select>
+	</label>
+	<label data-event-for="edge pulse logic sequence timeout">
+		Threshold (V)
+		<input id="event-level" type="number" step="any" value="0.2" />
+	</label>
+	<label data-event-for="logic sequence" hidden>
+		Second input
+		<select id="event-other-channel" disabled><option value="">No inputs</option></select>
+	</label>
+	<label data-event-for="sequence either-edge" hidden>
+		Second edge
+		<select id="event-other-edge">
+			<option value="rising">Rising</option>
+			<option value="falling">Falling</option>
+		</select>
+	</label>
+	<label data-event-for="qualifying-level" hidden>
+		Qualifying level
+		<select id="event-other-state">
+			<option value="high">High</option>
+			<option value="low">Low</option>
+		</select>
+	</label>
+	<label data-event-for="logic sequence" hidden>
+		Second threshold (V)
+		<input id="event-other-level" type="number" step="any" value="1" />
+	</label>
+	<label data-event-for="pulse" hidden>
+		Width comparison
+		<select id="event-width-comparison">
+			<option value="above">Longer than</option>
+			<option value="below">Shorter than</option>
+			<option value="range">In range</option>
+		</select>
+	</label>
+	<label data-event-for="single-width" hidden>
+		Width (µs)
+		<input id="event-width-us" type="number" step="any" min="0" value="100" />
+	</label>
+	<label data-event-for="width-range" hidden>
+		Min width (µs)
+		<input id="event-min-width-us" type="number" step="any" min="0" value="50" />
+	</label>
+	<label data-event-for="width-range" hidden>
+		Max width (µs)
+		<input id="event-max-width-us" type="number" step="any" min="0" value="150" />
+	</label>
+	<label data-event-for="sequence" hidden>
+		Min delay (µs)
+		<input id="event-min-us" type="number" step="any" min="0" value="0" />
+	</label>
+	<label data-event-for="sequence" hidden>
+		Max delay (µs)
+		<input id="event-max-us" type="number" step="any" min="0" value="100" />
+	</label>
+	<label data-event-for="window" hidden>
+		Crossing
+		<select id="event-window-direction">
+			<option value="entry">Entry</option>
+			<option value="exit">Exit</option>
+		</select>
+	</label>
+	<label data-event-for="window runt" hidden>
+		Lower threshold (V)
+		<input id="event-low" type="number" step="any" value="0" />
+	</label>
+	<label data-event-for="window runt" hidden>
+		Upper threshold (V)
+		<input id="event-high" type="number" step="any" value="1" />
+	</label>
+	<label data-event-for="timeout" hidden>
+		Hold time (µs)
+		<input id="event-timeout-us" type="number" step="any" min="0" value="100" />
+	</label>
+</div>

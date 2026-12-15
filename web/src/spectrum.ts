@@ -3,6 +3,15 @@ const MAX_SAMPLES = 65536;
 const LAST_HARMONIC = 10;
 const TAU = 2 * Math.PI;
 
+export const fftWindows = {
+	hann: "Hann",
+	hamming: "Hamming",
+	blackman: "Blackman",
+	rectangular: "Rectangular",
+} as const;
+
+export type FftWindow = keyof typeof fftWindows;
+
 export interface Spectrum {
 	start: number;
 	end: number;
@@ -51,36 +60,75 @@ function fft(real: Float64Array, imag: Float64Array) {
 	}
 }
 
-function amplitude(
-	samples: Float64Array,
-	start: number,
-	count: number,
-	mean: number,
-	cyclesPerSample: number,
-) {
-	// Project directly at the estimated tone frequency, not the nearest bin.
-	const cos = Math.cos(TAU * cyclesPerSample);
-	const sin = Math.sin(TAU * cyclesPerSample);
-	const windowCos = Math.cos(TAU / count);
-	const windowSin = Math.sin(TAU / count);
-	let wr = 1;
-	let wi = 0;
-	let windowR = 1;
-	let windowI = 0;
-	let real = 0;
-	let imag = 0;
+export function fftPlan(count: number, taper: FftWindow) {
+	const n = 2 ** Math.ceil(Math.log2(count));
+	const nyquist = n / 2;
+	const real = new Float64Array(n);
+	const imag = new Float64Array(n);
+	const weights = new Float64Array(count);
+	let weightSum = 0;
 	for (let i = 0; i < count; ++i) {
-		const sample = (samples[start + i] - mean) * (1 - windowR);
-		real += sample * wr;
-		imag += sample * wi;
-		const next = wr * cos - wi * sin;
-		wi = wr * sin + wi * cos;
-		wr = next;
-		const nextWindow = windowR * windowCos - windowI * windowSin;
-		windowI = windowR * windowSin + windowI * windowCos;
-		windowR = nextWindow;
+		const phase = (TAU * i) / count;
+		const c = Math.cos(phase);
+		const weight =
+			taper === "hann"
+				? 0.5 - 0.5 * c
+				: taper === "hamming"
+					? 0.54 - 0.46 * c
+					: taper === "blackman"
+						? 0.42 - 0.5 * c + 0.08 * Math.cos(2 * phase)
+						: 1;
+		weights[i] = weight;
+		weightSum += weight;
 	}
-	return (Math.hypot(real, imag) * (cyclesPerSample === 0.5 ? 1 : 2)) / count;
+	return {
+		n,
+		mainLobe: taper === "blackman" ? 3 : taper === "rectangular" ? 1 : 2,
+		transform(samples: Float64Array, start: number) {
+			const anchor = samples[start];
+			let offset = 0;
+			for (let i = 0; i < count; ++i)
+				offset += (samples[start + i] - anchor) * weights[i];
+			const mean = anchor + offset / weightSum;
+			for (let i = 0; i < count; ++i)
+				real[i] = (samples[start + i] - mean) * weights[i];
+			real.fill(0, count);
+			imag.fill(0);
+			fft(real, imag);
+
+			const volts = new Float64Array(nyquist + 1);
+			for (let bin = 1; bin <= nyquist; ++bin)
+				volts[bin] =
+					(Math.hypot(real[bin], imag[bin]) * (bin === nyquist ? 1 : 2)) /
+					weightSum;
+			return { mean, volts };
+		},
+		amplitude(
+			samples: Float64Array,
+			start: number,
+			mean: number,
+			cyclesPerSample: number,
+		) {
+			// Project at the estimated tone frequency, not the nearest bin.
+			const cos = Math.cos(TAU * cyclesPerSample);
+			const sin = Math.sin(TAU * cyclesPerSample);
+			let wr = 1;
+			let wi = 0;
+			let re = 0;
+			let im = 0;
+			for (let i = 0; i < count; ++i) {
+				const sample = (samples[start + i] - mean) * weights[i];
+				re += sample * wr;
+				im += sample * wi;
+				const next = wr * cos - wi * sin;
+				wi = wr * sin + wi * cos;
+				wr = next;
+			}
+			return (
+				(Math.hypot(re, im) * (cyclesPerSample === 0.5 ? 1 : 2)) / weightSum
+			);
+		},
+	};
 }
 
 export function spectrum(
@@ -88,6 +136,7 @@ export function spectrum(
 	start: number,
 	end: number,
 	us: number,
+	taper: FftWindow = "hann",
 ): Spectrum | undefined {
 	if (!Number.isFinite(us) || us <= 0) return;
 	let first = start;
@@ -105,27 +154,10 @@ export function spectrum(
 		}
 	}
 	if (count < MIN_SAMPLES) return;
-	const n = 2 ** Math.ceil(Math.log2(count));
-	const real = new Float64Array(n);
-	const imag = new Float64Array(n);
-	const anchor = samples[first];
-	let meanOffset = 0;
-	for (let i = 0; i < count; ++i) {
-		const weight = 1 - Math.cos((TAU * i) / count);
-		real[i] = weight;
-		meanOffset += (samples[first + i] - anchor) * weight;
-	}
-	const mean = anchor + meanOffset / count;
-	for (let i = 0; i < count; ++i) real[i] *= samples[first + i] - mean;
-	fft(real, imag);
-
+	const plan = fftPlan(count, taper);
+	const { n, mainLobe } = plan;
+	const { mean, volts } = plan.transform(samples, first);
 	const nyquist = n / 2;
-	const volts = real.subarray(0, nyquist + 1);
-	volts[0] = 0;
-	for (let bin = 1; bin <= nyquist; ++bin) {
-		volts[bin] =
-			(Math.hypot(real[bin], imag[bin]) * (bin === nyquist ? 1 : 2)) / count;
-	}
 	// Detect peaks on the raw magnitude curve, then rank them by one-sided
 	// voltage. The Nyquist bin has no distinct negative-frequency counterpart.
 	let peakBin = nyquist;
@@ -145,7 +177,12 @@ export function spectrum(
 
 	// Compare the raw magnitudes near Nyquist: its displayed bin is one-sided.
 	let offset = 0;
-	if (peakBin > 1 && peakBin < nyquist) {
+	if (
+		peakBin > 1 &&
+		peakBin < nyquist &&
+		// Adjacent rectangular bins can be just round-off for an exact-bin tone.
+		Math.max(volts[peakBin - 1], volts[peakBin + 1]) > volts[peakBin] * 1e-12
+	) {
 		const left = Math.log(volts[peakBin - 1]);
 		const center = Math.log(volts[peakBin]);
 		const right = Math.log(
@@ -155,19 +192,18 @@ export function spectrum(
 		if (Number.isFinite(delta)) offset = Math.max(-0.5, Math.min(0.5, delta));
 	}
 	const normalizedHz = (peakBin + offset) / n;
-	const peakVolts = amplitude(samples, first, count, mean, normalizedHz);
+	const peakVolts = plan.amplitude(samples, first, mean, normalizedHz);
 	result.peak = { hz: (peakBin + offset) * binHz, volts: peakVolts };
 
-	// A Hann main lobe extends two native bins either side of a tone. Skip
-	// unresolved harmonics, including terms that would alias through Nyquist.
-	if (normalizedHz * count >= 4 && peakVolts > 0) {
+	// Skip unresolved harmonics and terms that would alias through Nyquist.
+	if (normalizedHz * count >= 2 * mainLobe && peakVolts > 0) {
 		let squares = 0;
 		for (
 			let h = 2;
-			h <= LAST_HARMONIC && h * normalizedHz + 2 / count < 0.5;
+			h <= LAST_HARMONIC && h * normalizedHz + mainLobe / count < 0.5;
 			++h
 		) {
-			const harmonic = amplitude(samples, first, count, mean, h * normalizedHz);
+			const harmonic = plan.amplitude(samples, first, mean, h * normalizedHz);
 			squares += harmonic * harmonic;
 			result.harmonics = h;
 		}

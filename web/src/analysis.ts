@@ -1,6 +1,28 @@
 import "./analysis.css";
-import { type Decoded, decodeI2c, decodeSpi, decodeUart } from "./decode.ts";
-import { type Spectrum, spectrum } from "./spectrum.ts";
+import {
+	type Decoded,
+	decodedCsv,
+	decodeI2c,
+	decodeSpi,
+	decodeUart,
+	matchesDecoded,
+	overlapsRegion,
+} from "./decode.ts";
+import {
+	decodeCan,
+	decodeLin,
+	decodeManchester,
+	decodeOneWire,
+	decodePwm,
+} from "./protocol.ts";
+import { spectrogram } from "./spectrogram.ts";
+import {
+	type FftWindow,
+	fftWindows,
+	type Spectrum,
+	spectrum,
+} from "./spectrum.ts";
+import { waterfall, waterfallSizes } from "./waterfall.ts";
 
 const MAX_ROWS = 512;
 const number = (value: number, precision = 4) =>
@@ -157,6 +179,10 @@ export function createAnalysis(
 			<div class="signal-fields" data-fields="uart" hidden></div>
 			<div class="signal-fields" data-fields="i2c" hidden></div>
 			<div class="signal-fields" data-fields="spi" hidden></div>
+			<div class="signal-fields" data-fields="bus" hidden></div>
+			<div class="signal-fields" data-fields="search" hidden>
+				<label class="signal-field">Find events<input type="search" placeholder="ID, data…" /></label><button type="button">Export CSV</button>
+			</div>
 		</div>
 		<div class="signal-summary"></div>
 		<canvas class="signal-spectrum" role="img" aria-label="Signal amplitude in dBV versus frequency" hidden></canvas>
@@ -179,6 +205,12 @@ export function createAnalysis(
 	const mode = optionList(
 		[
 			["FFT", "fft"],
+			["Waterfall", "waterfall"],
+			["PWM", "pwm"],
+			["Manchester", "manchester"],
+			["1-Wire", "onewire"],
+			["LIN", "lin"],
+			["Classic CAN", "can"],
 			["UART", "uart"],
 			["I²C", "i2c"],
 			["SPI", "spi"],
@@ -203,6 +235,91 @@ export function createAnalysis(
 		return input;
 	}
 	const source = channel(fftFields, "Channel", 0);
+	const taper = optionList(
+		Object.entries(fftWindows).map(([key, title]) => [title, key]),
+		"hann",
+	);
+	field(fftFields, "Window", taper);
+	const block = optionList(
+		waterfallSizes.map((n) => [String(n), String(n)]),
+		"256",
+	);
+	field(fftFields, "Samples / slice", block);
+	const bus = element('[data-fields="bus"]');
+	const wire = channel(bus, "Input", 0);
+	const threshold = numeric("1");
+	field(bus, "Threshold (V)", threshold);
+	const rate = numeric("19200");
+	field(bus, "Bit/s", rate);
+	const polarity = optionList(
+		[
+			["High", "high"],
+			["Low", "low"],
+		],
+		"high",
+	);
+	field(bus, "Active", polarity);
+	const dominant = optionList(
+		[
+			["Low", "low"],
+			["High", "high"],
+		],
+		"low",
+	);
+	field(bus, "Dominant", dominant);
+	const direction = optionList(
+		[
+			["Rising", "rise"],
+			["Falling", "fall"],
+		],
+		"rise",
+	);
+	field(bus, "One bit", direction);
+	const alignment = optionList(
+		[
+			["Auto", "auto"],
+			["Mid-bit", "mid"],
+		],
+		"auto",
+	);
+	field(bus, "First edge", alignment);
+	const bytes = optionList(
+		Array.from({ length: 8 }, (_, i) => [String(i + 1), String(i + 1)]),
+		"8",
+	);
+	field(bus, "Data bytes", bytes);
+	const checksum = optionList(
+		[
+			["Enhanced", "enhanced"],
+			["Classic", "classic"],
+		],
+		"enhanced",
+	);
+	field(bus, "Checksum", checksum);
+	const visibility = new Map<HTMLElement, string[]>([
+		[rate, ["can", "lin", "manchester"]],
+		[polarity, ["pwm"]],
+		[dominant, ["can"]],
+		[direction, ["manchester"]],
+		[alignment, ["manchester"]],
+		[bytes, ["lin"]],
+		[checksum, ["lin"]],
+	]);
+	const searchFields = element('[data-fields="search"]');
+	const filter = element<HTMLInputElement>('[type="search"]');
+	const csv = element<HTMLButtonElement>('[data-fields="search"] button');
+	let selection: { start: number; end: number } | undefined;
+	let units: string[] = [];
+	csv.onclick = () => {
+		if (!frame || !rows.length) return;
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(
+			new Blob([decodedCsv(rows, frame.us)], { type: "text/csv" }),
+		);
+		link.download = `hantek-${mode.value}.csv`;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+	};
 	const uart = channel(uartFields, "RX", 0);
 	const baud = numeric("115200");
 	baud.min = "1";
@@ -270,17 +387,29 @@ export function createAnalysis(
 		if (empty.textContent !== message) empty.textContent = message;
 	}
 
+	function highlight() {
+		for (let i = 0; i < results.children.length; i++) {
+			const button = results.children[i];
+			const active = overlapsRegion(rows[i], selection);
+			if (button.classList.contains("selected") !== active)
+				button.classList.toggle("selected", active);
+		}
+	}
 	function renderRows(decoded: Decoded[], us: number, info: string) {
-		const count = Math.min(decoded.length, MAX_ROWS);
-		rows = decoded;
+		const query = filter.value.trim();
+		rows = query
+			? decoded.filter((row) => matchesDecoded(row, us, query))
+			: decoded;
+		const count = Math.min(rows.length, MAX_ROWS);
+		csv.disabled = !count;
 		status(
-			`${info} · ${decoded.length > MAX_ROWS ? `First ${MAX_ROWS} events shown; zoom in for more` : `${count} ${count === 1 ? "event" : "events"}`}`,
+			`${info} · ${rows.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${rows.length} · CSV includes all matches` : `${count} ${count === 1 ? "event" : "events"}`}`,
 			count ? "" : "No complete events found in the visible range.",
 		);
 		events.hidden = !count;
 		while (results.children.length > count) results.lastElementChild?.remove();
 		for (let i = 0; i < count; ++i) {
-			const { start, end, kind, detail } = decoded[i];
+			const { start, end, kind, detail } = rows[i];
 			let button = results.children.item(i) as HTMLButtonElement | null;
 			if (!button) {
 				button = document.createElement("button");
@@ -303,11 +432,24 @@ export function createAnalysis(
 			if (button.children[2].textContent !== detail)
 				button.children[2].textContent = detail;
 		}
+		highlight();
 	}
 
 	function render() {
-		for (const group of [fftFields, uartFields, i2cFields, spiFields])
-			group.hidden = group.dataset.fields !== mode.value;
+		const kind = mode.value;
+		const waterfallMode = kind === "waterfall";
+		const spectral = kind === "fft" || waterfallMode;
+		fftFields.hidden = !spectral;
+		if (block.parentElement) block.parentElement.hidden = !waterfallMode;
+		for (const group of [uartFields, i2cFields, spiFields])
+			group.hidden = group.dataset.fields !== kind;
+		searchFields.hidden = spectral;
+		bus.hidden = spectral || ["uart", "i2c", "spi"].includes(kind);
+		csv.disabled = true;
+		for (const [input, modes] of visibility) {
+			if (input.parentElement)
+				input.parentElement.hidden = !modes.includes(kind);
+		}
 		spiCs.disabled = !cs.value;
 		if (!frame) return;
 		const { data, labels, us, start, end } = frame;
@@ -317,14 +459,43 @@ export function createAnalysis(
 		}
 		const samples = (input: HTMLSelectElement) =>
 			input.value ? data[Number(input.value)] : undefined;
-		if (mode.value === "fft") {
+		if (spectral) {
 			events.hidden = true;
 			const signal = samples(source);
-			chart = signal && spectrum(signal, start, end, us);
+			const window = taper.value as FftWindow;
+			if (waterfallMode) {
+				const result =
+					signal &&
+					waterfall(signal, start, end, us, Number(block.value), window);
+				canvas.hidden = !result?.peakVolts;
+				canvas.setAttribute(
+					"aria-label",
+					"Time slices from left to right, frequency increasing upwards",
+				);
+				if (!result?.peakVolts) {
+					status(
+						"Waterfall",
+						"Choose a shorter slice or a longer interval with AC content.",
+					);
+					return;
+				}
+				spectrogram(canvas, result);
+				status(
+					`${fftWindows[window]} · ${result.valid}/${result.slices.length} slices → ${time(start * us)}–${time(end * us)} · ↑ 0–${hz(5e5 / us)} · −80 to 0 dB relative to peak · gaps blank`,
+				);
+				return;
+			}
+			const unit = units[Number(source.value)] ?? "V";
+			const dbUnit = unit === "V" ? "dBV" : `dB re 1 ${unit}`;
+			canvas.setAttribute(
+				"aria-label",
+				`Signal amplitude in ${dbUnit} versus frequency`,
+			);
+			chart = signal && spectrum(signal, start, end, us, window);
 			canvas.hidden = !chart?.peak;
 			if (!chart) {
 				status(
-					"Hann · DC removed",
+					`${fftWindows[window]} · DC removed`,
 					signal
 						? "FFT needs at least 16 contiguous samples in the visible range."
 						: "Choose a captured input channel.",
@@ -335,7 +506,7 @@ export function createAnalysis(
 				chart.start !== start || chart.end !== end
 					? ` · ${time(chart.start * us)} to ${time(chart.end * us)}`
 					: "";
-			const limits = `Hann · DC removed · ${chart.end - chart.start} samples${coverage}`;
+			const limits = `${fftWindows[window]} · DC removed · ${chart.end - chart.start} samples${coverage}`;
 			if (!chart.peak) {
 				status(limits, "No AC component detected.");
 				return;
@@ -346,7 +517,7 @@ export function createAnalysis(
 					? "THD unavailable"
 					: `THD ≈ ${number(thd * 100, 3)}% (H2–H${harmonics})`;
 			status(
-				`Peak ${hz(peak.hz)} · ${number(peak.volts)} Vpk · ${distortion} · dBV (peak) · ${limits}`,
+				`Peak ${hz(peak.hz)} · ${number(peak.volts)} ${unit} peak · ${distortion} · ${dbUnit} (peak) · ${limits}`,
 			);
 			color = labels[Number(source.value)] === "CH4" ? "--c4" : "--c3";
 			repaint();
@@ -357,11 +528,89 @@ export function createAnalysis(
 			events.hidden = true;
 			status(info, message);
 		}
-		const limit = MAX_ROWS + 1;
+		const limit = end - start;
 		if (!Number.isFinite(us) || us <= 0) {
 			unavailable(
 				"Software decode",
 				"The capture has no valid sample interval.",
+			);
+		} else if (!bus.hidden) {
+			const signal = samples(wire),
+				level = threshold.valueAsNumber,
+				period = 1e6 / rate.valueAsNumber / us;
+			const info = mode.selectedOptions[0].text;
+			if (!signal || !Number.isFinite(level))
+				return unavailable(info, "Choose a signal and a voltage threshold.");
+			if (kind === "pwm")
+				return renderRows(
+					decodePwm(
+						signal,
+						start,
+						end,
+						level,
+						us,
+						polarity.value === "high",
+						limit,
+					),
+					us,
+					"PWM · complete periods",
+				);
+			if (kind === "onewire") {
+				if (us > 1)
+					return unavailable(info, "Standard speed requires at least 1 MS/s.");
+				return renderRows(
+					decodeOneWire(signal, start, end, level, us, limit),
+					us,
+					"1-Wire · standard speed · reset required",
+				);
+			}
+			if (!Number.isFinite(period) || period < 8)
+				return unavailable(
+					info,
+					"Enter a positive bit rate with at least eight samples per bit.",
+				);
+			if (kind === "lin")
+				return renderRows(
+					decodeLin(
+						signal,
+						start,
+						end,
+						level,
+						period,
+						Number(bytes.value),
+						checksum.value === "classic" ? "classic" : "enhanced",
+						limit,
+					),
+					us,
+					"LIN · configured frame length",
+				);
+			if (kind === "can")
+				return renderRows(
+					decodeCan(
+						signal,
+						start,
+						end,
+						level,
+						period,
+						dominant.value === "high",
+						limit,
+					),
+					us,
+					"Classic CAN · single input · no CAN FD",
+				);
+			return renderRows(
+				decodeManchester(
+					signal,
+					start,
+					end,
+					level,
+					period,
+					direction.value === "rise",
+					alignment.value === "mid",
+					limit,
+				),
+				us,
+				"Manchester · mid-bit transitions",
 			);
 		} else if (mode.value === "uart") {
 			const info = "UART · 8N1, non-inverted";
@@ -474,7 +723,12 @@ export function createAnalysis(
 			us: number,
 			start: number,
 			end: number,
+			region?: { start: number; end: number },
+			channelUnits: string[] = [],
 		) {
+			selection = region;
+			const unitsChanged = units !== channelUnits;
+			units = channelUnits;
 			if (
 				!labels ||
 				labels.length !== channelLabels.length ||
@@ -500,12 +754,14 @@ export function createAnalysis(
 				labels = channelLabels.slice();
 			} else if (
 				frame &&
+				!unitsChanged &&
 				frame.us === us &&
 				frame.start === start &&
 				frame.end === end &&
 				frame.data.length === data.length &&
 				frame.data.every((buffer, i) => buffer === data[i])
 			) {
+				if (!events.hidden) highlight();
 				return;
 			}
 			// Retain the immutable sample buffers, not the caller's mutable channel list.

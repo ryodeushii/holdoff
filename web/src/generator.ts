@@ -13,11 +13,11 @@ import {
 	shapes,
 	voltage,
 } from "./burst.ts";
+import { node } from "./dom.ts";
 import type { OutputState } from "./output.ts";
 import { presets } from "./presets.ts";
 import type { SweepPlan, SweepPoint } from "./sweep.ts";
 import { sweepPanel } from "./sweep-panel.ts";
-import { node } from "./workspace.ts";
 
 const draftKey = "hantek.generator";
 const frequencyUnits = ["Hz", "kHz", "MHz"] as const;

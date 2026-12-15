@@ -33,6 +33,8 @@ If the probe finds neither ID, compare `lsusb` before and after connection. Shar
 
 Install the native build prerequisites above and Node 24 or newer. From `web/`, run `pnpm install --frozen-lockfile` and `pnpm dev`. The build uses Cargo to generate protocol tables from the pinned Rust driver. Open the local URL in Chromium. A production build (`pnpm build`) generates `web/dist/` for a static HTTPS server. No local USB daemon is required.
 
+For offline use, open the production build and wait for **Available offline** in **Device**. Reload once before disconnecting the network. The browser caches the app on that origin, separately from recordings. Install it from the browser menu or the install button when available. Stop acquisition and output before closing all app tabs to activate an update.
+
 **Live hardware:** use only the 6204BD with PCB V1.00 and FPGA E005. Other models can share the USB ID and board family. Close other scope applications and disconnect unrelated circuits. Choose **Check connection** for a read-only board, calibration marker and latency check. Select the DSO device if prompted. The app can reuse an existing browser grant. WebUSB requires localhost or HTTPS and user access to the USB interface.
 
 1. Connect the compensation output to CH4 with a ×1 probe. The default trigger is CH4 rising at 0.5 V. Leave the generator off. Use **Inputs & trigger** to switch to Auto without an edge.
@@ -40,7 +42,7 @@ Install the native build prerequisites above and Node 24 or newer. From `web/`, 
 3. Set one to four inputs, 2 mV–10 V/div at the BNC, AC/DC coupling, probe factors, 1 µs–10 ms/div, edge, threshold and sweep. Applying changes during Run stops and rearms. **Autoset** captures one Auto record and previews suggested settings. Review before applying; **Undo** restores the prior configuration.
 4. Save a stopped frame as a local JSON session with sample arrays, available raw ADC bytes and view settings, as input-voltage CSV (selection or full record), or as a plot PNG. **Open** accepts these sessions and CSV files, including native loopback CSVs. Replay does not apply settings to hardware. **Explore demo** uses synthetic signals.
 
-**Samples per input** selects 4,096 (default), 8,192 or 16,384 points. At 200 µs/div those cover 3.2768, 6.5536 or 13.1072 ms. At 10 ms/div the longest record covers 655.36 ms. Larger records take longer to acquire and transfer. The center marker is the nominal trigger position. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration. Hardware coverage varies by profile.
+**Samples per input** selects 4,096 (default), 8,192 or 16,384 points. At 200 µs/div those cover 3.2768, 6.5536 or 13.1072 ms. At 10 ms/div the longest record covers 655.36 ms. Larger records take longer to acquire and transfer. T marks the nominal trigger position, centered by default. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration. Hardware coverage varies by profile.
 
 ### Generator
 
@@ -90,6 +92,12 @@ Use output only for an external instrument. For a response measurement, connect 
 
 Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a new capture, replaces the current unpinned history and shows proposed changes to the input ranges, timebase and trigger. Cancel leaves the settings unchanged.
 
+**Alternate source** switches between two edge conditions on successive acquisitions. Every record still contains all enabled channels. Use a single record to measure phase or delay. Normal waits for the current source, so a missing edge can stall alternation.
+
+**Pre-trigger** sets the share of the record before T. **Pulse width** compares positive or negative pulse duration in 8 ns ticks. **Video sync** selects a line or field for PAL/SECAM or NTSC. These requests, off-center hardware zero and the analog bandwidth limit are experimental on the 6204BD. Packet tests do not establish analog performance. Leave zero at 128 and pre-trigger at 50% for the original settings.
+
+**Events** searches captured samples. Choose a condition, then use Previous or Next to search history, or run until a software match. Live search uses Auto or untriggered Roll. It can miss events between acquisitions. A sequence must fit within one record; missing data never counts toward a timeout.
+
 ### Roll acquisition
 
 Choose **Inputs & trigger → Sweep → Roll**, then **Run**. Roll samples without rearming at 25 kS/s per enabled input. The display and history receive consecutive 4,096-sample blocks (163.84 ms each). **Single** takes one block. The trigger and Autoset are inactive. Stop keeps only complete blocks. The time axis starts at zero in each block.
@@ -110,7 +118,18 @@ Reopen **History** on the same origin to replay or delete a recording. Interrupt
 
 ### Workstation controls
 
-Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. **Reference** holds a dashed trace for comparison. Compare overlays lanes and plots the first two inputs against each other. Analyze uses the visible input samples for a Hann-windowed FFT or software UART, I²C and SPI decoding. Configure thresholds and signal assignments, then select a decoded event to measure its interval. Check sample density before interpreting results.
+Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. Compare overlays lanes and plots the first two inputs against each other. Analyze uses visible samples for spectrum analysis or software decoding. Configure thresholds and signal assignments, then select a decoded event to measure its interval. Check sample density before interpreting results.
+
+**Analyze** offers Hann, Hamming, Blackman and rectangular FFT windows. Waterfall moves through one visible record, with frequency increasing upward. Blank slices contain missing samples. Decode UART, I²C, SPI, PWM, Manchester, standard-speed 1-Wire, LIN or Classic CAN. Use at least eight samples per bit for Manchester, LIN and CAN. 1-Wire needs a reset and at least 1 MS/s. CAN uses one thresholded input, not CAN FD. Filter events by text or time and export matching rows as CSV. Selecting a waveform interval highlights overlapping events.
+ 
+Use **Tools** or `Ctrl+K` to open the workbench panels:
+
+- Find edges, measure rise and fall times, compare phase, track statistics or test a rectangular mask in the measurement lab. The lab uses original input voltages. Statistics cover rendered records, not every USB read. A passing mask says nothing about gaps between samples.
+- Use display processing for averaging, envelopes, persistence, digital low-pass filtering, deskew, gain, inversion or transducer scaling. Deskew interpolates between samples. These settings never change the hardware. Averaging and envelopes require consecutive triggered frames.
+- **Reference** holds the original voltages. Expressions use physical channel names, such as `CH3 - REF3`, and run over the whole record. `delay(CH3, 20ns)` uses linear interpolation. Missing data and division by zero leave gaps.
+- Attach notes to the cursor or a selection. Save a JSON session to preserve notes, the reference, expression and display settings. Accumulated trails are not part of the session.
+
+**Save** exports the screen plot as PNG or original probe voltages as SVG, CSV or a NumPy array. A selection limits the latter three exports. NumPy rows contain time in ns from record start followed by the listed channel voltages, in little-endian float64. Missing samples are NaN.
 
 Tap or click to place the time cursor. Drag its line or use the arrow keys to move it. Drag elsewhere on the waveform to measure a region, then drag either purple handle to adjust it. The selection includes its first sample and excludes the end boundary. Peak-to-peak, RMS and mean stay pinned to that region across zoom and pan. **Clear** or Escape returns to visible-range measurements. Scroll or use the zoom buttons to zoom. Choose **Pan** for touch panning, or hold Shift while dragging.
 

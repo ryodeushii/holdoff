@@ -124,6 +124,10 @@
 	cursor: pointer;
 }
 
+.signal-results button.selected {
+	box-shadow: inset 3px 0 var(--c3);
+	background: #21403c;
+}
 .signal-results button:last-child {
 	border-bottom: 0;
 }

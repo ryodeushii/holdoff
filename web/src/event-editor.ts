@@ -1,0 +1,186 @@
+import "./event-editor.css";
+import editor from "./event-editor.html?raw";
+import type { Condition } from "./events.ts";
+
+type Channel = Extract<Condition, { kind: "edge" }>["channel"];
+
+/** Mount condition controls without changing the acquisition settings. */
+export function eventEditor(
+	root: HTMLElement,
+	changed: () => void,
+): { read: () => Condition; setChannels: (channels: number[]) => void } {
+	root.innerHTML = editor;
+	function field<T extends HTMLElement>(id: string) {
+		const element = root.querySelector<T>(`#event-${id}`);
+		if (!element) throw new Error(`Missing event condition field: ${id}`);
+		return element;
+	}
+	const kind = field<HTMLSelectElement>("kind");
+	const logic = field<HTMLSelectElement>("logic");
+	const comparison = field<HTMLSelectElement>("width-comparison");
+	const channel = field<HTMLSelectElement>("channel");
+	const otherChannel = field<HTMLSelectElement>("other-channel");
+	const channelLabel = field<HTMLSpanElement>("channel-label");
+	const groups = Array.from(
+		root.querySelectorAll<HTMLLabelElement>("[data-event-for]"),
+		(label) => ({ label, modes: label.dataset.eventFor?.split(" ") ?? [] }),
+	);
+
+	function refresh() {
+		const mode = kind.value;
+		let detail = "";
+		if (mode === "logic")
+			detail = logic.value === "and" ? "qualifying-level" : "either-edge";
+		if (mode === "pulse")
+			detail = comparison.value === "range" ? "width-range" : "single-width";
+		for (const { label, modes } of groups)
+			label.hidden = !modes.includes(mode) && !modes.includes(detail);
+		channelLabel.textContent =
+			mode === "logic" || mode === "sequence" ? "First input" : "Input";
+	}
+
+	function choice<T extends string>(id: string) {
+		return field<HTMLSelectElement>(id).value as T;
+	}
+	function number(id: string) {
+		return field<HTMLInputElement>(id).valueAsNumber;
+	}
+	function edge(input: Channel, second = false) {
+		return {
+			channel: input,
+			level: number(second ? "other-level" : "level"),
+			slope: choice<"rising" | "falling">(second ? "other-edge" : "edge"),
+		};
+	}
+
+	function read(): Condition {
+		const mode = kind.value as Condition["kind"];
+		const input = Number(channel.value) as Channel;
+		const secondInput = Number(otherChannel.value) as Channel;
+		switch (mode) {
+			case "edge":
+				return { kind: mode, ...edge(input) };
+			case "pulse": {
+				const compare = comparison.value as "above" | "below" | "range";
+				return {
+					kind: mode,
+					channel: input,
+					level: number("level"),
+					polarity: choice("polarity"),
+					width:
+						compare === "range"
+							? {
+									comparison: compare,
+									minUs: number("min-width-us"),
+									maxUs: number("max-width-us"),
+								}
+							: { comparison: compare, us: number("width-us") },
+				};
+			}
+			case "logic": {
+				const first = edge(input);
+				if (logic.value === "or")
+					return {
+						kind: mode,
+						operator: "or",
+						first,
+						second: edge(secondInput, true),
+					};
+				return {
+					kind: mode,
+					operator: "and",
+					first,
+					second: {
+						channel: secondInput,
+						level: number("other-level"),
+						state: choice("other-state"),
+					},
+				};
+			}
+			case "sequence":
+				return {
+					kind: mode,
+					first: edge(input),
+					second: edge(secondInput, true),
+					minUs: number("min-us"),
+					maxUs: number("max-us"),
+				};
+			case "window":
+				return {
+					kind: mode,
+					channel: input,
+					low: number("low"),
+					high: number("high"),
+					direction: choice("window-direction"),
+				};
+			case "runt":
+				return {
+					kind: mode,
+					channel: input,
+					low: number("low"),
+					high: number("high"),
+					polarity: choice("polarity"),
+				};
+			case "timeout":
+				return {
+					kind: mode,
+					channel: input,
+					level: number("level"),
+					state: choice("hold-state"),
+					durationUs: number("timeout-us"),
+				};
+		}
+	}
+
+	let mask = 0;
+	function setChannels(channels: number[]) {
+		let available = 0;
+		for (const id of channels)
+			if (Number.isInteger(id) && id >= 1 && id <= 4) available |= 1 << id;
+		if (available === mask) return;
+		mask = available;
+		const first = channel.value;
+		const second = otherChannel.options.length > 1 ? otherChannel.value : "";
+		channel.replaceChildren();
+		otherChannel.replaceChildren();
+		for (let id = 1; id <= 4; id++) {
+			if (!(mask & (1 << id))) continue;
+			channel.add(new Option(`CH${id}`, String(id)));
+			otherChannel.add(new Option(`CH${id}`, String(id)));
+		}
+		channel.disabled = otherChannel.disabled = !mask;
+		if (!mask) {
+			channel.add(new Option("No inputs", ""));
+			otherChannel.add(new Option("No inputs", ""));
+			return;
+		}
+		if (mask & (1 << Number(first))) channel.value = first;
+		if (
+			mask & (1 << Number(second)) &&
+			(channel.value === first || channel.value !== second)
+		)
+			otherChannel.value = second;
+		else
+			for (const option of otherChannel.options) {
+				if (option.value === channel.value) continue;
+				otherChannel.value = option.value;
+				break;
+			}
+	}
+
+	root.addEventListener("change", (event) => {
+		if (!(event.target instanceof HTMLSelectElement)) return;
+		if (
+			event.target === kind ||
+			event.target === logic ||
+			event.target === comparison
+		)
+			refresh();
+		changed();
+	});
+	root.addEventListener("input", (event) => {
+		if (event.target instanceof HTMLInputElement) changed();
+	});
+	refresh();
+	return { read, setChannels };
+}

@@ -44,6 +44,42 @@ test("voltage cursors require a recorded input and finite levels, older sessions
 		undefined,
 	);
 });
+test("sessions preserve references, notes and trigger position only inside the record", () => {
+	const frame = demo();
+	frame.notes = [{ start: 4095, end: 4096, text: "End" }];
+	frame.trigger = { channel: 3, level: 0.1, falling: false, sample: 1024 };
+	const saved = {
+		...view,
+		reference: frame.values.map((row) => Array.from(row)),
+		math: "custom",
+		expression: "CH3 - REF3",
+	};
+	const restored = load(serialize(frame, saved), "capture.json");
+	assert.deepEqual(restored.view, saved);
+	assert.deepEqual(restored.frame.notes, frame.notes);
+	assert.deepEqual(restored.frame.trigger, frame.trigger);
+	assert.throws(() =>
+		load(serialize(frame, { ...saved, reference: [[1], [2]] }), "short.json"),
+	);
+	assert.throws(() =>
+		load(
+			serialize(
+				{ ...frame, trigger: { ...frame.trigger, sample: 4096 } },
+				saved,
+			),
+			"trigger.json",
+		),
+	);
+	assert.throws(() =>
+		load(
+			serialize(
+				{ ...frame, notes: [{ start: 0, end: 4097, text: "Outside" }] },
+				saved,
+			),
+			"note.json",
+		),
+	);
+});
 test("selected CSV round-trips timing, physical lanes and missing samples", () => {
 	const frame = demo();
 	frame.values[1][21] = NaN;

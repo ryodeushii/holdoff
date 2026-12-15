@@ -1,24 +1,28 @@
+import "./offline.ts";
 import { acquire } from "./acquire.ts";
 import { burst, type Generator } from "./burst.ts";
 import { describe, describeInputs, editor, suggest } from "./controls.ts";
 import { createRecording } from "./disk.ts";
+import { node } from "./dom.ts";
+import { eventSearch } from "./event-search.ts";
+import {
+	type Condition,
+	describeCondition,
+	type Match,
+	matches,
+} from "./events.ts";
+import { exportFrame } from "./exports.ts";
 import { generator } from "./generator.ts";
 import { MiB, type RawRecord } from "./history.ts";
 import { library } from "./library.ts";
 import { continuousOutput, type OutputState } from "./output.ts";
-import { playback } from "./playback.ts";
+import { decodeFrame, playback } from "./playback.ts";
 import { filter, probe } from "./probe.ts";
-import {
-	csvText,
-	demo,
-	type Frame,
-	load,
-	serialize,
-	type View,
-} from "./record.ts";
+import { demo, type Frame, load, type View } from "./record.ts";
 import { defaults, type Settings } from "./settings.ts";
 import { type SweepPlan, type SweepPoint, sweep } from "./sweep.ts";
-import { node, snapshot } from "./workspace.ts";
+import { describeMode } from "./trigger.ts";
+import { snapshot } from "./workspace.ts";
 
 const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
 const run = button("run"),
@@ -27,8 +31,7 @@ const run = button("run"),
 	undo = button("undo"),
 	setup = button("setup"),
 	save = button("save");
-const hardware = node<HTMLDialogElement>("#hardware"),
-	exportsDialog = node<HTMLDialogElement>("#exports");
+const hardware = node<HTMLDialogElement>("#hardware");
 const file = node<HTMLInputElement>("#file");
 const available = window.isSecureContext && !!navigator.usb;
 let selected: USBDevice | undefined;
@@ -38,6 +41,7 @@ let controller: AbortController | undefined;
 let restart = false;
 let running = false;
 let recording = false;
+let searching = false;
 let displayed: Frame | undefined;
 let pending = 0;
 let offline = true;
@@ -45,6 +49,10 @@ const deck = playback((frame) => {
 	displayed = frame;
 	if (!controller) controls();
 }, failure);
+const search = eventSearch(
+	deck,
+	(condition) => void start("run", 0, condition),
+);
 const storage = library(
 	(bytes) => void start("run", bytes),
 	async (info) => {
@@ -222,14 +230,20 @@ function controls() {
 		finite !== "Off" ? finite : outputDrive.state,
 		outputDrive.active,
 		busy,
-		running && !recording && !!selected,
+		running && !recording && !searching && !!selected,
 	);
 	button("library").disabled = busy;
 	button("trigger").disabled = setup.disabled =
-		switchingOutput() || (busy && (!running || recording));
+		switchingOutput() || (busy && (!running || recording || searching));
 	undo.disabled = !previous.length || setup.disabled;
 	save.disabled = !displayed || busy;
 	deck.controls(busy);
+	search.update(
+		displayed,
+		settings.channels.flatMap((c, i) => (c.enabled ? [i + 1] : [])),
+		available && !switchingOutput(),
+		busy,
+	);
 }
 function replay(frame: Frame, view?: View) {
 	offline = true;
@@ -281,10 +295,11 @@ function stop() {
 	controls();
 }
 type Action = "run" | "single" | "autoset" | "check" | Generator;
-async function start(action: Action, diskLimit = 0) {
+async function start(action: Action, diskLimit = 0, condition?: Condition) {
 	if (controller || !available || switchingOutput()) return;
 	deck.pause();
 	recording = diskLimit > 0;
+	searching = !!condition;
 	let writer: Awaited<ReturnType<typeof createRecording>> | undefined;
 	let savedBytes = 0,
 		reachedLimit = false;
@@ -294,7 +309,12 @@ async function start(action: Action, diskLimit = 0) {
 	const output = typeof action === "object" ? action : undefined;
 	if (output) finite = "Starting";
 	controls();
-	let s = action === "autoset" ? { ...settings, auto: true } : settings;
+	let s =
+		action === "autoset" || (condition && !settings.roll)
+			? { ...settings, auto: true, alternate: undefined, mode: undefined }
+			: settings;
+	let hit: Match | undefined;
+	let matchedFrame: Frame | undefined;
 	let frames = 0,
 		skips = 0,
 		windowStart = 0;
@@ -304,7 +324,8 @@ async function start(action: Action, diskLimit = 0) {
 	let preview: Settings | undefined;
 	function paintLatest() {
 		pending = 0;
-		deck.latest(offline);
+		deck.latest(offline, matchedFrame);
+		matchedFrame = undefined;
 		offline = false;
 	}
 	function flush() {
@@ -312,29 +333,48 @@ async function start(action: Action, diskLimit = 0) {
 		cancelAnimationFrame(pending);
 		paintLatest();
 	}
-	async function capture(raw: DataView, elapsed: number, triggered: boolean) {
+	async function capture(
+		raw: DataView,
+		elapsed: number,
+		triggered: boolean,
+		applied = s,
+	) {
 		if (session.signal.aborted) return;
 		const now = performance.now();
 		if (!frames) windowStart = now - elapsed;
 		const record: RawRecord = {
 			generator: output,
 			raw,
-			settings: s,
+			settings: applied,
 			triggered,
 			time: performance.timeOrigin + now,
 			sequence: ++frames,
 		};
 		deck.push(record, storage.retention);
-		if (!running) session.abort();
+		if (condition) {
+			matchedFrame = decodeFrame(record);
+			hit = matches(matchedFrame, condition, 1)[0];
+		}
+		if (!running || hit) session.abort();
 		if (pending) skips++;
 		else pending = requestAnimationFrame(paintLatest);
+		const source = `CH${applied.source + 1} ${describeMode(applied.mode, applied.falling)}`;
+		const hardware = s.roll
+			? "Roll · 25 kS/s · No trigger"
+			: triggered
+				? `${source}${applied.mode ? "" : " edge"}`
+				: `${source} · Auto, untriggered · First 16 samples excluded`;
 		report(
-			s.roll
-				? "Roll · 25 kS/s · No trigger"
-				: triggered
-					? `CH${s.source + 1} ${s.falling ? "falling" : "rising"} edge`
-					: "Untriggered · First 16 samples excluded",
-			recording ? "Recording" : running ? "Live" : "Captured",
+			condition
+				? `Software · ${describeCondition(condition)}`
+				: `${s.alternate ? "Alternating acquisitions · " : ""}${hardware}`,
+			condition
+				? "Searching"
+				: recording
+					? "Recording"
+					: running
+						? "Live"
+						: "Captured",
 		);
 		times.push(elapsed);
 		if (!running)
@@ -475,7 +515,16 @@ async function start(action: Action, diskLimit = 0) {
 		controller = undefined;
 		running = false;
 		recording = false;
+		searching = false;
 		controls();
+		if (hit && condition) {
+			search.found(hit, condition);
+			if (node("#state").dataset.state !== "Error")
+				report(
+					`Software match · ${describeCondition(condition)} · ${frames} frames checked`,
+					"Matched",
+				);
+		}
 		if (preview) edit(preview, settings);
 		if (restart) {
 			restart = false;
@@ -577,58 +626,7 @@ window.addEventListener("keydown", (e) => {
 });
 save.onclick = () => {
 	deck.pause();
-	node("#save-info").textContent = snapshot().region
-		? "Session saves the full frame and selection. CSV exports the selected samples."
-		: "Session saves samples and view settings. CSV exports all input voltages.";
-	exportsDialog.showModal();
-};
-function download(content: Blob, extension: string) {
-	const a = document.createElement("a");
-	a.href = URL.createObjectURL(content);
-	a.download = `hantek-${Date.now()}.${extension}`;
-	a.click();
-	setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-	exportsDialog.close();
-}
-button("session").onclick = () => {
-	if (displayed)
-		download(
-			new Blob([serialize(displayed, snapshot())], {
-				type: "application/json",
-			}),
-			"json",
-		);
-};
-button("csv").onclick = () => {
-	const r = snapshot().region;
-	if (displayed)
-		download(
-			new Blob([csvText(displayed, r?.start, r?.end)], { type: "text/csv" }),
-			"csv",
-		);
-};
-button("png").onclick = () => {
-	const trace = node<HTMLCanvasElement>("#trace"),
-		canvas = document.createElement("canvas");
-	canvas.width = trace.width;
-	canvas.height = trace.height + 48;
-	const ctx = canvas.getContext("2d");
-	if (!ctx) return;
-	ctx.fillStyle = "#100f0e";
-	ctx.fillRect(0, 0, canvas.width, canvas.height);
-	ctx.drawImage(trace, 0, 48);
-	ctx.fillStyle = "#eeeae2";
-	ctx.font = "14px monospace";
-	ctx.fillText(
-		`${displayed?.name} · ${displayed?.setup ?? node("#metadata").textContent}`,
-		12,
-		28,
-		canvas.width - 24,
-	);
-	canvas.toBlob((blob) => {
-		if (blob) download(blob, "png");
-		else failure("PNG export failed.");
-	});
+	if (displayed) exportFrame(displayed, failure);
 };
 settingsBar();
 controls();

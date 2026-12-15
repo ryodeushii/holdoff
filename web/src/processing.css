@@ -1,0 +1,75 @@
+.processing-editor {
+	display: grid;
+	gap: 10px;
+	min-width: 0;
+	font-size: 13px;
+}
+.processing-editor fieldset {
+	min-inline-size: 0;
+	margin: 0;
+	padding: 6px 0 0;
+	border: 0;
+	border-top: 1px solid var(--edge);
+}
+.processing-editor legend {
+	padding: 0 8px 0 0;
+	font-weight: 600;
+}
+.processing-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+	gap: 6px 10px;
+}
+.processing-fields label {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+.processing-fields :is(input:not([type="checkbox"]), select) {
+	width: 100%;
+	min-height: 30px;
+	padding: 3px 6px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+	color: inherit;
+	font: inherit;
+}
+.processing-fields input[type="number"] {
+	font-family: var(--mono);
+}
+.processing-fields :disabled {
+	opacity: 0.6;
+}
+.processing-fields .processing-check {
+	flex-direction: row;
+	align-items: center;
+	align-self: end;
+	gap: 6px;
+	min-height: 30px;
+}
+.processing-check input {
+	margin: 0;
+	accent-color: var(--c4);
+}
+.processing-editor p {
+	margin: 5px 0 0;
+	color: var(--muted);
+	font-size: 12px;
+	line-height: 1.45;
+}
+.processing-editor .processing-status {
+	margin-top: 0;
+	font-family: var(--mono);
+	overflow-wrap: anywhere;
+}
+.processing-status:empty {
+	display: none;
+}
+@media (pointer: coarse) {
+	.processing-fields :is(input:not([type="checkbox"]), select),
+	.processing-fields .processing-check {
+		min-height: 40px;
+	}
+}

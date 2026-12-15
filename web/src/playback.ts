@@ -1,9 +1,11 @@
 import { describe, describeInputs } from "./controls.ts";
 import { type RecordingInfo, readRecord } from "./disk.ts";
+import { node } from "./dom.ts";
 import { HistoryRing, MiB, type RawRecord, type Retention } from "./history.ts";
+import type { DisplayFrame } from "./processing.ts";
 import type { Frame, View } from "./record.ts";
 import { decode, intervalUs } from "./settings.ts";
-import { node, show } from "./workspace.ts";
+import { show } from "./workspace.ts";
 
 const slider = node<HTMLInputElement>("#history");
 const play = node<HTMLButtonElement>("#play"),
@@ -16,19 +18,33 @@ const stamp = node("#stamp"),
 	position = node("#position");
 const clock = (time: number) => new Date(time).toISOString().slice(11, 23);
 
-function decodeFrame(record: RawRecord): Frame {
+export function decodeFrame(record: RawRecord): DisplayFrame {
 	const { raw, settings: s, triggered, sequence } = record;
 	const enabled = s.channels.filter((c) => c.enabled);
+	const setup = `${describeInputs(s).join(" · ")} · ${describe(s)}`;
 	return {
 		raw,
+		trigger: s.roll
+			? undefined
+			: {
+					channel: s.source + 1,
+					level: s.level,
+					falling: s.falling,
+					sample: Math.floor((s.samples * (s.pretrigger ?? 50)) / 100),
+				},
 		generator: record.generator,
+		displayContinuity: {
+			sequence,
+			time: record.time,
+			settingsKey: setup,
+		},
 		name: `${s.roll ? "Block" : "Frame"} ${sequence}`,
 		triggered: s.roll ? null : triggered,
 		channels: s.channels.flatMap((c, i) => (c.enabled ? [i + 1] : [])),
 		values: decode(raw, s, triggered),
 		us: intervalUs(s),
 		ranges: enabled.map((c) => c.volts * c.probe),
-		setup: `${describeInputs(s).join(" · ")} · ${describe(s)} · ${new Date(record.time).toISOString()} USB`,
+		setup: `${setup} · ${new Date(record.time).toISOString()} USB`,
 	};
 }
 
@@ -84,8 +100,12 @@ export function playback(
 		if (busy) controls(true);
 		paint(frame);
 	}
-	function display(record: RawRecord, i: number, reset = false) {
-		const frame = decodeFrame(record);
+	function display(
+		record: RawRecord,
+		i: number,
+		reset = false,
+		frame: Frame = decodeFrame(record),
+	) {
 		index = i;
 		current = record;
 		bookmarks.value = "";
@@ -106,8 +126,9 @@ export function playback(
 			ring = new HistoryRing(record, retention);
 		} else ring?.push(record);
 	}
-	function latest(reset: boolean) {
-		if (ring) display(ring.at(ring.length - 1), ring.length - 1, reset);
+	function latest(reset: boolean, decoded?: Frame) {
+		if (ring)
+			display(ring.at(ring.length - 1), ring.length - 1, reset, decoded);
 	}
 	async function seek(i: number, source = disk, open = false) {
 		pause();
@@ -196,8 +217,43 @@ export function playback(
 		current = frame;
 		render(decodeFrame(frame), true);
 	};
+	// Read one frame at a time. Any transport action invalidates an in-flight search.
+	async function find<T>(
+		match: (frame: Frame, first: boolean) => T | undefined,
+		backwards: boolean,
+		progress: (count: number) => void,
+	) {
+		pause();
+		const token = generation;
+		const count = bookmarks.value || imported ? 1 : length();
+		for (let step = 0; step < count; step++) {
+			if (token !== generation || busy) return null;
+			const i = (index + (backwards ? -step : step) + count) % count;
+			const raw =
+				step === 0
+					? current
+					: disk
+						? await readRecord(disk.id, i)
+						: ring?.at(i);
+			if (token !== generation) return null;
+			const frame = raw ? decodeFrame(raw) : imported?.frame;
+			if (!frame) return;
+			const result = match(frame, step === 0);
+			if (result !== undefined) {
+				if (step && raw) display(raw, i, false, frame);
+				controls(false);
+				return { result, frame };
+			}
+			if (step % 16 === 15) {
+				progress(step + 1);
+				await new Promise<void>((resolve) => setTimeout(resolve, 0));
+				if (token !== generation) return null;
+			}
+		}
+	}
 	return {
 		controls,
+		find,
 		pause,
 		push,
 		latest,

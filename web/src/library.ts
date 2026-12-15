@@ -1,7 +1,7 @@
 import { deleteRecording, listRecordings, type RecordingInfo } from "./disk.ts";
+import { node } from "./dom.ts";
 import { MiB, type Retention, standard, validRetention } from "./history.ts";
 import { captureLayout, type Settings } from "./settings.ts";
-import { node } from "./workspace.ts";
 
 const key = "open-hantek.retention";
 function preferences(): Retention {

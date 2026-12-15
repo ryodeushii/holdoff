@@ -1,0 +1,418 @@
+import type { Frame } from "./record.ts";
+
+export const metrics = [
+	["rise", "Rise 10–90%", "µs"],
+	["fall", "Fall 90–10%", "µs"],
+	["high", "High width", "µs"],
+	["low", "Low width", "µs"],
+	["period", "Period", "µs"],
+	["overshoot", "Overshoot", "%"],
+	["risingSlew", "Rising slew", "V/µs"],
+	["fallingSlew", "Falling slew", "V/µs"],
+	["phase", "Phase", "°"],
+	["delay", "Propagation delay", "µs"],
+] as const;
+
+type Metric = (typeof metrics)[number][0];
+type Reading = { value: number; count: number };
+export type LabReadings = Partial<Record<Metric, Reading>>;
+
+type Edge = {
+	rise: boolean;
+	mid: number;
+	width: number;
+	from: number;
+	to: number;
+};
+
+// Estimate levels from the tails of the distribution, not isolated extrema.
+// A fixed histogram keeps the work linear without copying the capture.
+function levels(
+	values: Float64Array,
+	start: number,
+	end: number,
+	swing: number,
+) {
+	let min = Infinity;
+	let max = -Infinity;
+	let count = 0;
+	for (let i = start; i < end; i++) {
+		const v = values[i];
+		if (!Number.isFinite(v)) continue;
+		min = Math.min(min, v);
+		max = Math.max(max, v);
+		count++;
+	}
+	if (count < 4 || !(max - min > swing) || !Number.isFinite(max - min)) return;
+	const bins = 128;
+	const counts = new Uint32Array(bins);
+	const offsets = new Float64Array(bins);
+	for (let i = start; i < end; i++) {
+		const v = values[i];
+		if (!Number.isFinite(v)) continue;
+		const index = Math.min(
+			bins - 1,
+			Math.floor(((v - min) / (max - min)) * bins),
+		);
+		counts[index]++;
+		offsets[index] += v - min;
+	}
+	function atRank(rank: number) {
+		for (let i = 0; i < bins; i++) {
+			if (rank < counts[i]) return min + offsets[i] / counts[i];
+			rank -= counts[i];
+		}
+		return max;
+	}
+	const low = atRank(Math.floor(count * 0.05));
+	const high = atRank(count - 1 - Math.floor(count * 0.05));
+	if (high - low > swing) return { low, high };
+}
+
+function edges(
+	values: Float64Array,
+	start: number,
+	end: number,
+	low: number,
+	high: number,
+) {
+	const result: Edge[] = [];
+	const span = high - low;
+	const lo = low + span * 0.1;
+	const mid = low + span * 0.5;
+	const hi = low + span * 0.9;
+	let to = start;
+	while (to < end) {
+		while (to < end && !Number.isFinite(values[to])) to++;
+		const from = to;
+		while (to < end && Number.isFinite(values[to])) to++;
+		let side = 0;
+		let begin = NaN;
+		let middle = NaN;
+		for (let i = from; i < to; i++) {
+			const v = values[i];
+			if (!side) {
+				side = v <= lo ? -1 : v >= hi ? 1 : 0;
+				continue;
+			}
+			const previous = values[i - 1];
+			const rise = side < 0;
+			const initial = rise ? lo : hi;
+			const final = rise ? hi : lo;
+			const past = (threshold: number) =>
+				rise ? v > threshold : v < threshold;
+			const cross = (threshold: number) =>
+				i - 1 + (threshold - previous) / (v - previous);
+			if (!past(initial)) {
+				begin = middle = NaN;
+				continue;
+			}
+			if (!Number.isFinite(begin)) begin = cross(initial);
+			if (!past(mid)) middle = NaN;
+			else if (!Number.isFinite(middle)) middle = cross(mid);
+			if ((rise ? v >= final : v <= final) && Number.isFinite(middle)) {
+				result.push({
+					rise,
+					mid: middle,
+					width: cross(final) - begin,
+					from,
+					to,
+				});
+				side = -side;
+				begin = middle = NaN;
+			}
+		}
+	}
+	return result;
+}
+
+class Summary {
+	count = 0;
+	mean = 0;
+	min = Infinity;
+	max = -Infinity;
+	m2 = 0;
+
+	add(value: number) {
+		this.count++;
+		const delta = value - this.mean;
+		this.mean += delta / this.count;
+		this.m2 += delta * (value - this.mean);
+		this.min = Math.min(this.min, value);
+		this.max = Math.max(this.max, value);
+	}
+
+	reading(scale = 1, peak = false) {
+		const value = (peak ? this.max : this.mean) * scale;
+		if (this.count && Number.isFinite(value))
+			return { value, count: this.count };
+	}
+}
+
+function timing(frame: Frame, channel: number, start: number, end: number) {
+	const index = frame.channels.indexOf(channel);
+	const values = frame.values[index];
+	if (!values) return;
+	const level = levels(
+		values,
+		start,
+		end,
+		frame.raw ? frame.ranges[index] / 4 : 0,
+	);
+	if (!level) return;
+	const transitions = edges(values, start, end, level.low, level.high);
+	const rise = new Summary();
+	const fall = new Summary();
+	const high = new Summary();
+	const low = new Summary();
+	const period = new Summary();
+	const overshoot = new Summary();
+	const rising = [];
+	for (const [i, edge] of transitions.entries()) {
+		if (edge.rise) rising.push(edge);
+		if (edge.width >= 1) (edge.rise ? rise : fall).add(edge.width);
+		const previous = transitions[i - 1];
+		if (!previous || previous.from !== edge.from) continue;
+		const width = edge.mid - previous.mid;
+		if (width < 2) continue;
+		if (edge.rise) {
+			low.add(width);
+			const first = transitions[i - 2];
+			if (first?.from === edge.from && previous.mid - first.mid >= 2)
+				period.add(edge.mid - first.mid);
+		} else {
+			high.add(width);
+			let peak = level.high;
+			let plateau = 0;
+			let settled = false;
+			const swing = level.high - level.low;
+			for (let j = Math.ceil(previous.mid); j <= edge.mid; j++) {
+				const v = values[j];
+				peak = Math.max(peak, v);
+				plateau = Math.abs(v - level.high) <= swing * 0.02 ? plateau + 1 : 0;
+				if (plateau >= 3) settled = true;
+			}
+			if (settled) overshoot.add(((peak - level.high) / swing) * 100);
+		}
+	}
+	return {
+		rise,
+		fall,
+		high,
+		low,
+		period,
+		overshoot,
+		rising,
+		swing: level.high - level.low,
+	};
+}
+
+function alignedDelay(measured: Edge[], reference: Edge[], cycle?: number) {
+	const delays = new Summary();
+	if (!cycle && (measured.length !== 1 || reference.length !== 1))
+		return delays;
+	let i = 0;
+	for (const [j, ref] of reference.entries()) {
+		while (
+			i + 1 < measured.length &&
+			Math.abs(measured[i + 1].mid - ref.mid) <
+				Math.abs(measured[i].mid - ref.mid)
+		)
+			i++;
+		const edge = measured[i];
+		if (!edge) break;
+		const delta = edge.mid - ref.mid;
+		if (cycle && Math.abs(delta) >= cycle / 2) continue;
+		if (
+			measured[i + 1] &&
+			Math.abs(measured[i + 1].mid - ref.mid) === Math.abs(delta)
+		)
+			continue;
+		const prev = reference[j - 1];
+		const next = reference[j + 1];
+		if (prev && Math.abs(edge.mid - prev.mid) <= Math.abs(delta)) continue;
+		if (next && Math.abs(edge.mid - next.mid) <= Math.abs(delta)) continue;
+		const from = Math.max(edge.from, ref.from);
+		const last = Math.min(edge.to, ref.to) - 1;
+		if (
+			Math.min(edge.mid, ref.mid) < from ||
+			Math.max(edge.mid, ref.mid) > last
+		)
+			continue;
+		delays.add(delta);
+	}
+	return delays;
+}
+
+export function measureLab(
+	frame: Frame,
+	start: number,
+	end: number,
+	channel: number,
+	reference?: number,
+): LabReadings {
+	const readings: LabReadings = {};
+	const m = timing(frame, channel, start, end);
+	if (!m) return readings;
+	const us = frame.us;
+	function put(key: Metric, reading: Reading | undefined) {
+		if (reading) readings[key] = reading;
+	}
+	for (const key of ["rise", "fall", "high", "low", "period"] as const)
+		put(key, m[key].reading(us));
+	put("overshoot", m.overshoot.reading(1, true));
+	const swing = m.swing * 0.8;
+	for (const [key, edge, sign] of [
+		["risingSlew", m.rise, 1],
+		["fallingSlew", m.fall, -1],
+	] as const) {
+		const value = (sign * swing) / (edge.mean * us);
+		if (Number.isFinite(value)) put(key, { value, count: edge.count });
+	}
+	if (!reference || reference === channel) return readings;
+	const ref = timing(frame, reference, start, end);
+	if (!ref) return readings;
+	const stable = (p: Summary) => p.count > 0 && p.max - p.min <= p.mean * 0.1;
+	const cycle =
+		stable(m.period) &&
+		stable(ref.period) &&
+		Math.abs(m.period.mean - ref.period.mean) <= ref.period.mean * 0.1
+			? ref.period.mean
+			: undefined;
+	const delay = alignedDelay(m.rising, ref.rising, cycle);
+	if (cycle && (delay.max - delay.min > cycle * 0.2 || delay.count < 2))
+		return readings;
+	put("delay", delay.reading(us));
+	if (cycle) put("phase", delay.reading(-360 / cycle));
+	return readings;
+}
+
+export type Mask = {
+	startUs: number;
+	endUs: number;
+	minV: number;
+	maxV: number;
+};
+export type MaskResult =
+	{ state: "fail"; hit: number } | { state: "pass" | "incomplete" };
+
+export function testMask(
+	frame: Frame,
+	start: number,
+	end: number,
+	channel: number,
+	mask: Mask,
+): MaskResult {
+	const values = frame.values[frame.channels.indexOf(channel)];
+	const a = mask.startUs / frame.us;
+	const b = mask.endUs / frame.us;
+	const lower = Math.max(start, Math.floor(a));
+	const upper = Math.min(end - 1, Math.ceil(b));
+	let complete = lower <= a && upper >= b;
+	for (let i = lower; i <= upper; i++) {
+		const v = values[i];
+		if (!Number.isFinite(v)) {
+			complete = false;
+			continue;
+		}
+		if (i >= a && i <= b && v >= mask.minV && v <= mask.maxV)
+			return { state: "fail", hit: i };
+		const next = values[i + 1];
+		if (i === upper || !Number.isFinite(next)) continue;
+		const left = Math.max(a, i) - i;
+		const right = Math.min(b, i + 1) - i;
+		const y0 = v * (1 - left) + next * left;
+		const y1 = v * (1 - right) + next * right;
+		if (Math.min(y0, y1) <= mask.maxV && Math.max(y0, y1) >= mask.minV)
+			return { state: "fail", hit: i };
+	}
+	return { state: complete ? "pass" : "incomplete" };
+}
+
+export function captureContext(frame: Frame) {
+	const capture = frame.setup?.match(/ · (\d{4}-\d\d-\d\dT\S+) USB$/);
+	if (capture) {
+		const time = Date.parse(capture[1]);
+		if (Number.isFinite(time))
+			return { setup: frame.setup?.slice(0, capture.index), time };
+	}
+	return { setup: frame.setup, time: undefined };
+}
+
+type Point = { ordinal: number; name: string; time?: number; value?: number };
+
+export class FrameStats {
+	readonly points: Point[] = [];
+	private scope = "";
+	private seen = new WeakSet<Frame | DataView>();
+	private captures = new Set<string>();
+	private ordinal = 0;
+
+	readonly capacity: number;
+	constructor(capacity = 128) {
+		this.capacity = capacity;
+	}
+
+	clear() {
+		this.points.length = 0;
+		this.seen = new WeakSet();
+		this.captures.clear();
+		this.ordinal = 0;
+	}
+
+	add(frame: Frame, scope: string, value: number | undefined, time?: number) {
+		if (scope !== this.scope) {
+			this.clear();
+			this.scope = scope;
+		}
+		const identity = frame.raw ?? frame;
+		const capture = time === undefined ? undefined : `${time}:${frame.name}`;
+		if (this.seen.has(identity) || (capture && this.captures.has(capture)))
+			return false;
+		this.seen.add(identity);
+		if (capture) {
+			this.captures.add(capture);
+			if (this.captures.size > this.capacity * 2) {
+				const oldest = this.captures.values().next();
+				if (!oldest.done) this.captures.delete(oldest.value);
+			}
+		}
+		if (this.points.length === this.capacity) this.points.shift();
+		this.points.push({
+			ordinal: ++this.ordinal,
+			name: frame.name,
+			time,
+			value,
+		});
+		return true;
+	}
+
+	summary() {
+		const result = new Summary();
+		for (const p of this.points) if (p.value !== undefined) result.add(p.value);
+		return result.count
+			? {
+					count: result.count,
+					min: result.min,
+					max: result.max,
+					mean: result.mean,
+					deviation: Math.sqrt(Math.max(0, result.m2 / result.count)),
+				}
+			: undefined;
+	}
+}
+
+export function histogram(values: number[], bins = 12) {
+	if (!values.length) return;
+	const min = Math.min(...values);
+	const max = Math.max(...values);
+	const counts = new Array<number>(min === max ? 1 : bins).fill(0);
+	for (const value of values) {
+		const i =
+			min === max
+				? 0
+				: Math.min(bins - 1, Math.floor(((value - min) / (max - min)) * bins));
+		counts[i]++;
+	}
+	return { min, max, counts };
+}

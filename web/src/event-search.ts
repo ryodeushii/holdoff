@@ -1,0 +1,156 @@
+import { node } from "./dom.ts";
+import { eventEditor } from "./event-editor.ts";
+import {
+	type Condition,
+	describeCondition,
+	type Match,
+	matches,
+	validateCondition,
+} from "./events.ts";
+import type { playback } from "./playback.ts";
+import type { Frame } from "./record.ts";
+import { selectInterval } from "./workspace.ts";
+
+export function eventSearch(
+	deck: ReturnType<typeof playback>,
+	arm: (condition: Condition) => void,
+) {
+	const query = node("#event-query"),
+		result = node("#event-result");
+	const previous = node<HTMLButtonElement>("#event-prev"),
+		next = node<HTMLButtonElement>("#event-next"),
+		run = node<HTMLButtonElement>("#event-arm");
+	const fields = node<HTMLFieldSetElement>("#event-fields");
+	let frame: Frame | undefined,
+		channels: number[] = [],
+		live: number[] = [];
+	let last: Match | undefined,
+		request = 0,
+		searching = false,
+		busy = false,
+		available = false;
+	const editor = eventEditor(query, () => {
+		last = undefined;
+		cancel();
+		refresh();
+	});
+	function cancel() {
+		if (searching) deck.pause();
+		searching = false;
+		request++;
+		result.textContent = "";
+	}
+	function refresh() {
+		const description = node("#event-description");
+		previous.disabled = next.disabled = true;
+		run.disabled = true;
+		try {
+			const condition = editor.read();
+			validateCondition(condition, channels);
+			description.textContent = describeCondition(condition);
+			if (frame && !busy) {
+				try {
+					validateCondition(condition, frame.channels);
+					previous.disabled = next.disabled = false;
+				} catch {
+					description.textContent += " · Inputs missing from this capture.";
+				}
+			}
+			if (available && !busy) {
+				try {
+					validateCondition(condition, live);
+					run.disabled = false;
+				} catch {
+					description.textContent += " · Enable these inputs to arm.";
+				}
+			}
+		} catch (error) {
+			description.textContent =
+				error instanceof Error ? error.message : String(error);
+		}
+	}
+	function show(match: Match, c: Condition, source: Frame, label: string) {
+		last = match;
+		const time = (index: number) => Number((source.us * index).toPrecision(7));
+		const delay =
+			c.kind === "sequence"
+				? ` · A→B ${time(match.end - 1 - match.start)} µs`
+				: "";
+		result.textContent = `${label} · ${source.name} · ${time(match.start)} µs${delay}`;
+		selectInterval(match.start, match.end);
+	}
+	async function search(backwards: boolean) {
+		if (searching) {
+			cancel();
+			return;
+		}
+		const c = editor.read();
+		const id = ++request;
+		searching = true;
+		let wrap: Match | undefined;
+		try {
+			const found = await deck.find(
+				(candidate, first) => {
+					const hits = matches(candidate, c, candidate.values[0].length);
+					if (backwards) hits.reverse();
+					if (first) wrap = hits[0];
+					return hits.find(
+						(hit) =>
+							!first ||
+							!last ||
+							(backwards ? hit.start < last.start : hit.start > last.start),
+					);
+				},
+				backwards,
+				(count) => {
+					result.textContent = `Searching ${count} frames · Press again to cancel`;
+				},
+			);
+			if (id !== request || found === null) return;
+			if (found) show(found.result, c, found.frame, "History match");
+			else if (wrap && frame) show(wrap, c, frame, "Wrapped");
+			else result.textContent = "No match in retained samples.";
+		} catch (error) {
+			if (id === request)
+				result.textContent =
+					error instanceof Error ? error.message : String(error);
+		} finally {
+			if (id === request) searching = false;
+		}
+	}
+	previous.onclick = () => search(true);
+	next.onclick = () => search(false);
+	run.onclick = () => {
+		cancel();
+		arm(editor.read());
+	};
+	return {
+		update(
+			current: Frame | undefined,
+			enabled: number[],
+			canArm: boolean,
+			active: boolean,
+		) {
+			if (active && !busy) cancel();
+			if (current !== frame) {
+				last = undefined;
+				if (!searching) result.textContent = "";
+			}
+			frame = current;
+			busy = active;
+			available = canArm;
+			live = enabled;
+			const ids = [...new Set([...(current?.channels ?? []), ...live])];
+			if (ids.join() !== channels.join()) {
+				channels = ids;
+				editor.setChannels(ids);
+				last = undefined;
+			}
+			fields.disabled = busy;
+			refresh();
+		},
+		found(match: Match, c: Condition) {
+			if (frame) show(match, c, frame, "Software match");
+		},
+	};
+}

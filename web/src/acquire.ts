@@ -10,10 +10,16 @@ import {
 	triggerCode,
 	validate,
 } from "./settings.ts";
+import { describeMode, triggerPackets } from "./trigger.ts";
 
 // hantek6xx4-lib 0.2.0: all exported timebases use quad ADC calibration slots,
 // even when one or two channels are enabled.
-function calibration(offset: DataView, gain: DataView, indices: number[]) {
+function calibration(
+	offset: DataView,
+	gain: DataView,
+	indices: number[],
+	channels: Settings["channels"],
+) {
 	const positions: number[][] = [];
 	const amp = new DataView(new ArrayBuffer(26));
 	amp.setUint8(0, 0x1e);
@@ -30,12 +36,14 @@ function calibration(offset: DataView, gain: DataView, indices: number[]) {
 			lo = center - delta;
 			hi = center + delta;
 		}
-		const word = Math.trunc(((hi - lo) * 128) / 255 + lo);
+		const position = channels[ch].position ?? 128;
+		const word = Math.trunc(((hi - lo) * position) / 255 + lo);
 		positions.push([[0, 1, 2, 4][ch], 0, word & 255, word >>> 8]);
 		const gainRow = range <= 5 ? 5 : range <= 8 ? 7 : 9;
 		const trim = gain.getUint16(2 * ((ch * 12 + gainRow) * 6 + 2), true);
 		amp.setUint16(2 + ch * 2, trim, true);
-		const correction = Math.trunc(128 * (1024 - trim) + 0.5);
+		const scaled = Math.trunc((position - 128) * 0.78125 + 128.5);
+		const correction = Math.trunc(scaled * (1024 - trim) + 0.5);
 		amp.setUint32(
 			10 + ch * 4,
 			correction < 0 ? correction + 0x2000000 : correction,
@@ -45,10 +53,31 @@ function calibration(offset: DataView, gain: DataView, indices: number[]) {
 	return { positions, amp: new Uint8Array(amp.buffer) };
 }
 
+function edgeCommands(
+	routes: readonly (readonly number[])[],
+	settings: Settings,
+) {
+	const mid = triggerCode(settings);
+	const hi = Math.min(mid + 4, 228);
+	const lo = Math.max(mid - 4, 0);
+	const threshold = new Uint8Array(26);
+	threshold[0] = 7;
+	for (let i = 2; i < 18; i += 4) threshold.set([hi, hi, lo, lo], i);
+	threshold.fill(mid, 18);
+	return [
+		routes[settings.source],
+		threshold,
+		...triggerPackets(settings.mode, settings.falling, mid),
+	] as const;
+}
+
 function configure(settings: Settings, offset: DataView, gain: DataView) {
-	const { channels, timeUs, samples, source, falling } = settings;
+	const { channels, timeUs, samples } = settings;
 	const time = profile.times[times.indexOf(timeUs)];
-	const horizontal = time.horizontal[sampleDepths.indexOf(samples)];
+	const horizontal =
+		time.horizontal[sampleDepths.indexOf(samples)][
+			profile.positions.indexOf(settings.pretrigger ?? 50)
+		];
 	const indices = channels.map(({ volts }) => ranges.indexOf(volts));
 	const mask = channels.reduce(
 		(bits, { enabled }, ch) => (enabled ? bits | (1 << ch) : bits),
@@ -64,18 +93,17 @@ function configure(settings: Settings, offset: DataView, gain: DataView) {
 	gainCommand[4] = gainWord >>> 8;
 	adc[adc.length - 1].bytes = gainCommand;
 	const relays = channels.map(
-		({ ac }, ch) => profile.ranges[indices[ch]][ac ? "ac" : "dc"],
+		({ ac, bandwidth }, ch) =>
+			profile.ranges[indices[ch]][ac ? "ac" : "dc"] | (bandwidth ? 128 : 0),
 	);
-	const { positions, amp } = calibration(offset, gain, indices);
-	const mid = triggerCode(settings);
-	const hi = Math.min(mid + 4, 228);
-	const lo = Math.max(mid - 4, 0);
-	const threshold = new Uint8Array(26);
-	threshold[0] = 7;
-	for (let i = 2; i < 18; i += 4) threshold.set([hi, hi, lo, lo], i);
-	threshold.fill(mid, 18);
+	const { positions, amp } = calibration(offset, gain, indices, channels);
+	const routes = profile.routes[time.route][mask - 1];
+	const primaryEdge = edgeCommands(routes, settings);
+	const [route, threshold, ...mode] = primaryEdge;
 	return {
 		layout: captureLayout(settings),
+		routes,
+		primaryEdge,
 		steps: [
 			...profile.init,
 			...adc,
@@ -88,10 +116,10 @@ function configure(settings: Settings, offset: DataView, gain: DataView) {
 				releaseRelays: true,
 			},
 			...adc,
-			{ bytes: profile.routes[time.route][mask - 1][source], delay: 0 },
+			{ bytes: route, delay: 0 },
 			...positions.map((bytes) => ({ bytes, delay: 10 })),
 			{ bytes: threshold, delay: 0 },
-			{ bytes: falling ? profile.falling : profile.rising, delay: 0 },
+			...mode.map((bytes) => ({ bytes, delay: 0 })),
 			{ bytes: amp, delay: 0 },
 		],
 	};
@@ -168,6 +196,7 @@ async function frame(
 	{ bytes, readback }: CaptureLayout,
 	auto: boolean,
 	deadline: number,
+	edge?: string,
 ) {
 	let triggered: boolean;
 	for (;;) {
@@ -182,9 +211,10 @@ async function frame(
 		}
 		if (performance.now() >= deadline) {
 			throw new Error(
-				auto
+				(auto
 					? "No Auto frame within 2 s."
-					: "No trigger within 2 s. Check the source, slope and level.",
+					: "No trigger within 2 s. Check the source, slope and level.") +
+					(edge ? ` Alternating acquisitions · ${edge}.` : ""),
 			);
 		}
 		await delay(20);
@@ -228,6 +258,7 @@ type OnFrame = (
 	samples: DataView,
 	elapsedMs: number,
 	triggered: boolean,
+	applied?: Settings,
 ) => void | Promise<void>;
 
 async function roll(
@@ -283,6 +314,7 @@ async function roll(
 /**
  * Stream frames until aborted, awaiting each callback before rearming.
  * `beforeArm` runs once after configuration and before the first arm.
+ * Alternating frames include the settings applied for that record, not the next edge.
  */
 export async function acquire(
 	device: USBDevice,
@@ -296,12 +328,25 @@ export async function acquire(
 ): Promise<void> {
 	if (signal.aborted) return;
 	validate(settings);
-	const { source, auto, falling } = settings;
+	const { auto } = settings;
 	report("Checking FPGA revision…");
 	await checkFpga(device);
 	if (signal.aborted) return;
 	report("Configuring ADC, clock and input ranges…");
-	const { layout, steps } = configure(settings, offset, gain);
+	const { layout, routes, primaryEdge, steps } = configure(
+		settings,
+		offset,
+		gain,
+	);
+	let primary: Settings | undefined;
+	let secondary: Settings | undefined;
+	if (settings.alternate) {
+		const { alternate, ...rest } = settings;
+		primary = rest;
+		secondary = { ...rest, ...alternate };
+	}
+	const secondaryEdge = secondary && edgeCommands(routes, secondary);
+	let applied = primary;
 	for (const step of steps) {
 		// Once the relays are pulsed, always clear their drive bits.
 		if (signal.aborted && !("releaseRelays" in step)) return;
@@ -312,34 +357,64 @@ export async function acquire(
 	if (beforeArm) await beforeArm();
 	if (signal.aborted) return;
 	let first = true;
+	let armed = false;
 	try {
 		if (settings.roll) {
 			report("Armed · Roll · Waiting for first block…");
+			armed = true;
 			await roll(device, signal, layout, onFrame);
 		} else
 			while (!signal.aborted) {
 				const start = performance.now();
-				await send(device, auto ? profile.auto : profile.normal);
+				await transaction(device, async () => {
+					if (!first && secondaryEdge) {
+						// End the old capture before changing its edge. No clock,
+						// relay or reset commands are needed for the next arm.
+						await writeCommand(device, profile.stop);
+						armed = false;
+						applied = applied === secondary ? primary : secondary;
+						const edge = applied === secondary ? secondaryEdge : primaryEdge;
+						for (const bytes of edge) {
+							if (signal.aborted) return;
+							await writeCommand(device, bytes);
+						}
+					}
+					if (signal.aborted) return;
+					armed = true; // An incomplete arm write may still have reached the scope.
+					await writeCommand(device, auto ? profile.auto : profile.normal);
+				});
+				if (signal.aborted) break;
 				const deadline =
 					auto || beforeArm ? performance.now() + 2000 : Infinity;
-				if (first && !signal.aborted) {
-					first = false;
+				let edge: string | undefined;
+				if (first || applied) {
+					const { source, falling, level } = applied ?? settings;
+					edge = `CH${source + 1} ${describeMode(settings.mode, falling)}${settings.mode ? "" : " edge"} at ${level} V`;
 					report(
-						`Armed · ${auto ? "Auto" : "Normal"} sweep · CH${source + 1} ${falling ? "falling" : "rising"} edge…`,
+						`Armed · ${auto ? "Auto" : "Normal"} sweep · ${applied ? "Alternating acquisitions · " : ""}${edge}…`,
 					);
 				}
-				const capture = await frame(device, signal, layout, auto, deadline);
+				first = false;
+				const capture = await frame(
+					device,
+					signal,
+					layout,
+					auto,
+					deadline,
+					applied ? edge : undefined,
+				);
 				if (capture && !signal.aborted)
 					await onFrame(
 						capture.data,
 						performance.now() - start,
 						capture.triggered,
+						applied,
 					);
 			}
 	} catch (error) {
 		// If USB also fails during cleanup, retain the original capture failure.
-		await send(device, profile.stop).catch(() => {});
+		if (armed) await send(device, profile.stop).catch(() => {});
 		throw error;
 	}
-	await send(device, profile.stop);
+	if (armed) await send(device, profile.stop);
 }

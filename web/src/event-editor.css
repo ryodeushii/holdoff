@@ -1,0 +1,46 @@
+.event-editor {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px;
+	min-width: 0;
+}
+
+.event-editor label:not([hidden]) {
+	display: grid;
+	flex: 1 1 8rem;
+	gap: 4px;
+	min-width: 0;
+	max-width: 12rem;
+	color: var(--muted);
+	font-size: 12px;
+	line-height: 1.25;
+}
+
+.event-editor :is(select, input) {
+	width: 100%;
+	min-width: 0;
+	min-height: 32px;
+	padding: 4px 6px;
+	border: 1px solid #49453e;
+	border-radius: 4px;
+	background: var(--base);
+	color: #eeeae2;
+	font: inherit;
+}
+
+.event-editor input {
+	font-family: var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+
+.event-editor select:disabled {
+	color: var(--muted);
+}
+
+@media (pointer: coarse) {
+	.event-editor :is(select, input) {
+		min-height: 44px;
+		font-size: 16px;
+	}
+}

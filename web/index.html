@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#191816">
   <title>Open Hantek · 6204BD</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="/open-hantek.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body data-mode="bench">
@@ -31,9 +32,33 @@
     <button id="run" disabled>Run</button><button id="single" disabled>Single</button>
     <button id="setup">Inputs &amp; trigger</button><button id="autoset" disabled title="Take one capture and preview suggested ranges, timebase and trigger. Your settings stay unchanged until you apply.">Autoset…</button><button id="undo" disabled>Undo</button>
     <button id="library">History</button>
+    <button id="event-toggle" data-pane="events" aria-pressed="false">Events</button>
+    <button id="commands" title="Find a command (Ctrl+K)" aria-label="Find a command">Tools <kbd>⌃K</kbd></button>
     <div id="channels"></div><button id="trigger" title="Edit timebase and trigger for acquisition"></button>
   </section>
   <div class="notice"><span id="state" class="tag">Ready</span><span id="status" role="status">Choose Run to connect, or open a recording.</span><span id="stats"></span></div>
+  <section id="dock" aria-label="Scope tools" hidden>
+    <div class="dock-tabs">
+      <button data-pane="events">Events</button>
+      <button data-pane="lab">Measurements</button>
+      <button data-pane="processing">Display</button>
+      <button data-pane="expressions">Math</button>
+      <button data-pane="notes">Notes</button>
+      <button id="dock-close" aria-label="Close tools">Close</button>
+    </div>
+    <div id="events" hidden>
+      <fieldset id="event-fields"><legend>Software condition</legend><div id="event-query"></div></fieldset>
+      <div class="event-actions"><span id="event-description"></span><button id="event-prev">Previous</button><button id="event-next">Find next</button><button id="event-arm" class="primary">Run until match</button></div>
+      <div class="event-actions"><small>Search raw samples in each record. Auto capture can miss events between records.</small><output id="event-result" role="status"></output></div>
+    </div>
+    <div id="lab" hidden></div>
+    <div id="processing" hidden></div>
+    <div id="expressions" hidden></div>
+    <div id="notes" hidden>
+      <form id="add-note"><label>Label the selection or cursor <input id="note-text" maxlength="160" required placeholder="e.g. Supply droop"></label><button class="primary">Add note</button></form>
+      <div id="note-list"></div>
+    </div>
+  </section>
   <section id="generator-panel" aria-labelledby="generator-title" hidden>
     <div class="generator-heading">
       <h2 id="generator-title" tabindex="-1">Signal generator</h2>
@@ -133,6 +158,7 @@
       <select id="voltage" aria-label="Voltage cursors"><option value="">ΔV off</option></select>
       <div class="zoom"><button id="less" aria-label="Zoom out">−</button><output id="scale"></output><button id="more" aria-label="Zoom in">+</button></div>
       <button id="fit">Fit</button>
+      <button id="panes" aria-pressed="true" title="Show or hide measurements">Readings</button>
     </section>
     <section id="comparison" aria-label="Generator comparison" hidden>
       <span id="request"></span>
@@ -144,6 +170,9 @@
     <div class="tools">
       <div role="group" aria-label="Drag waveform"><button id="select" aria-pressed="true">Select</button><button id="pan" aria-pressed="false">Pan</button></div>
       <output id="region">Drag a range or move the time cursor</output>
+      <button id="zoom-region" disabled>Zoom A–B</button>
+      <select id="snap" aria-label="Cursor snapping"><option value="">Free cursor</option><option value="rise">Rising edge</option><option value="fall">Falling edge</option><option value="zero">Zero crossing</option><option value="peak">Peak</option></select>
+      <select id="snap-channel" aria-label="Snap to trace" hidden></select>
       <button id="lock" aria-pressed="false" disabled>Lock Δt</button><button id="clear" disabled>Clear</button>
     </div>
     <div id="levels" hidden>
@@ -175,6 +204,10 @@
   </div>
   <footer><span>Space Run / Stop · S Single · A Autoset · Shift-drag Pan</span><span id="info">Local processing · No uploads</span></footer>
 </main>
+<dialog id="palette" aria-label="Find a command">
+  <input id="command-search" type="search" aria-label="Search commands" placeholder="Find a command…" autocomplete="off">
+  <div id="command-results"></div>
+</dialog>
 <dialog id="config">
   <form id="settings">
     <h2>Inputs &amp; trigger</h2>
@@ -189,13 +222,31 @@
       <label>Samples per input<select id="depth"></select></label>
     </div>
     <p id="budget"></p>
+    <details id="analog-options">
+      <summary>Analog bandwidth and hardware zero</summary>
+      <p>These controls affect acquisition, not just trace placement. Zero position runs from 0 to 255; 128 is centered. Off-center scaling and the 20 MHz limiter need bench verification.</p>
+      <div id="analog-grid"></div>
+    </details>
     <fieldset id="trigger-fields">
       <legend>Trigger</legend>
       <div class="timing">
+        <label>Condition<select id="trigger-kind"><option value="edge">Edge</option><option value="pulse">Pulse width</option><option value="video">Video sync</option></select></label>
+        <label>Pre-trigger<select id="pretrigger"></select></label>
+      </div>
+      <div class="timing">
         <label>Sweep<select id="sweep"><option>Normal</option><option>Auto</option><option>Roll</option></select></label>
         <label>Source<select id="source"></select></label>
-        <label>Edge<select id="edge"><option value="rise">Rising ↑</option><option value="fall">Falling ↓</option></select></label>
+        <label><span id="edge-label">Edge</span><select id="edge"><option value="rise">Rising ↑</option><option value="fall">Falling ↓</option></select></label>
         <label>Probe level (V)<input id="level" type="number" step="any" required></label>
+      </div>
+      <div class="timing" id="pulse-options" hidden>
+        <label>Width is<select id="pulse-relation"></select></label>
+        <label>Width (µs)<input type="number" id="pulse-length" step="any" min="0.01" max="10000000"></label>
+      </div>
+      <div class="timing" id="video-options" hidden>
+        <label>Standard<select id="video-standard"><option value="pal">PAL / SECAM</option><option value="ntsc">NTSC</option></select></label>
+        <label>Sync<select id="video-sync"></select></label>
+        <label>Line<input type="number" id="video-line" min="1" step="1"></label>
       </div>
       <p id="condition" aria-live="polite"></p>
     </fieldset>
@@ -227,8 +278,18 @@
 <dialog id="hardware">
   <h2>6204BD · V1.00 / E005</h2><p id="identity">Check the board and calibration markers without starting capture.</p>
   <button id="verify">Check connection</button><button id="forget">Release device</button>
+  <p id="offline-status" role="status" hidden></p>
+  <button type="button" id="install-app" hidden>Install app</button>
   <div class="actions"><button data-close>Close</button></div>
 </dialog>
-<dialog id="exports"><h2>Save displayed frame</h2><p id="save-info"></p><div class="actions"><button id="session">Session</button><button id="csv">CSV</button><button id="png">Plot PNG</button><button data-close>Close</button></div></dialog>
+<dialog id="exports">
+  <h2>Save displayed frame</h2>
+  <p id="save-info"></p>
+  <div class="actions">
+    <button id="session">Session</button><button id="csv">CSV</button>
+    <button id="npy">NumPy</button><button id="svg">Voltage SVG</button>
+    <button id="png">Plot PNG</button><button data-close>Close</button>
+  </div>
+</dialog>
 </body>
 </html>

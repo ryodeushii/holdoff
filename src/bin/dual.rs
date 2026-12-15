@@ -25,6 +25,7 @@ fn export(cfg: &Config) -> Result<()> {
     const FPGA: u16 = 0xe005;
     const ADC_MODE: u8 = 4;
     const DEPTHS: [u32; 3] = [4096, 8192, 16384];
+    const POSITIONS: [u8; 5] = [10, 25, 50, 75, 90];
     let base = TimeBase::from_index(8)?; // 1 µs/div
     let mut init = p::INIT_SEQUENCE.to_vec();
     init.push((
@@ -64,12 +65,7 @@ fn export(cfg: &Config) -> Result<()> {
         let interval = p::sample_interval_ns(timebase, ADC_MODE);
         let clock = p::cmd_timebase(timebase);
         let horizontal = DEPTHS.map(|samples| {
-            p::cmd_horizontal(
-                interval,
-                samples,
-                cfg.trigger.horizontal_position_percent,
-                FPGA,
-            )
+            POSITIONS.map(|percent| p::cmd_horizontal(interval, samples, percent.into(), FPGA))
         });
         times.push(format!(
             "{{\"us\":{us},\"intervalNs\":{interval},\"clock\":{clock:?},\"horizontal\":{horizontal:?},\"route\":{route}}}"
@@ -79,7 +75,8 @@ fn export(cfg: &Config) -> Result<()> {
     for index in 0..VoltsPerDiv::COUNT {
         let range = VoltsPerDiv::from_index(index)?;
         let volts = range.volts();
-        let zero = hantek6xx4_lib::zero_code_for_position(128, range, ADC_MODE);
+        let zero =
+            [0, 128, 255].map(|pos| hantek6xx4_lib::zero_code_for_position(pos, range, ADC_MODE));
         let gain = p::adc_register_writes(15, [index, 8, 8, 8], base)[4].1;
         let mut channels = cfg.channels;
         channels[0].volts_per_div = range;
@@ -87,7 +84,7 @@ fn export(cfg: &Config) -> Result<()> {
         channels[0].coupling = Coupling::Ac;
         let (ac, _) = p::cmd_relays(&channels);
         ranges.push(format!(
-            "{{\"volts\":{volts},\"zero\":{zero},\"gain\":{gain},\"dc\":{},\"ac\":{}}}",
+            "{{\"volts\":{volts},\"zero\":{zero:?},\"gain\":{gain},\"dc\":{},\"ac\":{}}}",
             dc[2], ac[2]
         ));
     }
@@ -103,8 +100,23 @@ fn export(cfg: &Config) -> Result<()> {
             .join(",");
         format!("{{\"samples\":{samples},\"layouts\":[{layouts}]}}")
     });
+    let counters = |standard, max| {
+        (1..=max)
+            .map(|line| p::video_line_counter(standard, line))
+            .collect::<Vec<_>>()
+    };
+    use hantek6xx4_lib::{
+        VideoStandard::{Ntsc, PalSecam},
+        VideoSync,
+    };
+    let video = p::cmd_video_trigger(PalSecam, VideoSync::AllLines, false, 128);
     println!(
-        "{{\"init\":[{steps}],\"ranges\":[{}],\"times\":[{}],\"adc\":{adc:?},\"routes\":{routes:?},\"depths\":[{}],\"counts\":{},\"count\":{COUNT},\"samples\":{},\"fpga\":{FPGA},",
+        "{{\"positions\":{POSITIONS:?},\"video\":{video:?},\"pal\":{:?},\"ntsc\":{:?},",
+        counters(PalSecam, 625),
+        counters(Ntsc, 525)
+    );
+    println!(
+        "\"init\":[{steps}],\"ranges\":[{}],\"times\":[{}],\"adc\":{adc:?},\"routes\":{routes:?},\"depths\":[{}],\"counts\":{},\"count\":{COUNT},\"samples\":{},\"fpga\":{FPGA},",
         ranges.join(","),
         times.join(","),
         depths.join(","),

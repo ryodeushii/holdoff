@@ -265,6 +265,9 @@ export async function sweep(
 			? undefined
 			: {
 					...settings,
+					mode: undefined,
+					alternate: undefined,
+					pretrigger: 50,
 					channels: settings.channels.map((channel, i) => ({
 						...channel,
 						enabled: i + 1 === reference || i + 1 === response,

@@ -10,7 +10,10 @@ export type RecordingInfo = {
 };
 
 type Recording = RecordingInfo & { settings: Settings };
-type StoredFrame = Omit<RawRecord, "raw" | "settings"> & { raw: ArrayBuffer };
+type StoredFrame = Omit<RawRecord, "raw" | "settings"> & {
+	raw: ArrayBuffer;
+	edge?: Pick<Settings, "source" | "level" | "falling">;
+};
 
 const recordings = "recordings";
 const frames = "frames";
@@ -152,7 +155,7 @@ export async function createRecording(
 		});
 	}
 	return {
-		async append({ raw, triggered, time, sequence }) {
+		async append({ raw, triggered, time, sequence, settings: applied }) {
 			try {
 				await update(bothStores, (entry, tx) => {
 					if (entry.complete)
@@ -168,6 +171,10 @@ export async function createRecording(
 							? buffer
 							: new Uint8Array(buffer, byteOffset, byteLength).slice().buffer;
 					const item: StoredFrame = { raw: payload, triggered, time, sequence };
+					if (settings.alternate) {
+						const { source, level, falling } = applied;
+						item.edge = { source, level, falling };
+					}
 					tx.objectStore(frames).add(item, [id, entry.count]);
 					entry.count++;
 					entry.bytes += byteLength;
@@ -223,10 +230,13 @@ export async function readRecord(
 					tx.objectStore(frames).get([id, index]),
 					(item: StoredFrame | undefined) => {
 						if (!item) throw new Error("Disk recording frame not found.");
+						const { edge, ...frame } = item;
 						result({
-							...item,
+							...frame,
 							raw: new DataView(item.raw),
-							settings: entry.settings,
+							settings: edge
+								? { ...entry.settings, ...edge, alternate: undefined }
+								: entry.settings,
 						});
 					},
 				);

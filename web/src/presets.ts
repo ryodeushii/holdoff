@@ -1,5 +1,5 @@
 import { durationMs, type Generator } from "./burst.ts";
-import { node } from "./workspace.ts";
+import { node } from "./dom.ts";
 
 const prefix = "hantek.generator.preset.";
 type Preset = { wave: Generator; continuous: boolean };

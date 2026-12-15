@@ -1182,6 +1182,25 @@ dialog input[type="number"],
 	padding: 0 10px 0 0;
 	font-weight: 600;
 }
+#analog-grid {
+	display: grid;
+	grid-template-columns: auto minmax(65px, 1fr) auto;
+	align-items: center;
+	gap: 6px 12px;
+	margin-bottom: 12px;
+}
+#analog-grid label {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+#analog-options summary {
+	cursor: pointer;
+	margin-bottom: 12px;
+}
+#config #trigger-fields .timing[hidden] {
+	display: none;
+}
 #config #trigger-fields .timing {
 	border: 0;
 	padding: 0;

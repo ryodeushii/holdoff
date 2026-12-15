@@ -60,7 +60,8 @@ function fixture({
 				new ArrayBuffer(cmd === 5 ? (length ?? size) : size),
 			);
 			if (cmd === 12) data.setUint16(0, version, true);
-			else if (cmd === 6) data.setUint16(0, state, true);
+			else if (cmd === 6)
+				data.setUint16(0, typeof state === "function" ? state() : state, true);
 			else if (cmd === 13) data.setUint16(2, pointer?.() ?? 0x1007, true);
 			else if (cmd === 5) {
 				const bytes = new Uint8Array(data.buffer);
@@ -80,8 +81,8 @@ function fixture({
 				offset,
 				gain,
 				controller.signal,
-				(frame, _elapsed, triggered) => {
-					frames.push({ frame, triggered });
+				(frame, _elapsed, triggered, applied) => {
+					frames.push({ frame, triggered, applied });
 					if (onFrame) return onFrame(controller);
 					controller.abort();
 				},
@@ -94,6 +95,10 @@ function fixture({
 
 const stop = [3, 0, 4, 0];
 const command = (f, id) => f.commands.find(([cmd]) => cmd === id);
+const alternating = {
+	...defaults,
+	alternate: { source: 2, falling: true, level: -0.2 },
+};
 
 test("reject another FPGA before sending any configuration", async () => {
 	const f = fixture({ version: 0xd001 });
@@ -282,6 +287,37 @@ test("Stop during relay switching clears the drive bits without arming", async (
 	assert.equal(command(f, 3), undefined);
 });
 
+test("pulse width uses 8 ns ticks and keeps both relay images bandwidth-limited", async () => {
+	const f = fixture();
+	const s = structuredClone(defaults);
+	s.channels[0].bandwidth = true;
+	s.channels[0].position = 0;
+	s.pretrigger = 25;
+	s.mode = { kind: "pulse", relation: "longer than", widthNs: 800 };
+	await f.run(s);
+	const mode = f.commands.findIndex((c) => c[0] === 17 && c[2] === 1);
+	assert.deepEqual(
+		f.commands[mode + 1],
+		[19, 0, 100, 0, 0, 0, 105, 0, 0, 0, 95, 0, 0, 0, 4, 0],
+	);
+	assert.deepEqual(
+		f.commands
+			.filter((c) => c[0] === 8 && c.length === 8 && c[6] === 1)
+			.slice(-2)
+			.map((c) => c[2]),
+		[0xb6, 0x86],
+	);
+	assert.throws(() => validate({ ...s, mode: { ...s.mode, widthNs: 9 } }));
+	assert.throws(() => validate({ ...s, pretrigger: 101 }));
+});
+test("video sync encodes NTSC line 525 and rejects line 526", async () => {
+	const f = fixture();
+	const mode = { kind: "video", standard: "ntsc", sync: "Line", line: 525 };
+	await f.run({ ...defaults, mode, falling: false });
+	const i = f.commands.findIndex((c) => c[0] === 17 && c[2] === 2);
+	assert.deepEqual(f.commands[i + 1].slice(0, 4), [22, 0, 253, 72]);
+	assert.throws(() => validate({ ...defaults, mode: { ...mode, line: 526 } }));
+});
 test("waiting for a Normal trigger keeps the first arm pending until Stop", async () => {
 	let polls = 0;
 	let armed = 0;
@@ -316,7 +352,127 @@ test("Stop during a USB read drains the response without delivering a frame", as
 	assert.deepEqual(f.commands.at(-1), stop);
 });
 
-test("acquisition does not rearm while the previous frame is being stored", async () => {
+for (const auto of [false, true]) {
+	const sweep = auto ? "Auto" : "Normal";
+	test(`${sweep} alternates complete acquisitions and reports the applied edge`, async () => {
+		const f = fixture({
+			state: auto ? 2 : 3,
+			onFrame(controller) {
+				if (f.frames.length === 3) controller.abort();
+			},
+		});
+		const messages = [];
+		await f.run({ ...alternating, auto }, undefined, (m) => messages.push(m));
+		const primary = { ...defaults, auto };
+		assert.deepEqual(
+			f.frames.map(({ applied }) => applied),
+			[primary, { ...primary, ...alternating.alternate }, primary],
+		);
+		assert.deepEqual(
+			f.frames.map(({ triggered }) => triggered),
+			Array(3).fill(!auto),
+		);
+		const arm = [3, 0, Number(auto), 0];
+		const start = f.commands.indexOf(command(f, 3));
+		const ids = f.commands.slice(start).map(([id]) => id);
+		assert.deepEqual(
+			ids,
+			[
+				3, 6, 13, 14, 5, 3, 18, 7, 17, 3, 6, 13, 14, 5, 3, 18, 7, 17, 3, 6, 13,
+				14, 5, 3,
+			],
+		);
+		const [routeB, thresholdB, slopeB] = f.commands.slice(start + 6, start + 9);
+		assert.deepEqual(routeB, [18, 0, 50, 0, 0, 2]);
+		assert.deepEqual(thresholdB.slice(2, 6), [108, 108, 100, 100]);
+		assert.deepEqual(thresholdB.slice(18), Array(8).fill(104));
+		assert.deepEqual(slopeB, [17, 0, 0, 1, 0, 0]);
+		assert.deepEqual(
+			f.commands.slice(start + 15, start + 18),
+			[18, 7, 17].map((id) => command(f, id)),
+		);
+		assert.deepEqual(
+			f.commands.filter(([id]) => id === 3),
+			[arm, stop, arm, stop, arm, stop],
+		);
+		assert.deepEqual(
+			messages.filter((m) => m.startsWith("Armed")),
+			[4, 3, 4].map(
+				(ch) =>
+					`Armed · ${sweep} sweep · Alternating acquisitions · CH${ch} ${ch === 4 ? "rising edge at 0.5" : "falling edge at -0.2"} V…`,
+			),
+		);
+	});
+}
+
+test("Normal waits on the second edge until Stop without skipping it", async () => {
+	let polls = 0;
+	const f = fixture({
+		state: () => (f.frames.length ? 0 : 3),
+		onFrame(controller) {
+			if (f.frames.length > 1) controller.abort();
+		},
+		onRead(cmd, controller) {
+			if (cmd === 6 && f.frames.length && ++polls === 2) controller.abort();
+		},
+	});
+	await f.run(alternating);
+	assert.equal(polls, 2);
+	assert.equal(f.frames.length, 1);
+	assert.deepEqual(
+		f.commands.filter(([id]) => id === 3),
+		[[3, 0, 0, 0], stop, [3, 0, 0, 0], stop],
+	);
+	assert.deepEqual(f.commands.at(-1), stop);
+});
+
+test("Auto times out on the selected alternate edge and disarms", async () => {
+	let secondArm = 0;
+	const f = fixture({
+		state: () => (f.frames.length ? 0 : 2),
+		onFrame() {},
+		onWrite(bytes) {
+			if (bytes[0] === 3 && bytes[2] === 1 && f.frames.length)
+				secondArm = performance.now();
+		},
+		onRead(cmd, controller) {
+			if (cmd === 6 && secondArm && performance.now() - secondArm > 3000)
+				controller.abort();
+		},
+	});
+	await assert.rejects(
+		f.run({ ...alternating, auto: true }),
+		/No Auto frame within 2 s.+Alternating acquisitions · CH3 falling/,
+	);
+	assert.equal(f.frames.length, 1);
+	assert.deepEqual(f.commands.at(-1), stop);
+});
+
+for (const fail of [false, true]) {
+	test(`${fail ? "USB failure" : "Stop"} during edge switching leaves the scope disarmed`, async () => {
+		const f = fixture({
+			onFrame(controller) {
+				if (f.frames.length > 1) controller.abort();
+			},
+			onWrite(bytes, controller) {
+				if (bytes[0] !== 7 || !f.frames.length) return;
+				if (fail) throw new Error("USB write failed");
+				controller.abort();
+			},
+		});
+		const run = f.run(alternating);
+		if (fail) await assert.rejects(run, /USB write failed/);
+		else await run;
+		assert.equal(f.frames.length, 1);
+		assert.deepEqual(f.commands.at(-3), stop);
+		assert.deepEqual(
+			f.commands.slice(-2).map(([id]) => id),
+			[18, 7],
+		);
+	});
+}
+
+test("acquisition does not switch the edge while the previous frame is being stored", async () => {
 	const started = Promise.withResolvers();
 	const saved = Promise.withResolvers();
 	const f = fixture({
@@ -330,7 +486,7 @@ test("acquisition does not rearm while the previous frame is being stored", asyn
 				controller.abort();
 		},
 	});
-	const run = f.run();
+	const run = f.run(alternating);
 	await Promise.race([started.promise, run]);
 	await new Promise(setImmediate);
 	saved.resolve();
@@ -339,6 +495,7 @@ test("acquisition does not rearm while the previous frame is being stored", asyn
 		f.commands.filter(([cmd]) => cmd === 3),
 		[[3, 0, 0, 0], stop],
 	);
+	assert.equal(f.commands.filter(([cmd]) => cmd === 18).length, 1);
 });
 
 const rolling = { ...defaults, roll: true, timeUs: 10000 };
@@ -394,6 +551,23 @@ test("invalid trigger settings cannot write configuration", async () => {
 	await assert.rejects(
 		f.run({ ...defaults, level: Number.NaN }),
 		/Trigger level/,
+	);
+	for (const [change, error] of [
+		[{ source: 3 }, /different channel/],
+		[{ source: 0 }, /Alternate trigger source/],
+		[{ falling: 1 }, /alternate trigger slope/],
+		[{ level: -2 }, /Alternate trigger level/],
+	])
+		await assert.rejects(
+			f.run({
+				...alternating,
+				alternate: { ...alternating.alternate, ...change },
+			}),
+			error,
+		);
+	await assert.rejects(
+		f.run({ ...rolling, alternate: alternating.alternate }),
+		/Roll does not use alternating acquisitions/,
 	);
 	assert.deepEqual(f.commands, []);
 	assert.throws(() => validate({ ...defaults, timeUs: 3 }), /timebase/);

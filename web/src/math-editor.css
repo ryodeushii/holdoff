@@ -1,0 +1,140 @@
+.math-workbench {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+	font-size: 13px;
+}
+.math-completions button,
+.math-preview p {
+	font: 12px / 1.45 var(--mono);
+}
+.math-help,
+.math-status,
+.math-preview p {
+	margin: 0;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+.math-workbench [hidden],
+.math-workbench .math-status:empty {
+	display: none;
+}
+.math-workbench label,
+.math-preview strong {
+	font-weight: 550;
+}
+.math-library,
+.math-actions,
+.math-completions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+.math-library select,
+.math-workbench button {
+	min-height: 28px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+}
+.math-library select {
+	max-width: 100%;
+	min-width: 0;
+	flex: 1 1 12rem;
+	padding: 3px 6px;
+	background: var(--base);
+	color: inherit;
+	font: inherit;
+}
+.math-workbench button {
+	padding: 4px 8px;
+}
+.math-actions button:first-child {
+	border-color: var(--c4);
+	color: var(--c4);
+}
+.math-source {
+	position: relative;
+	min-width: 0;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+}
+.math-source:focus-within {
+	border-color: var(--c4);
+}
+.math-source :is(pre, textarea) {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	margin: 0;
+	border: 0;
+	padding: 8px 10px;
+	font: 13px / 1.5 var(--mono);
+	font-variant-ligatures: none;
+	tab-size: 4;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	scrollbar-width: none;
+}
+.math-source pre {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+.math-source textarea {
+	position: relative;
+	display: block;
+	min-height: 56px;
+	resize: none;
+	background: transparent;
+	color: transparent;
+	caret-color: var(--c4);
+}
+.math-source textarea::placeholder {
+	color: var(--muted);
+}
+.math-source textarea::selection {
+	background: #403626;
+	color: #fffaf0;
+}
+.math-source [data-tone="channel"] {
+	color: var(--c3);
+}
+.math-source [data-tone="function"] {
+	color: var(--c4);
+}
+.math-source [data-tone="number"] {
+	color: #cbb8ef;
+}
+.math-source [data-tone="invalid"],
+.math-status[data-error] {
+	color: #ff9a89;
+}
+.math-help {
+	font-size: 12px;
+}
+.math-preview {
+	display: grid;
+	gap: 5px;
+	min-width: 0;
+	padding: 8px 10px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+}
+.math-preview canvas {
+	width: 100%;
+	height: 56px;
+	color: var(--c3);
+}
+@media (forced-colors: active) {
+	.math-source pre {
+		display: none;
+	}
+	.math-source textarea {
+		color: CanvasText;
+	}
+}

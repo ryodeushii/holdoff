@@ -1,0 +1,512 @@
+import type { Decoded } from "./decode.ts";
+
+const hex = (value: number, digits = 2) =>
+	`0x${value.toString(16).toUpperCase().padStart(digits, "0")}`;
+const rounded = (value: number) => Number(value.toPrecision(5));
+const logic = (samples: Float64Array, index: number, threshold: number) =>
+	Number(samples[index] >= threshold);
+
+function* finiteRuns(samples: Float64Array, start: number, end: number) {
+	end = Math.min(end, samples.length);
+	let first = Math.max(0, start);
+	for (let i = first; i < end; ++i) {
+		if (Number.isFinite(samples[i])) continue;
+		if (first < i) yield { start: first, end: i };
+		first = i + 1;
+	}
+	if (first < end) yield { start: first, end };
+}
+
+function* edges(
+	samples: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+) {
+	let previous = logic(samples, start, threshold);
+	for (let at = start + 1; at < end; ++at) {
+		const bit = logic(samples, at, threshold);
+		if (bit === previous) continue;
+		previous = bit;
+		yield { at, bit };
+	}
+}
+
+export function decodePwm(
+	samples: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+	us: number,
+	activeHigh: boolean,
+	maxRows = Infinity,
+): Decoded[] {
+	const rows: Decoded[] = [];
+	if (!Number.isFinite(us) || us <= 0) return rows;
+	for (const run of finiteRuns(samples, start, end)) {
+		let begin = -1;
+		let inactive = -1;
+		for (const edge of edges(samples, run.start, run.end, threshold)) {
+			if (Boolean(edge.bit) !== activeHigh) {
+				inactive = edge.at;
+				continue;
+			}
+			if (begin >= 0 && inactive - begin >= 2 && edge.at - inactive >= 2) {
+				if (rows.length >= maxRows) return rows;
+				const period = edge.at - begin;
+				const width = inactive - begin;
+				rows.push({
+					start: begin,
+					end: edge.at,
+					kind: "PWM cycle",
+					detail: `${rounded((100 * width) / period)}% · width ${rounded(width * us)} µs · period ${rounded(period * us)} µs · ${rounded(1e6 / (us * period))} Hz`,
+				});
+			}
+			begin = edge.at;
+		}
+	}
+	return rows;
+}
+
+export function decodeManchester(
+	samples: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+	period: number,
+	riseIsOne: boolean,
+	firstEdgeIsMidpoint: boolean,
+	maxRows = Infinity,
+): Decoded[] {
+	const rows: Decoded[] = [];
+	if (!Number.isFinite(period) || period < 8) return rows;
+	const half = period / 2;
+	const tolerance = Math.max(1, period * 0.15);
+	for (const run of finiteRuns(samples, start, end)) {
+		let previous: { at: number; bit: number } | undefined;
+		let midpoint: number | undefined;
+		let begin = 0;
+		let finish = 0;
+		let bits = "";
+		function flush() {
+			if (bits)
+				rows.push({
+					start: begin,
+					end: finish,
+					kind: "Manchester bits",
+					detail: bits,
+				});
+			bits = "";
+		}
+		function add(at: number, bit: number) {
+			midpoint = at;
+			const from = Math.round(at - half);
+			const to = Math.round(at + half);
+			if (from < run.start || to > run.end) return;
+			if (!bits) begin = from;
+			bits += Boolean(bit) === riseIsOne ? "1" : "0";
+			finish = to;
+			if (bits.length === 32) flush();
+		}
+		for (const edge of edges(samples, run.start, run.end, threshold)) {
+			if (rows.length >= maxRows) return rows;
+			const spacing = previous ? edge.at - previous.at : 0;
+			const oneBit = Math.abs(spacing - period) <= tolerance;
+			if (midpoint !== undefined) {
+				const after = edge.at - midpoint;
+				if (
+					Math.abs(after - period) <= tolerance &&
+					(oneBit || Math.abs(spacing - half) <= tolerance)
+				) {
+					add(edge.at, edge.bit);
+				} else if (
+					previous?.at !== midpoint ||
+					Math.abs(after - half) > tolerance
+				) {
+					flush();
+					midpoint = undefined;
+				}
+			}
+			if (midpoint === undefined && rows.length < maxRows) {
+				// With no boundary transition between them, edges one bit apart
+				// can both be midpoints. A half-bit-only stream is ambiguous.
+				if (previous && oneBit) {
+					add(previous.at, previous.bit);
+					if (rows.length < maxRows) add(edge.at, edge.bit);
+				} else if (!previous && firstEdgeIsMidpoint) {
+					add(edge.at, edge.bit);
+				}
+			}
+			previous = edge;
+		}
+		if (rows.length < maxRows) flush();
+		if (rows.length >= maxRows) break;
+	}
+	return rows;
+}
+
+function* lowPulses(
+	samples: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+) {
+	let falling = -1;
+	for (const edge of edges(samples, start, end, threshold)) {
+		if (!edge.bit) falling = edge.at;
+		else if (falling >= 0) yield { start: falling, end: edge.at };
+	}
+	// An incomplete low is not a pulse, but must still terminate the last slot.
+	if (falling >= 0 && !logic(samples, end - 1, threshold))
+		yield { start: falling, end };
+}
+
+export function decodeOneWire(
+	samples: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+	us: number,
+	maxRows = Infinity,
+): Decoded[] {
+	const rows: Decoded[] = [];
+	if (!Number.isFinite(us) || us <= 0 || us > 1) return rows;
+	for (const run of finiteRuns(samples, start, end)) {
+		let resetEnd: number | undefined;
+		let active = false;
+		let bitCount = 0;
+		let byte = 0;
+		let byteStart = 0;
+		let slot: { start: number; end: number } | undefined;
+		function closeSlot(until: number) {
+			if (!slot || rows.length >= maxRows) return;
+			const slotEnd = Math.max(slot.end + 1, slot.start + Math.ceil(60 / us));
+			if (slotEnd > until) {
+				active = false;
+				return;
+			}
+			if (!bitCount) byteStart = slot.start;
+			byte |= Number((slot.end - slot.start) * us < 15) << bitCount;
+			if (++bitCount === 8) {
+				rows.push({
+					start: byteStart,
+					end: slotEnd,
+					kind: "Byte",
+					detail: hex(byte),
+				});
+				bitCount = byte = 0;
+			}
+		}
+		function missingPresence(until: number) {
+			if (resetEnd === undefined || rows.length >= maxRows) return;
+			const deadline = resetEnd + Math.floor(60 / us) + 1;
+			if (until < deadline) return;
+			rows.push({
+				start: resetEnd,
+				end: deadline,
+				kind: "Presence missing",
+				detail: "No low within 60 µs of reset",
+			});
+			resetEnd = undefined;
+		}
+		for (const pulse of lowPulses(samples, run.start, run.end, threshold)) {
+			closeSlot(pulse.start);
+			slot = undefined;
+			missingPresence(pulse.start);
+			if (rows.length >= maxRows) return rows;
+			if (pulse.end === run.end) break;
+			const width = (pulse.end - pulse.start) * us;
+			if (width >= 480) {
+				resetEnd = pulse.end;
+				active = false;
+				bitCount = byte = 0;
+				rows.push({ ...pulse, kind: "Reset", detail: `${rounded(width)} µs` });
+			} else if (resetEnd !== undefined) {
+				const delay = (pulse.start - resetEnd) * us;
+				active = delay >= 15 && delay <= 60 && width >= 60 && width <= 240;
+				rows.push({
+					...pulse,
+					kind: active ? "Presence" : "Presence timing error",
+					detail: active
+						? `${rounded(width)} µs`
+						: `delay ${rounded(delay)} µs · width ${rounded(width)} µs`,
+				});
+				resetEnd = undefined;
+			} else if (active && width >= 1 && width <= 120) {
+				slot = pulse;
+			} else {
+				active = false;
+			}
+		}
+		closeSlot(run.end);
+		missingPresence(run.end);
+		if (rows.length >= maxRows) break;
+	}
+	return rows;
+}
+
+export type LinChecksum = "classic" | "enhanced";
+
+export function decodeLin(
+	samples: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+	period: number,
+	dataBytes: number,
+	checksum: LinChecksum,
+	maxRows = Infinity,
+): Decoded[] {
+	const rows: Decoded[] = [];
+	if (
+		!Number.isFinite(period) ||
+		period < 8 ||
+		!Number.isInteger(dataBytes) ||
+		dataBytes < 0 ||
+		dataBytes > 8
+	)
+		return rows;
+	for (const run of finiteRuns(samples, start, end)) {
+		const bitAt = (at: number) => logic(samples, Math.floor(at), threshold);
+		function readByte(from: number, before: number) {
+			// Start and stop are checked at their centers; find the next start
+			// from the preceding stop center so rounding does not skip an edge.
+			let at = from;
+			while (at < before && bitAt(at)) ++at;
+			const finish = Math.round(at + 10 * period);
+			if (at >= before || finish > run.end) return;
+			let value = 0;
+			for (let i = 0; i < 8; ++i) value |= bitAt(at + (i + 1.5) * period) << i;
+			const stopAt = Math.floor(at + 9.5 * period);
+			return {
+				value,
+				finish,
+				stopAt,
+				framed: !bitAt(at + 0.5 * period) && Boolean(bitAt(stopAt)),
+			};
+		}
+		let consumed = run.start;
+		for (const pulse of lowPulses(samples, run.start, run.end, threshold)) {
+			if (rows.length >= maxRows) return rows;
+			if (
+				pulse.start < consumed ||
+				pulse.end === run.end ||
+				pulse.end - pulse.start < 13 * period - 1
+			)
+				continue;
+			const headerEnd = Math.min(run.end, Math.ceil(pulse.start + 48 * period));
+			const sync = readByte(pulse.end, headerEnd);
+			if (!sync) continue;
+			const report = (finish: number, detail: string) => {
+				rows.push({ start: pulse.start, end: finish, kind: "LIN", detail });
+				consumed = finish;
+			};
+			let detail = "";
+			if (sync.finish - Math.round(10 * period) - pulse.end < period - 1)
+				detail = "break delimiter error";
+			else if (!sync.framed || sync.value !== 0x55)
+				detail = "sync error (expected 0x55, 8N1)";
+			if (detail) {
+				report(sync.finish, detail);
+				continue;
+			}
+			const pid = readByte(sync.stopAt, headerEnd);
+			if (!pid) continue;
+			const id = pid.value & 0x3f;
+			const p0 = (id ^ (id >> 1) ^ (id >> 2) ^ (id >> 4)) & 1;
+			const p1 = ~((id >> 1) ^ (id >> 3) ^ (id >> 4) ^ (id >> 5)) & 1;
+			detail = `ID ${hex(id)}`;
+			if (!pid.framed || pid.value !== (id | (p0 << 6) | (p1 << 7))) {
+				report(
+					pid.finish,
+					`${detail} · ${pid.framed ? "PID parity error" : "PID framing error"}`,
+				);
+				continue;
+			}
+			if (dataBytes === 0) {
+				report(pid.finish, `${detail} · header only`);
+				continue;
+			}
+			const model = id === 60 || id === 61 ? "classic" : checksum;
+			let sum = model === "enhanced" ? pid.value : 0;
+			const responseEnd = Math.min(
+				run.end,
+				Math.ceil(pid.finish + 14 * (dataBytes + 1) * period),
+			);
+			let read = pid;
+			for (let i = 0; i <= dataBytes; ++i) {
+				const next = readByte(read.stopAt, responseEnd);
+				if (!next) break;
+				read = next;
+				if (!read.framed) {
+					report(read.finish, `${detail} · response framing error`);
+					break;
+				}
+				if (i === dataBytes) {
+					const valid = (sum ^ 0xff) === read.value;
+					report(
+						read.finish,
+						`${detail} · ${model} checksum ${valid ? "OK" : `error (got ${hex(read.value)}, expected ${hex(sum ^ 0xff)})`}`,
+					);
+					break;
+				}
+				detail += ` ${hex(read.value)}`;
+				sum += read.value;
+				if (sum > 0xff) sum -= 0xff;
+			}
+		}
+	}
+	return rows;
+}
+
+export function decodeCan(
+	samples: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+	period: number,
+	dominantHigh: boolean,
+	maxRows = Infinity,
+): Decoded[] {
+	const rows: Decoded[] = [];
+	if (!Number.isFinite(period) || period < 8) return rows;
+	for (const run of finiteRuns(samples, start, end)) {
+		const bitAt = (at: number) =>
+			logic(samples, at, threshold) ^ Number(dominantHigh);
+		let idleStart = run.start;
+		let consumed = run.start;
+		for (const edge of edges(samples, run.start, run.end, threshold)) {
+			if (rows.length >= maxRows) return rows;
+			if ((edge.bit ^ Number(dominantHigh)) === 1) {
+				idleStart = edge.at;
+				continue;
+			}
+			if (edge.at < consumed || edge.at - idleStart < 11 * period - 1) continue;
+			const sof = edge.at;
+			let boundary = sof;
+			let scan = sof + 1;
+			let rawPrevious = 0;
+			let previous = -1;
+			let streak = 0;
+			let crc = 0;
+			let failure = "";
+			const report = (detail: string) => {
+				consumed = Math.min(run.end, Math.round(boundary));
+				rows.push({ start: sof, end: consumed, kind: "CAN classic", detail });
+			};
+			const raw = () => {
+				// Modest edge resynchronization around the nominal boundary;
+				// don't chase glitches or assume a transition in every cell.
+				const tolerance = period / 4;
+				while (scan < run.end && scan <= boundary + tolerance) {
+					const current = bitAt(scan);
+					if (rawPrevious && !current && Math.abs(scan - boundary) <= tolerance)
+						boundary = scan;
+					rawPrevious = current;
+					++scan;
+				}
+				if (Math.round(boundary + period) > run.end) return -1;
+				const bit = bitAt(Math.floor(boundary + 0.75 * period));
+				boundary += period;
+				return bit;
+			};
+			const stuff = () => {
+				if (streak !== 5) return true;
+				const bit = raw();
+				if (bit < 0) return false;
+				if (bit === previous) {
+					failure = "stuffing error";
+					return false;
+				}
+				previous = bit;
+				streak = 1;
+				return true;
+			};
+			const field = (count: number, feed = true) => {
+				if (failure) return -1;
+				let value = 0;
+				for (let i = 0; i < count; ++i) {
+					if (!stuff()) return -1;
+					const bit = raw();
+					if (bit < 0) return -1;
+					streak = bit === previous ? streak + 1 : 1;
+					previous = bit;
+					value = (value << 1) | bit;
+					if (feed) {
+						const feedback = (crc >> 14) ^ bit;
+						crc = ((crc << 1) & 0x7fff) ^ (feedback ? 0x4599 : 0);
+					}
+				}
+				return value;
+			};
+			if (field(1) !== 0) continue;
+			let id = field(11);
+			let remote = field(1);
+			const extended = field(1);
+			let reserved = 0;
+			if (extended === 1) {
+				const extension = field(18);
+				if (extension < 0) {
+					if (failure) report(failure);
+					continue;
+				}
+				id = (id << 18) | extension;
+				reserved = remote ^ 1; // Extended SRR must be recessive.
+				remote = field(1);
+			}
+			const fdf = field(1);
+			if (fdf === 1) {
+				report(
+					"CAN FD or invalid reserved bit; only classic frames are decoded",
+				);
+				continue;
+			}
+			if (extended === 1) reserved |= field(1);
+			const dlc = field(4);
+			if (
+				dlc < 0 ||
+				id < 0 ||
+				remote < 0 ||
+				extended < 0 ||
+				reserved < 0 ||
+				fdf < 0
+			) {
+				if (failure) report(failure);
+				continue;
+			}
+			let detail = `${extended ? "Extended" : "Standard"} ID ${hex(id, extended ? 8 : 3)} · DLC ${dlc}`;
+			if (remote) detail += " · remote request";
+			else {
+				if (dlc) detail += " ·";
+				for (let i = 0; i < Math.min(8, dlc); ++i) {
+					const byte = field(8);
+					if (byte < 0) break;
+					detail += ` ${hex(byte)}`;
+				}
+			}
+			const received = field(15, false);
+			if (received < 0 || !stuff()) {
+				if (failure) report(`${detail} · ${failure}`);
+				continue;
+			}
+			let form = reserved === 0;
+			const delimiter = raw();
+			const ack = raw();
+			const ackDelimiter = raw();
+			if (ackDelimiter < 0) continue;
+			form &&= delimiter === 1 && ackDelimiter === 1;
+			let eof = 0;
+			for (let i = 0; i < 7; ++i) {
+				const bit = raw();
+				if (bit < 0) break;
+				form &&= bit === 1;
+				++eof;
+			}
+			if (eof !== 7) continue;
+			report(
+				`${detail} · CRC ${received === crc ? "OK" : "error"} · ${ack ? "no ACK" : "ACK"}${form ? "" : " · form error"}`,
+			);
+		}
+	}
+	return rows;
+}

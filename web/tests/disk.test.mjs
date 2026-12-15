@@ -132,6 +132,20 @@ function mockStorage(t) {
 	};
 }
 
+test("alternating channels replay the applied trigger rather than the run's first source", async (t) => {
+	mockStorage(t);
+	const alternate = { source: 3, level: 0.35, falling: true };
+	const writer = await createRecording({ ...settings, alternate }, 10);
+	await writer.append({ ...frame, settings: { ...settings, ...alternate } });
+	await writer.finish();
+	const [stored] = await listRecordings();
+	const { settings: applied } = await readRecord(stored.id, 0);
+	assert.equal(applied.source, 3);
+	assert.equal(applied.level, 0.35);
+	assert.equal(applied.falling, true);
+	assert.equal(applied.alternate, undefined);
+});
+
 test("invalid caps and unavailable storage are reported before recording", async (t) => {
 	useIndexedDB(t, undefined);
 	for (const cap of [0, -1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {

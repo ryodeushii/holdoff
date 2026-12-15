@@ -1,0 +1,126 @@
+import "./tools.css";
+import { node } from "./dom.ts";
+
+export function tools(redraw: () => void) {
+	const dock = node("#dock");
+	const palette = node<HTMLDialogElement>("#palette");
+	const search = node<HTMLInputElement>("#command-search");
+	const results = node("#command-results");
+	const tabs = Array.from(
+		document.querySelectorAll<HTMLButtonElement>("[data-pane]"),
+	);
+	const panels = Array.from(dock.children).slice(1) as HTMLElement[];
+	function activate(id?: string) {
+		if (id && document.body.dataset.mode === "generator")
+			document
+				.querySelector<HTMLButtonElement>("nav [data-mode=bench]")
+				?.click();
+		dock.hidden = !id;
+		for (const tab of tabs)
+			tab.setAttribute("aria-pressed", String(tab.dataset.pane === id));
+		for (const panel of panels) panel.hidden = panel.id !== id;
+		dock.scrollTop = 0;
+		redraw();
+	}
+	for (const tab of tabs)
+		tab.onclick = () =>
+			activate(
+				tab.id && tab.getAttribute("aria-pressed") === "true"
+					? undefined
+					: tab.dataset.pane,
+			);
+	dock
+		.querySelector<HTMLButtonElement>("#dock-close")
+		?.addEventListener("click", () => activate());
+	const actions = [
+		["Events · Find edges, pulses, faults or sequences", "[data-pane=events]"],
+		["Measurements · Statistics, trends and masks", "[data-pane=lab]"],
+		["Display · Scale, filters and persistence", "[data-pane=processing]"],
+		["Math · Edit expression", "[data-pane=expressions]"],
+		["Notes · Annotate cursor or selection", "[data-pane=notes]"],
+		["Bench", "[data-mode=bench]"],
+		["Timeline · Record overview", "[data-mode=timeline]"],
+		["Compare · XY plot", "[data-mode=compare]"],
+		["Analyze · FFT and bus decoding", "[data-mode=analysis]"],
+		["Generator · Waveforms and sweeps", "[data-mode=generator]"],
+		["Inputs & trigger", "#setup"],
+		["History and recording", "#library"],
+		["Save · Session, plot and samples", "#save"],
+		["Open capture", "#open"],
+		["Device · Connection and installation", "#device"],
+		["Zoom to selection", "#zoom-region"],
+		["Fit full record", "#fit"],
+		["Toggle readings", "#panes"],
+		["Hold or clear reference", "#reference"],
+		["Undo input settings", "#undo"],
+		["Reset channel positions", "#reset"],
+		["Explore demo", "#demo"],
+	].map(([label, selector]) => {
+		const target = document.querySelector<HTMLButtonElement>(
+			`${selector.startsWith("[data-mode") ? "nav " : selector.startsWith("[data-pane") ? "#dock " : ""}${selector}`,
+		);
+		if (!target) throw new Error(selector);
+		return { label, target };
+	});
+	function filter() {
+		results.replaceChildren();
+		const terms = search.value.toLowerCase().trim().split(/\s+/);
+		for (const { label, target } of actions) {
+			if (!terms.every((term) => label.toLowerCase().includes(term))) continue;
+			const item = document.createElement("button");
+			item.textContent = label;
+			item.disabled =
+				target.disabled || !!target.closest("#record[hidden],#welcome[hidden]");
+			item.onclick = () => {
+				palette.close();
+				target.click();
+			};
+			results.append(item);
+		}
+		if (!results.childElementCount)
+			results.textContent = "No matching command.";
+	}
+	const open = () => {
+		search.value = "";
+		filter();
+		palette.showModal();
+		search.focus();
+	};
+	document.querySelector("#commands")?.addEventListener("click", open);
+	search.oninput = filter;
+	palette.onkeydown = (e) => {
+		const items = Array.from(
+			results.querySelectorAll<HTMLButtonElement>("button:enabled"),
+		);
+		const active = document.activeElement;
+		const index =
+			active instanceof HTMLButtonElement ? items.indexOf(active) : -1;
+		if (e.key === "Enter" && e.target === search) {
+			e.preventDefault();
+			items[0]?.click();
+		}
+		if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+			e.preventDefault();
+			const next = index + (e.key === "ArrowDown" ? 1 : -1);
+			(items[next] ?? search).focus();
+		}
+	};
+	window.addEventListener("keydown", (e) => {
+		if (
+			!(e.ctrlKey || e.metaKey) ||
+			e.key.toLowerCase() !== "k" ||
+			document.querySelector("dialog[open]") ||
+			(e.target instanceof Element &&
+				e.target.closest("input,textarea,select,[contenteditable]"))
+		)
+			return;
+		e.preventDefault();
+		open();
+	});
+	const readings = document.querySelector<HTMLButtonElement>("#panes");
+	if (readings)
+		readings.onclick = () => {
+			const hidden = document.body.classList.toggle("no-readings");
+			readings.setAttribute("aria-pressed", String(!hidden));
+		};
+}

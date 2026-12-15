@@ -1,14 +1,25 @@
 import profile from "./profile.json" with { type: "json" };
 
-export type Settings = {
-	channels: { enabled: boolean; volts: number; ac: boolean; probe: number }[];
+import { type TriggerMode, validateMode } from "./trigger.ts";
+export const positions = profile.positions;
+type Edge = { source: number; falling: boolean; level: number };
+
+export type Settings = Edge & {
+	channels: {
+		enabled: boolean;
+		volts: number;
+		ac: boolean;
+		probe: number;
+		position?: number;
+		bandwidth?: boolean;
+	}[];
+	pretrigger?: number;
+	mode?: TriggerMode;
 	timeUs: number;
 	samples: number;
-	source: number;
-	level: number;
-	falling: boolean;
 	auto: boolean;
 	roll?: boolean;
+	alternate?: Edge;
 };
 
 export const defaults: Settings = {
@@ -30,16 +41,54 @@ export const ranges = profile.ranges.map(({ volts }) => volts);
 export const times = profile.times.map(({ us }) => us);
 export const sampleDepths = profile.depths.map(({ samples }) => samples);
 
-export function triggerCode({ channels, source, level }: Settings): number {
-	const { volts, probe } = channels[source];
-	const { zero } = profile.ranges[ranges.indexOf(volts)];
+function zeroCode(volts: number, position = 128) {
+	const [low, center, high] = profile.ranges[ranges.indexOf(volts)].zero;
+	return position === 128 ? center : low + ((high - low) * position) / 255;
+}
+export function triggerCode({
+	channels,
+	source,
+	level,
+}: Pick<Settings, "channels" | "source" | "level">): number {
+	const { volts, probe, position } = channels[source];
+	const zero = zeroCode(volts, position);
 	return Math.round(zero + (level / (volts * probe)) * profile.counts);
 }
 
+function validateEdge(
+	channels: Settings["channels"],
+	{ source, falling, level }: Edge,
+	label: string,
+) {
+	if (
+		!Number.isInteger(source) ||
+		source < 0 ||
+		source >= channels.length ||
+		!channels[source].enabled
+	)
+		throw new Error(`${label} source must be an enabled channel.`);
+	if (typeof falling !== "boolean")
+		throw new Error(`Invalid ${label.toLowerCase()} slope.`);
+	const code = triggerCode({ channels, source, level });
+	if (!Number.isFinite(level) || code < 0 || code > 228)
+		throw new Error(`${label} level is outside the source channel's range.`);
+}
+
 export function validate(settings: Settings): void {
-	const { channels, timeUs, samples, source, falling, auto } = settings;
+	const { channels, timeUs, samples, source, auto, roll, alternate } = settings;
 	if (channels.length !== 4) throw new Error("Expected four channel settings.");
-	for (const { enabled, volts, ac, probe } of channels) {
+	for (const {
+		enabled,
+		volts,
+		ac,
+		probe,
+		position = 128,
+		bandwidth = false,
+	} of channels) {
+		if (!Number.isInteger(position) || position < 0 || position > 255)
+			throw new Error("Use a zero position from 0 to 255.");
+		if (typeof bandwidth !== "boolean")
+			throw new Error("Invalid bandwidth setting.");
 		if (typeof enabled !== "boolean" || typeof ac !== "boolean")
 			throw new Error("Invalid channel state or coupling.");
 		if (!ranges.includes(volts)) throw new Error("Unsupported voltage range.");
@@ -58,20 +107,25 @@ export function validate(settings: Settings): void {
 	if (!times.includes(timeUs)) throw new Error("Unsupported timebase.");
 	if (!sampleDepths.includes(samples))
 		throw new Error("Unsupported sample depth.");
-	if (
-		!Number.isInteger(source) ||
-		source < 0 ||
-		source >= channels.length ||
-		!channels[source].enabled
-	)
-		throw new Error("Trigger source must be an enabled channel.");
-	if (typeof falling !== "boolean" || typeof auto !== "boolean")
-		throw new Error("Invalid trigger slope or sweep.");
-	if (settings.roll && (auto || samples !== 4096 || timeUs !== 10000))
+	if (typeof auto !== "boolean") throw new Error("Invalid trigger sweep.");
+	if (roll && (auto || samples !== 4096 || timeUs !== 10000))
 		throw new Error("Roll requires 10 ms/div and 4,096 samples per block.");
-	const code = triggerCode(settings);
-	if (!Number.isFinite(settings.level) || code < 0 || code > 228)
-		throw new Error("Trigger level is outside the source channel's range.");
+	validateEdge(channels, settings, "Trigger");
+	if (!positions.includes(settings.pretrigger ?? 50))
+		throw new Error("Choose a supported pre-trigger percentage.");
+	if (settings.mode) {
+		if (roll || alternate)
+			throw new Error(
+				"Pulse and video require a single trigger source in Auto or Normal.",
+			);
+		validateMode(settings.mode, triggerCode(settings));
+	}
+	if (alternate) {
+		if (roll) throw new Error("Roll does not use alternating acquisitions.");
+		validateEdge(channels, alternate, "Alternate trigger");
+		if (source === alternate.source)
+			throw new Error("Choose a different channel for the alternate trigger.");
+	}
 }
 
 export function intervalUs(settings: Settings): number {
@@ -110,7 +164,7 @@ export function decode(
 		if (!enabled) continue;
 		// With three enabled inputs the missing channel still occupies its RAM byte.
 		const offset = stride === 4 ? ch : samples.length;
-		const { zero } = profile.ranges[ranges.indexOf(volts)];
+		const zero = zeroCode(volts, channels[ch].position);
 		const scale = (volts * probe) / profile.counts;
 		const values = new Float64Array(length);
 		if (first) values.fill(Number.NaN, 0, first);

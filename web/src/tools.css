@@ -1,0 +1,168 @@
+#dock {
+	border-block-end: 1px solid var(--edge);
+	background: var(--panel);
+	padding: 0 18px 10px;
+	overflow: auto;
+	max-height: 36dvh;
+	flex: none;
+	resize: vertical;
+	font-size: 13px;
+	scrollbar-gutter: stable;
+	min-height: 84px;
+}
+#dock > [hidden] {
+	display: none;
+}
+@media (min-width: 1031px) {
+	.transport > button {
+		padding-inline: 8px;
+	}
+	body[data-mode="bench"] main:has(#dock:not([hidden])) {
+		height: calc(100dvh - 78px);
+		min-height: 640px;
+	}
+	body[data-mode="bench"] #dock {
+		max-height: min(36dvh, max(170px, 100dvh - 560px));
+	}
+	body[data-mode="bench"] #dock:not([hidden]) ~ #record .work {
+		min-height: 260px;
+	}
+}
+body[data-mode="generator"] #dock {
+	display: none;
+}
+.dock-tabs,
+.event-actions,
+#add-note,
+#note-list > div {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.dock-tabs {
+	position: sticky;
+	top: 0;
+	background: var(--panel);
+	z-index: 2;
+	border-bottom: 1px solid var(--edge);
+	padding-block: 6px;
+	margin-bottom: 8px;
+}
+#dock-close,
+#event-prev {
+	margin-left: auto;
+}
+#event-fields {
+	border: 0;
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+}
+#event-fields legend {
+	font-weight: 600;
+	margin-bottom: 4px;
+	padding: 0;
+}
+.event-actions {
+	padding-top: 6px;
+	gap: 6px 12px;
+}
+.event-actions small {
+	color: var(--muted);
+	font-size: 12px;
+}
+#event-result {
+	color: var(--c3);
+}
+#dock button {
+	white-space: nowrap;
+}
+#palette {
+	width: min(540px, 94vw);
+	padding: 10px;
+	overflow: hidden;
+}
+#command-search,
+#note-text {
+	background: var(--base);
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	color: inherit;
+	font: inherit;
+	padding: 9px;
+	width: 100%;
+}
+#command-results {
+	display: grid;
+	max-height: 54dvh;
+	overflow: auto;
+	padding: 4px;
+	margin-top: 8px;
+}
+#command-results button {
+	text-align: left;
+	padding-block: 9px;
+}
+#add-note label {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex: 1;
+	white-space: nowrap;
+}
+#note-list {
+	padding-top: 8px;
+}
+#note-list button:first-child {
+	flex: 1;
+	text-align: left;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+body.no-readings .work aside {
+	display: none;
+}
+body.no-readings[data-mode="bench"] .work {
+	grid-template-columns: 1fr;
+}
+#record .work {
+	min-height: 240px;
+}
+#record .tools {
+	flex-wrap: wrap;
+	gap: 6px;
+}
+#record .tools select {
+	max-width: 145px;
+}
+#record .tools #region {
+	flex: 1 1 270px;
+	overflow-wrap: anywhere;
+}
+#record .bar {
+	flex-wrap: wrap;
+	min-height: 44px;
+	height: auto;
+	padding-block: 4px;
+	gap: 6px 10px;
+}
+@media (max-width: 680px) {
+	#dock {
+		max-height: 55dvh;
+		padding-inline: 10px;
+	}
+	.dock-tabs {
+		position: static;
+	}
+	#add-note label {
+		flex-wrap: wrap;
+	}
+	#record .tools #region {
+		flex-basis: 100%;
+	}
+	#dock button,
+	#record .tools button {
+		min-height: 40px;
+	}
+}

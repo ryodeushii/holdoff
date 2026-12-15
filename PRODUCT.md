@@ -56,7 +56,7 @@ Offer automatic signal detection and an explicit autoset preview. Keep the unpro
 
 ## Trigger roadmap
 
-Today, one input triggers a capture of all enabled channels on a shared time axis. Keep this as the default for measuring delay and phase between channels.
+One input triggers a capture of all enabled channels on a shared time axis. Keep this as the default for measuring delay and phase between channels. The [web controls](README.md#acquisition-controls) now offer alternating edge acquisitions and software event matching. Pulse, video, pre-trigger position, bandwidth limiting and hardware zero need 6204BD bench checks before promotion from experimental status. The list below defines acceptance criteria, not verified hardware capabilities.
 
 1. **Alternate triggering.** Give two unrelated signals independent trigger sources, levels and slopes. Label which source triggered each record. Never measure relative phase or delay between separately triggered records.
 2. **Pulse width and video.** Add pulse polarity, width and comparison controls, then video sync selection. [Hantek lists both modes and alternate triggering](https://www.hantek.com/products/detail/10164). Verify which conditions the 6204BD evaluates on the device before labeling them hardware triggers.
