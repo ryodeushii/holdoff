@@ -38,6 +38,7 @@ export type SavedComparison = ComparisonSettings & {
 	post: number;
 };
 export interface View {
+	xy?: [string, string];
 	comparison?: SavedComparison;
 	expression?: string;
 	processing?: unknown;
@@ -272,6 +273,17 @@ function unpack(s: ReturnType<typeof JSON.parse>, name: string): Frame {
 						Array.isArray(row) &&
 						row.length === size &&
 						row.every((v) => v === null || number(v)),
+				))
+		)
+			throw invalid;
+		if (
+			view.xy !== undefined &&
+			(!Array.isArray(view.xy) ||
+				view.xy.length !== 2 ||
+				!view.xy.every(
+					(label) =>
+						(label === "M" && view.math) ||
+						s.channels.some((ch: number) => label === `CH${ch}`),
 				))
 		)
 			throw invalid;

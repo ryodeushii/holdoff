@@ -219,6 +219,12 @@ Two nominal 1 kΩ resistors in series connected OUT to common ground. CH3 measur
 
 Subtracting the last direct CH4/CH3 gain at each matching frequency gave voltage ratios within 0.17% of the nominal 0.5. Replaying both recordings in the browser matched all nine points. The corrected CSV reproduced the independent gain and phase subtractions, and saving JSON preserved the original gains and ADC bytes. No −3 dB crossing was bracketed. The actual resistances and loading were not measured independently. The observed lag increased with frequency; the divider alone does not establish a calibrated phase reference.
 
+#### Diode clipping
+
+A small signal diode (reported as likely 1N4148) replaced the divider's lower resistor, cathode to ground. CH3 measured OUT and CH4 the anode. With a 1 kHz sine requested at 2 Vpp and zero offset, both inputs at 0.5 V/div DC ×1, a 16,384-sample record at 1.25 MS/s showed CH3 from −1.028 to +1.022 V and CH4 from −1.049 to +0.587 V. The positive peaks flattened without reaching the ADC limit. With a Hann window over the full record, H2–H10 THD estimates were 0.738% and 15.9% respectively. CH4's second harmonic was −17.0 dBc.
+
+The maximum sample-by-sample voltage difference across the nominal 1 kΩ resistor was 0.435 V, or about 0.435 mA. The minimum difference was −0.041 V. Channel mismatch, offset and quantization preclude a reverse leakage measurement here. After output stopped, both channels returned to idle with no resolved frequency.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.

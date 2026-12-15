@@ -224,7 +224,7 @@
           <button id="threshold" hidden aria-label="Adjust trigger level">T</button>
         </div>
       </section>
-      <section class="xy"><div class="title"><strong>XY plot</strong><span id="pair"></span></div><div class="graph"><canvas id="phase" aria-label="Second input voltage against first input voltage"></canvas></div></section>
+      <section class="xy"><div class="title"><strong>XY plot</strong><div id="pair"><label>X <select id="xy-x"></select></label><label>Y <select id="xy-y"></select></label></div></div><div class="graph"><canvas id="phase" aria-label="XY plot"></canvas></div></section>
       <div id="analysis"></div>
       <aside><div class="title"><strong>Measurements</strong><span id="extent">Visible range</span></div><div id="metrics"></div><div class="readout"><span>Time cursor</span><output id="cursor"></output></div></aside>
     </div>

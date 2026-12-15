@@ -578,16 +578,39 @@ export const baseline = recordedReference(
 		panning: () => pan,
 	},
 );
+const xSource = node<HTMLSelectElement>("#xy-x"),
+	ySource = node<HTMLSelectElement>("#xy-y");
+xSource.onchange = ySource.onchange = draw;
+let restoredAxes: View["xy"];
+function updateAxes() {
+	for (const [i, select] of [xSource, ySource].entries()) {
+		const preferred = restoredAxes?.[i] ?? select.value;
+		select.replaceChildren(
+			...labels.map((label, j) => new Option(`${label} (${units[j]})`, label)),
+		);
+		select.value = labels.includes(preferred)
+			? preferred
+			: (labels.find(
+					(label) => label !== (i ? xSource.value : ySource.value),
+				) ?? labels[0]);
+	}
+	restoredAxes = undefined;
+}
 function xy() {
 	const { ctx, w, h, line, text } = surface(phase);
 	const left = 58,
 		width = w - left - 23,
 		height = h - 52;
-	if (inputs < 2) {
-		text("Enable two inputs for XY", w / 2, h / 2, axis, "center");
+	if (data.length < 2) {
+		text("Enable another input or math for XY", w / 2, h / 2, axis, "center");
 		return;
 	}
-	const [[x0, x1], [y0, y1]] = limits;
+	const aIndex = xSource.selectedIndex,
+		bIndex = ySource.selectedIndex;
+	const xs = data[aIndex],
+		ys = data[bIndex];
+	const [x0, x1] = limits[aIndex],
+		[y0, y1] = limits[bIndex];
 	const x = (v: number) => left + (width * (v - x0)) / (x1 - x0);
 	const y = (v: number) => 18 + (height * (y1 - v)) / (y1 - y0);
 	for (let j = 0; j <= 8; j++) {
@@ -596,15 +619,28 @@ function xy() {
 		line(x(a), 18, x(a), h - 34, a === 0 ? "#665f54" : grid);
 		line(left, y(b), w - 23, y(b), b === 0 ? "#665f54" : grid);
 		if (j % 2 === 0) {
-			text(`${Number(a.toPrecision(3))}`, x(a), h - 16, colors[0], "center");
-			text(`${Number(b.toPrecision(3))}`, left - 10, y(b), colors[1], "right");
+			text(
+				`${Number(a.toPrecision(3))}`,
+				x(a),
+				h - 16,
+				colors[aIndex],
+				j === 8 ? "right" : "center",
+			);
+			text(
+				`${Number(b.toPrecision(3))}`,
+				left - 10,
+				y(b),
+				colors[bIndex],
+				"right",
+			);
 		}
 	}
 	ctx.fillStyle = "#bba9ff85";
 	for (let i = first; i < first + span; i++)
-		ctx.fillRect(x(data[0][i]) - 1, y(data[1][i]) - 1, 2, 2);
-	const px = x(data[0][cursor]),
-		py = y(data[1][cursor]);
+		ctx.fillRect(x(xs[i]) - 1, y(ys[i]) - 1, 2, 2);
+	const px = x(xs[cursor]),
+		py = y(ys[cursor]);
+	if (!Number.isFinite(px) || !Number.isFinite(py)) return;
 	ctx.strokeStyle = ink;
 	ctx.beginPath();
 	ctx.arc(px, py, 6, 0, 2 * Math.PI);
@@ -775,10 +811,7 @@ function setMath() {
 		if (labels.includes(moving)) target.value = moving;
 		if (volts?.channel === "M" && !math.value) volts = undefined;
 		voltage.value = volts ? String(volts.channel) : "";
-		node("#pair").textContent =
-			inputs >= 2
-				? `${labels[0]} (${units[0]}) × ${labels[1]} (${units[1]})`
-				: "";
+		updateAxes();
 		updateLevels();
 	}
 	draw();
@@ -852,8 +885,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 		labels = frame.channels.map((ch) => `CH${ch}`);
 		colors = frame.channels.map((ch) => palette[ch - 1]);
 		volts = view?.voltage;
-		node("#pair").textContent =
-			inputs >= 2 ? `${labels[0]} × ${labels[1]} · V` : "";
+		restoredAxes = view?.xy;
 		math.replaceChildren(new Option("Math off", ""));
 		for (const [a, la] of labels.entries())
 			for (const [b, lb] of labels.entries())
@@ -876,6 +908,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 }
 export function snapshot(includeReference = false): View {
 	return {
+		xy: data.length >= 2 ? [xSource.value, ySource.value] : undefined,
 		first,
 		span,
 		cursor,

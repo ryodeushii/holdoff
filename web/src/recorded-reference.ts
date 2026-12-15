@@ -100,7 +100,7 @@ export function recordedReference(
 			"aria-label",
 			visible()
 				? "Recorded comparison in volts. Drag to select, shift-drag to pan."
-				: "Second input voltage against first input voltage",
+				: "XY plot",
 		);
 		stop.disabled = !visible();
 		find.hidden = !visible();

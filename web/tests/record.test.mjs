@@ -102,6 +102,13 @@ test("session preserves applied pulse settings, clock quality and calibrated sca
 		);
 	}
 });
+test("XY axes restore a physical channel against math and reject absent signals", () => {
+	const save = (xy, math = view.math) =>
+		load(serialize(demo(), { ...view, xy, math }), "xy.json");
+	assert.deepEqual(save(["CH4", "M"]).view.xy, ["CH4", "M"]);
+	assert.throws(() => save(["CH4", "M"], ""), /Invalid/);
+	assert.throws(() => save(["CH1", "CH4"]), /Invalid/);
+});
 test("offline session restores voltage gaps, raw view bytes, math and one-past-end cursors", () => {
 	const frame = demo();
 	frame.values[0][0] = NaN;

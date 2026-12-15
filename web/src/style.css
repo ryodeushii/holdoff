@@ -375,6 +375,19 @@ main:not(.selected) .boundaries,
 .xy {
 	display: none;
 }
+.xy .title {
+	flex-wrap: wrap;
+	gap: 4px;
+}
+#pair:not([hidden]) {
+	display: flex;
+	gap: 10px;
+	font: 12px var(--mono);
+}
+:where(#pair) select {
+	max-width: 11ch;
+	font: inherit;
+}
 #metrics {
 	min-height: 0;
 	display: grid;
@@ -1511,9 +1524,6 @@ dialog :is(#level, #alternate-level),
 	}
 	#record .work > :is(.scope, .xy, aside) {
 		flex: none;
-	}
-	body:not([data-mode="bench"]) .xy .title span {
-		max-width: 50%;
 	}
 	.transport,
 	.notice {
