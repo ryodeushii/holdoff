@@ -5,6 +5,8 @@
 			<option value="edge">Edge</option>
 			<option value="pulse">Pulse width</option>
 			<option value="period">Period outside limits</option>
+			<option value="bounce">Contact bounce</option>
+			<option value="settling">Analog settling</option>
 			<option value="logic">Logic</option>
 			<option value="sequence">Timed sequence</option>
 			<option value="window">Window</option>
@@ -20,10 +22,31 @@
 			<option value="or">Either edge (OR)</option>
 		</select>
 	</label>
-	<label data-event-for="edge pulse period logic sequence window runt timeout">
+	<label data-event-for="edge pulse period logic sequence window runt timeout bounce settling">
 		<span id="event-channel-label">Input</span>
 		<select id="event-channel" disabled><option value="">No inputs</option></select>
 	</label>
+	<label data-event-for="bounce settling" hidden>Direction<select id="event-direction"><option value="both">Both</option><option value="rising">Rising</option><option value="falling">Falling</option></select></label>
+	<label data-event-for="bounce" hidden>Wiring<select id="event-wiring"><option value="low">Active low</option><option value="high">Active high</option></select></label>
+	<label data-event-for="bounce" hidden>Low (V)<input id="event-contact-low" type="number" step="any" value="0.6"></label>
+	<label data-event-for="bounce" hidden>High (V)<input id="event-contact-high" type="number" step="any" value="1.6"></label>
+	<label data-event-for="settling" hidden>Start input<select id="event-source"><option value="0">Same input</option><option value="1">CH1</option><option value="2">CH2</option><option value="3">CH3</option><option value="4">CH4</option></select></label>
+	<label data-event-for="settling" hidden>Start level (V)<input id="event-step" type="number" step="any" value="1"></label>
+	<label data-event-for="settling" hidden>Target<select id="event-estimate"><option value="tail">Stable tail</option><option value="fixed">Fixed voltage</option></select></label>
+	<label data-event-for="tail" hidden>Tail (µs)<input id="event-tail" type="number" step="any" value="50"></label>
+	<label data-event-for="fixed" hidden>Target (V)<input id="event-target" type="number" step="any" value="2"></label>
+	<label data-event-for="settling" hidden>Tolerance unit<select id="event-unit"><option value="V">Volts</option><option value="%">% of step</option></select></label>
+	<label data-event-for="settling" hidden>Tolerance (±)<input id="event-band" type="number" step="any" value="0.1"></label>
+	<label data-event-for="settling" hidden>Stay in band<select id="event-strict"><option value="window">Stable window</option><option value="end">To end of step</option></select></label>
+	<label data-event-for="bounce" hidden>Stable window (µs)<input id="event-contact-hold" type="number" step="any" value="5000"></label>
+	<label data-event-for="settling" hidden>Stable window (µs)<input id="event-step-hold" type="number" step="any" value="100"></label>
+	<label data-event-for="bounce" hidden>Ignore below (µs)<input id="event-glitch" type="number" min="0" step="any" value="0"></label>
+	<label data-event-for="bounce" hidden>Max reversals<input id="event-reversals" type="number" min="0" value="10"></label>
+	<label data-event-for="bounce" hidden>Max break (µs)<input id="event-break-limit" type="number" min="0" step="any" value="2000"></label>
+	<label data-event-for="bounce settling" hidden>Max settling (µs)<input id="event-settle-limit" type="number" min="0" step="any" value="5000"></label>
+	<label data-event-for="bounce settling" hidden>Search for<select id="event-verdict"><option value="all">Confirmed</option><option value="fault">Failures only</option></select></label>
+	<p class="event-editor-hint" data-event-for="bounce" hidden>Time from first contact to final entry. Each extra edge counts as one reversal. Leave filtering at 0 to see all resolved glitches. Allow enough capture time for the stable window after the last bounce.</p>
+	<p class="event-editor-hint" data-event-for="settling" hidden>Measure from a threshold crossing to entry into the target band. The stable window confirms entry; it does not add to settling time. Use a simultaneous reference for an independent start.</p>
 	<label data-event-for="edge period logic sequence">
 		Edge
 		<select id="event-edge">

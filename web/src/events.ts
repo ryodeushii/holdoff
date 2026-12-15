@@ -5,6 +5,13 @@ import {
 	validateProtocolCondition,
 } from "./protocol-events.ts";
 import type { Frame } from "./record.ts";
+import {
+	describeTransient,
+	type Transient,
+	type TransientSpec,
+	transientMatches,
+	validateTransient,
+} from "./transient.ts";
 
 type Channel = 1 | 2 | 3 | 4;
 type Threshold = { channel: Channel; level: number };
@@ -18,6 +25,7 @@ type Width =
 	| ({ comparison: "range" } & TimeRange);
 
 export type Condition =
+	| TransientSpec
 	| ({ kind: "edge" } & Edge)
 	| ({ kind: "pulse"; polarity: Polarity; width: Width } & Threshold)
 	| ({ kind: "period" } & Edge & TimeRange)
@@ -30,7 +38,12 @@ export type Condition =
 	| ProtocolCondition;
 
 /** A half-open interval of sample indices in a single frame. */
-export type Match = { start: number; end: number; detail?: string };
+export type Match = {
+	start: number;
+	end: number;
+	detail?: string;
+	transient?: Transient;
+};
 
 export function validateCondition(
 	c: Condition,
@@ -72,6 +85,10 @@ export function validateCondition(
 	}
 
 	switch (c.kind) {
+		case "bounce":
+		case "settling":
+			validateTransient(c, channel);
+			break;
 		case "protocol":
 			validateProtocolCondition(c, channel);
 			break;
@@ -124,6 +141,9 @@ function stateText(input: Level) {
 
 export function describeCondition(c: Condition): string {
 	switch (c.kind) {
+		case "bounce":
+		case "settling":
+			return describeTransient(c);
 		case "protocol":
 			return describeProtocol(c);
 		case "edge":
@@ -199,6 +219,8 @@ export function matches(
 	if (!(limit > 0)) return [];
 	const c = condition;
 	if (c.kind === "protocol") return protocolMatches(frame, c, limit);
+	if (c.kind === "bounce" || c.kind === "settling")
+		return transientMatches(frame, c, limit);
 	const result: Match[] = [];
 	const { us } = frame;
 	const firstChannel = "first" in c ? c.first.channel : c.channel;

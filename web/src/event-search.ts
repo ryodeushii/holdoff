@@ -10,6 +10,7 @@ import {
 import type { playback } from "./playback.ts";
 import { physicalChannels, uartUndersampled } from "./protocol-events.ts";
 import type { Frame } from "./record.ts";
+import { transientPanel } from "./transient-panel.ts";
 import { selectInterval } from "./workspace.ts";
 
 export function eventSearch(
@@ -30,7 +31,9 @@ export function eventSearch(
 		searching = false,
 		busy = false,
 		available = false;
+	const panel = transientPanel(deck);
 	const editor = eventEditor(query, () => {
+		panel.clear();
 		last = undefined;
 		cancel();
 		refresh();
@@ -45,18 +48,29 @@ export function eventSearch(
 		const description = node("#event-description");
 		previous.disabled = next.disabled = true;
 		run.disabled = true;
+		let condition: Condition | undefined;
 		try {
-			const condition = editor.read();
+			condition = editor.read();
 			const protocol = condition.kind === "protocol";
 			validateCondition(condition, protocol ? physicalChannels : channels);
 			description.textContent = describeCondition(condition);
+			if (
+				frame &&
+				(condition.kind === "bounce" || condition.kind === "settling") &&
+				condition.holdUs > (frame.values[0].length - 1) * frame.us
+			)
+				description.textContent +=
+					" · Stable window exceeds this capture. Increase depth or shorten the window.";
 			if (frame && !busy) {
 				// Protocol wiring can differ between retained captures.
 				if (protocol) previous.disabled = next.disabled = false;
 				try {
 					validateCondition(condition, frame.channels);
 					previous.disabled = next.disabled = false;
-					if (protocol && uartUndersampled(condition, frame.us))
+					if (
+						condition.kind === "protocol" &&
+						uartUndersampled(condition, frame.us)
+					)
 						description.textContent +=
 							" · This capture has fewer than four samples per UART bit.";
 				} catch {
@@ -75,6 +89,13 @@ export function eventSearch(
 			description.textContent =
 				error instanceof Error ? error.message : String(error);
 		}
+		panel.update(
+			condition?.kind === "bounce" || condition?.kind === "settling"
+				? condition
+				: undefined,
+			frame,
+			!next.disabled,
+		);
 	}
 	function show(match: Match, c: Condition, source: Frame, label: string) {
 		last = match;
@@ -91,6 +112,8 @@ export function eventSearch(
 					: `${time(match.start)} µs${delay}`;
 		result.textContent = `${label} · ${source.name} · ${location}${match.detail ? ` · ${match.detail}` : ""}`;
 		selectInterval(match.start, match.end);
+		if (match.transient && (c.kind === "bounce" || c.kind === "settling"))
+			panel.show(source, c, match.transient);
 	}
 	async function search(backwards: boolean) {
 		if (searching) {

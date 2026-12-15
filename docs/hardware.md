@@ -104,6 +104,15 @@ With the CH4 compensation signal at 0.5 V/div and a rising threshold of 0.5 V, *
 
 A 26-frame run reported a constant estimated amplitude of 2.132505 V with zero spread. Switching to period jitter retained all 26 observations. This tests histogram averaging and frame retention, not absolute voltage accuracy or oscillator stability. The 0.8 µs sampling interval, noise and interpolation all affect the timing estimate.
 
+### Transient analysis checks
+
+With CH3 and CH4 enabled at 200 µs/div, 16,384 samples, CH4 rising at 0.5 V, the sample interval was 0.8 µs. The compensation signal provided repeated edges, not mechanical bounce.
+
+- Digital thresholds 0.6/1.6 V and 100 µs stability: 23 frames yielded 299 confirmed transitions in each direction and 23 incomplete final transitions. No reversals were resolved. Selecting a result returned to its source frame.
+- Analog start 1 V, 50 µs tail, ±0.1 V and 100 µs stability: one frame had 22 resolved and five incomplete observations. The last rising step had an estimated target of 2.116439 V. The short falling step at 13,048.8 µs could not confirm stability. With a deliberately tight zero-duration limit, live failure search stopped on a measured 0.8 µs settling interval. This is one sample, not a measurement of the actual analog rise time.
+
+A generated CSV with 100 presses and 100 releases separated 3 ms bounce from a 5 ms confirmation window. A 2.5 ms limit flagged every simulated press and no release. Real switch bounce, slow steps and absolute noise performance still need independent bench evidence.
+
 ### Pre-trigger placement
 
 With CH4 rising at 0.5 V, the browser captured 4,096 samples at 10%, 25%, 50%, 75% and 90% pre-trigger. Each step moved the observed crossing in the requested direction. The table shows how many samples the first crossing of 0.5 V near T preceded `floor(samples × percent / 100)`. The last row used 10%, 50% and 90% only.

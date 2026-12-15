@@ -395,7 +395,7 @@ export type TrendSummary = {
 	outliers: ReadonlySet<TrendPoint>;
 };
 
-function quantile(sorted: readonly number[], fraction: number) {
+export function quantile(sorted: readonly number[], fraction: number) {
 	const index = (sorted.length - 1) * fraction;
 	const i = Math.floor(index);
 	return sorted[i] + (sorted[Math.ceil(index)] - sorted[i]) * (index - i);
@@ -587,7 +587,7 @@ export function trendRows(
 	]);
 }
 
-function csvField(value: string | number | undefined) {
+export function csvField(value: string | number | undefined) {
 	if (typeof value !== "string") return value ?? "";
 	const safe = /^\s*[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
 	return `"${safe.replaceAll('"', '""')}"`;

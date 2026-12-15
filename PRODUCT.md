@@ -10,7 +10,7 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 
 ## Web release priorities
 
-**Next milestone: automatic bounce and settling analysis.** Start with keyboard switches, then apply the same measurement and evidence workflow to other digital contacts and analog transients. See [Transient and settling analysis](#transient-and-settling-analysis). Follow it with [general fault capture and workstation improvements](#general-fault-capture-and-workstation-improvements). These are planned capabilities, not release claims.
+**Next milestone: [general fault capture](#general-fault-capture-and-workstation-improvements).** [Transient and settling analysis](#transient-and-settling-analysis) is available in Events. Real contact and independent analog qualification remain open.
 
 1. **Verify acquisition on the 6204BD.** Start with CH3 generator loopback and CH4 compensation. Check alternating sources, pulse width and pre-trigger position against known signals. Test hardware zero and bandwidth limiting, then video sync with a suitable source. Investigate faster timebases and whether fewer inputs allow deeper records. Document measured limits by input count.
 2. **Make routine adjustments direct.** [Direct input ranges, a draggable trigger and engineering-unit entry](README.md#acquisition-controls) are available. Bench remembers the readings pane layout. Continue checking touch controls and layout stability during live updates.
@@ -96,6 +96,8 @@ One input triggers a capture of all enabled channels on a shared time axis. Keep
 Show a plain-language summary of the active condition and distinguish **hardware trigger**, **live software match** and **history search**. Start with software matching for logic and sequences unless device support is verified. Software can miss events between acquisitions. Never match across a gap or treat missing samples as evidence that a timeout elapsed.
 
 ## Transient and settling analysis
+
+[Contact bounce and Analog settling](README.md#events) support live search, history characterization, comparison summaries and per-event CSV. [CH4 checks](docs/hardware.md#transient-analysis-checks) verify edge handling and stopping, not a physical switch. Estimate the target from each step’s final interval or use a selected stable plateau as a fixed target.
 
 Answer two questions: **How long did the signal take to settle? What did it do before it settled?** Use the same analysis on live captures and saved records. Start with a digital contact preset and an analog step preset. Keep threshold choices, units and direction visible. Never alter the original samples.
 

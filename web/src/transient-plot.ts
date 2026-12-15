@@ -1,0 +1,124 @@
+import type { Frame } from "./record.ts";
+import {
+	duration,
+	fmt,
+	type Transient,
+	type TransientSpec,
+	transitionLabel,
+	verdict,
+} from "./transient.ts";
+
+export function evidencePlot(
+	root: HTMLElement,
+	frame: Frame,
+	c: TransientSpec,
+	t: Transient,
+) {
+	const values = frame.values[frame.channels.indexOf(c.channel)];
+	const canvas = document.createElement("canvas");
+	const text = document.createElement("div");
+	const elapsed = duration(t, frame.us);
+	const time = (sample: number) => `${fmt(sample * frame.us)} µs`;
+	const facts = [
+		`${transitionLabel(c, t.rising)} · ${t.reason ?? verdict(t, c, frame.us)}`,
+		`Start ${time(t.start)}`,
+	];
+	if (t.settled !== undefined && elapsed !== undefined)
+		facts.push(`Settled ${time(t.settled)} (Δ ${fmt(elapsed)} µs)`);
+	if (t.confirmed !== undefined) facts.push(`Confirmed ${time(t.confirmed)}`);
+	if (t.reversals !== undefined) facts.push(`${t.reversals} reversals`);
+	if (t.longestUs !== undefined)
+		facts.push(`Longest break ${fmt(t.longestUs)} µs`);
+	if (t.shortestUs !== undefined)
+		facts.push(`Shortest pulse ${fmt(t.shortestUs)} µs`);
+	if (t.excluded) facts.push(`${t.excluded} filtered`);
+	if (t.target !== undefined && t.band !== undefined)
+		facts.push(`Target ${fmt(t.target)} ±${fmt(t.band)} V`);
+	if (t.overshoot !== undefined && t.undershoot !== undefined)
+		facts.push(
+			`Overshoot ${fmt(t.overshoot)} V · undershoot ${fmt(t.undershoot)} V`,
+		);
+	if (t.ringCount !== undefined)
+		facts.push(`Ringing ${t.ringCount} · late excursions ${t.late ?? 0}`);
+	if (
+		t.noiseStart !== undefined &&
+		t.noiseEnd !== undefined &&
+		t.rms !== undefined &&
+		t.pkpk !== undefined
+	)
+		facts.push(
+			`Noise [${time(t.noiseStart)}, ${time(t.noiseEnd)}) · AC RMS ${fmt(t.rms)} V · p-p ${fmt(t.pkpk)} V`,
+		);
+	facts.push(`CH${c.channel} · ${fmt(frame.us)} µs/sample`);
+	text.textContent = facts.join("  ·  ");
+	root.replaceChildren(text, canvas);
+	canvas.setAttribute("aria-label", `Raw signal. ${text.textContent}`);
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return;
+	const width = Math.max(300, canvas.clientWidth),
+		height = 112;
+	const scale = devicePixelRatio;
+	canvas.width = width * scale;
+	canvas.height = height * scale;
+	ctx.scale(scale, scale);
+	const start = Math.max(
+		0,
+		t.start - Math.max(2, Math.ceil((t.end - t.start) * 0.08)),
+	);
+	const last = t.end - 1;
+	const x = (i: number) =>
+		8 + ((width - 16) * (i - start)) / Math.max(1, last - start);
+	const low = c.kind === "bounce" ? c.low : (t.target ?? NaN) - (t.band ?? 0);
+	const high = c.kind === "bounce" ? c.high : (t.target ?? NaN) + (t.band ?? 0);
+	let min = Number.isFinite(low) ? low : Infinity,
+		max = Number.isFinite(high) ? high : -Infinity;
+	for (let i = start; i <= last; i++)
+		if (Number.isFinite(values[i])) {
+			min = Math.min(min, values[i]);
+			max = Math.max(max, values[i]);
+		}
+	const y = (v: number) =>
+		max === min ? 63 : height - 10 - ((v - min) * (height - 40)) / (max - min);
+	const style = getComputedStyle(root);
+	const color = (key: string) => style.getPropertyValue(key);
+	if (Number.isFinite(low) && Number.isFinite(high)) {
+		ctx.fillStyle = color("--muted");
+		ctx.globalAlpha = 0.16;
+		ctx.fillRect(0, y(high), width, Math.max(1, y(low) - y(high)));
+		ctx.globalAlpha = 1;
+	}
+	ctx.strokeStyle = color("--c3");
+	ctx.lineWidth = 1.5;
+	ctx.beginPath();
+	let connected = false;
+	for (let i = start; i <= last; i++) {
+		if (!Number.isFinite(values[i])) {
+			connected = false;
+			continue;
+		}
+		if (connected) ctx.lineTo(x(i), y(values[i]));
+		else ctx.moveTo(x(i), y(values[i]));
+		connected = true;
+	}
+	ctx.stroke();
+	ctx.lineWidth = 1;
+	const markers = new Map<number, string>([[t.start, "Start"]]);
+	if (t.settled !== undefined)
+		markers.set(
+			t.settled,
+			t.settled === t.start ? "Start = settled" : "Settled",
+		);
+	if (t.confirmed !== undefined) markers.set(t.confirmed, "Confirmed");
+	let right = 0;
+	for (const [sample, label] of markers) {
+		ctx.fillStyle = ctx.strokeStyle = color("--muted");
+		ctx.beginPath();
+		ctx.moveTo(x(sample), 22);
+		ctx.lineTo(x(sample), height);
+		ctx.stroke();
+		const w = ctx.measureText(label).width;
+		const left = Math.max(right, Math.min(x(sample), width - w - 4));
+		if (left + w <= width) ctx.fillText(label, left, 14);
+		right = left + w + 8;
+	}
+}

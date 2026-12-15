@@ -1,3 +1,4 @@
+import type { VisitHistory } from "./audit.ts";
 import { describe, describeInputs } from "./controls.ts";
 import { type RecordingInfo, readRecord } from "./disk.ts";
 import { node } from "./dom.ts";
@@ -69,7 +70,9 @@ export function playback(
 	const pins = new Map<number, RawRecord>();
 	const faults = node<HTMLSelectElement>("#faults");
 	const retained: { record: RawRecord; sample: number }[] = [];
+	let historyRevision = 0;
 	function resetFaults(source?: RecordingInfo) {
+		historyRevision++;
 		retained.length = 0;
 		faults.replaceChildren(new Option("Failures", ""));
 		for (const { index, sample } of source?.faults ?? [])
@@ -295,7 +298,7 @@ export function playback(
 		current = frame;
 		render(decodeFrame(frame), true);
 	};
-	bindAudit(async (visit, progress) => {
+	const visitHistory: VisitHistory = async (visit, progress) => {
 		if (busy) throw Error("Stop acquisition before checking history.");
 		if (bookmarks.value)
 			throw Error("Return to history before checking records.");
@@ -314,7 +317,8 @@ export function playback(
 			}
 		}
 		return true;
-	});
+	};
+	bindAudit(visitHistory);
 	// Read one frame at a time. Any transport action invalidates an in-flight search.
 	async function find<T>(
 		match: (frame: Frame, first: boolean) => T | undefined,
@@ -352,6 +356,16 @@ export function playback(
 	return {
 		controls,
 		find,
+		visitHistory,
+		historySource: () => historyRevision,
+		async inspect(i: number) {
+			if (busy) return false;
+			if (imported) {
+				if (bookmarks.value) returnToHistory();
+				return true;
+			}
+			return seek(i);
+		},
 		pause,
 		push,
 		latest,

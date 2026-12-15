@@ -150,9 +150,24 @@ The channel selector in the transport bar shows volts per division at the probe 
 
 Open **Measurements → Signal quality** to check the selected interval or visible range before display processing. Each input shows missing samples and, when available, the count near either ADC rail and estimated millivolts per code at the probe. A flat trace with only one code cannot establish the step size. Near-rail samples suggest possible clipping; zero hits do not prove accuracy. Plot exports include this information for raw captures.
 
+### Events
+
 **Events** searches captured samples. Choose a condition, then use Previous or Next to search history, or run until a software match. Live search uses Auto or untriggered Roll. It can miss events between acquisitions. A sequence must fit within one record; missing data never counts toward a timeout.
 
 **Period outside limits** finds early or late cycles. Choose the input, edge direction and voltage threshold, then enter the shortest and longest acceptable periods in µs. A period exactly on either limit is acceptable. The result reports the interpolated time between consecutive crossings. The highlighted samples bracket both crossings, so the selected interval can be slightly longer. Gaps and record boundaries reset the search.
+
+**Contact bounce** measures switches and relay contacts. Select the input and wiring (active low means pressing pulls the signal low). Set thresholds between the observed rails. The state changes at or below Low and at or above High. Each extra edge after first contact counts as a reversal. **Ignore below** excludes closed pulses strictly shorter than the chosen width. Start at zero and compare against the original trace before filtering.
+
+- Leave room for the entire transient plus the stable window in one capture. A contact that returns for the last time 3 ms after the first edge and stays there for 5 ms has **3 ms bounce**, confirmed after 8 ms. A reading of zero means no bounce resolved at this sample interval.
+- **Failures only** finds confirmed events exceeding any limit: settling time, reversal count or longest temporary return to the original state. **Run until match** checks each acquired frame. It cannot catch activity between frames.
+- **Analyze history** checks all transitions in stopped history, the open recording or the imported trace, regardless of the search filter. Inspect an event to see the raw waveform, thresholds, timing markers and residual noise. **Keep summary** holds one comparison in this tab. The optional debounce estimate adds your margin to the observed worst duration for each direction. It does not bound future bounce.
+- **Save events CSV** includes settings, frame and sample indices, available USB timestamps, exclusions and incomplete observations. Statistics exclude unresolved events. The scan stops without a partial report above 32,768 observations. Save the original recording separately.
+
+**Analog settling** measures from a threshold crossing on the same input or a simultaneous reference. Choose a fixed target or average the final **Tail** interval of each step. An estimated tail must fit entirely inside the tolerance band. Percentage tolerance uses the difference between the target and the measured sample immediately before the start. Use a separate reference when a slow edge would give a misleading baseline.
+
+- To use a known plateau, stop capture, select it on the trace and choose **Use selection as target**. Set a voltage tolerance first. The app rejects gaps or samples outside that tolerance around the mean. It copies the mean into the fixed target; later cursor moves do not change it.
+- Same-input detection requires a dwell on the new side before rearming. A separate reference uses selected edges to delimit steps. **Stable window** finds the first sustained entry and counts later excursions. **To end of step** requires a final uninterrupted interval. A gap cannot establish a pass.
+- The shaded band shows the accepted range. Ringing counts alternations between opposite out-of-band excursions after reaching the target, not full cycles. AC RMS removes the mean. Both noise estimates use the labeled sample interval, excluding its right endpoint. These measurements include instrument noise.
 
 Choose a protocol byte to search UART 8N1, SPI MOSI/MISO or I²C data and address bytes. Select the physical inputs and decoder settings. The match selects the decoded interval; an incomplete transaction across a gap does not match.
 

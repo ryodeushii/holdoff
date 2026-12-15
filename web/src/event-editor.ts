@@ -18,6 +18,7 @@ export function eventEditor(
 	}
 	const kind = field<HTMLSelectElement>("kind");
 	const logic = field<HTMLSelectElement>("logic");
+	const estimate = field<HTMLSelectElement>("estimate");
 	const comparison = field<HTMLSelectElement>("width-comparison");
 	const channel = field<HTMLSelectElement>("channel");
 	const otherChannel = field<HTMLSelectElement>("other-channel");
@@ -48,6 +49,7 @@ export function eventEditor(
 		if (mode === "pulse")
 			detail = comparison.value === "range" ? "width-range" : "single-width";
 		const visible = [mode];
+		if (mode === "settling") visible.push(estimate.value);
 		if (mode === "protocol") {
 			detail = protocol.value;
 			const match =
@@ -92,6 +94,38 @@ export function eventEditor(
 		const mode = kind.value as Condition["kind"];
 		const input = Number(channel.value) as Channel;
 		const secondInput = Number(otherChannel.value) as Channel;
+		if (mode === "bounce" || mode === "settling") {
+			const base = {
+				channel: input,
+				direction: choice<"rising" | "falling" | "both">("direction"),
+				maxUs: number("settle-limit"),
+				faultsOnly: choice("verdict") === "fault",
+			};
+			if (mode === "bounce")
+				return {
+					...base,
+					kind: mode,
+					low: number("contact-low"),
+					high: number("contact-high"),
+					activeLow: choice("wiring") === "low",
+					holdUs: number("contact-hold"),
+					glitchUs: number("glitch"),
+					maxReversals: number("reversals"),
+					maxBreakUs: number("break-limit"),
+				};
+			return {
+				...base,
+				kind: mode,
+				source: Number(choice("source")) || input,
+				level: number("step"),
+				target: estimate.value === "tail" ? null : number("target"),
+				tailUs: estimate.value === "tail" ? number("tail") : 0,
+				tolerance: number("band"),
+				percent: choice("unit") === "%",
+				strict: choice("strict") === "end",
+				holdUs: number("step-hold"),
+			};
+		}
 		switch (mode) {
 			case "edge":
 				return { kind: mode, ...edge(input) };
@@ -272,6 +306,7 @@ export function eventEditor(
 		if (!(event.target instanceof HTMLSelectElement)) return;
 		if (
 			event.target === kind ||
+			event.target === estimate ||
 			event.target === logic ||
 			event.target === comparison ||
 			event.target === protocol ||

@@ -1,3 +1,49 @@
+#transients {
+	border-top: 1px solid var(--edge);
+	margin-top: 8px;
+	line-height: 1.65;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+#transients [hidden] {
+	display: none;
+}
+#transient-held,
+#transient-status {
+	color: var(--muted);
+}
+#transient-summary > div,
+#transient-plot:not(:empty) {
+	padding: 6px 0;
+}
+#transient-plot canvas {
+	display: block;
+	width: 100%;
+	height: 112px;
+	background: var(--base);
+}
+#transient-list {
+	min-width: 0;
+	flex: 1;
+	max-width: 660px;
+}
+#debounce-margin {
+	width: 9ch;
+}
+#transients :is(input, select) {
+	font: inherit;
+	background: var(--base);
+	color: inherit;
+	min-height: 34px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	padding: 4px;
+}
+@media (pointer: coarse) {
+	#transients :is(input, select, button) {
+		min-height: 44px;
+	}
+}
 .event-editor {
 	display: flex;
 	flex-wrap: wrap;

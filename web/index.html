@@ -53,6 +53,24 @@
       <fieldset id="event-fields"><legend>Software condition</legend><div id="event-query"></div></fieldset>
       <div class="event-actions"><span id="event-description"></span><button id="event-prev">Previous</button><button id="event-next">Find next</button><button id="event-arm" class="primary">Run until match</button></div>
       <div class="event-actions"><small>Search raw samples in each record. Auto capture can miss events between records.</small><output id="event-result" role="status"></output></div>
+      <section id="transients" hidden aria-label="Transient characterization">
+        <div class="event-actions">
+          <button id="transient-scan">Analyze history</button>
+          <button id="transient-target" hidden>Use selection as target</button>
+          <button id="transient-save" disabled>Save events CSV</button>
+          <button id="transient-pin" disabled>Keep summary</button>
+          <label id="margin-control">Debounce margin (µs) <input id="debounce-margin" type="number" step="any" min="0" placeholder="Optional"></label>
+        </div>
+        <div id="transient-status" role="status"></div>
+        <div id="transient-summary"></div>
+        <div id="held-comparison" hidden><button id="transient-dismiss">Clear saved summary</button><div id="transient-held"></div></div>
+        <div class="event-actions" id="transition-picker" hidden>
+          <button id="transient-back" aria-label="Previous event page">‹</button>
+          <select id="transient-list" aria-label="Inspect transition"></select>
+          <button id="transient-more" aria-label="Next event page">›</button>
+        </div>
+        <div id="transient-plot"></div>
+      </section>
     </div>
     <div id="lab" hidden></div>
     <div id="processing" hidden></div>
