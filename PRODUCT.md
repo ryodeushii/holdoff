@@ -10,6 +10,8 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 
 ## Web release priorities
 
+**Next milestone: automatic bounce and settling analysis.** Start with keyboard switches, then apply the same measurement and evidence workflow to other digital contacts and analog transients. See [Transient and settling analysis](#transient-and-settling-analysis). Follow it with [general fault capture and workstation improvements](#general-fault-capture-and-workstation-improvements). These are planned capabilities, not release claims.
+
 1. **Verify acquisition on the 6204BD.** Start with CH3 generator loopback and CH4 compensation. Check alternating sources, pulse width and pre-trigger position against known signals. Test hardware zero and bandwidth limiting, then video sync with a suitable source. Investigate faster timebases and whether fewer inputs allow deeper records. Document measured limits by input count.
 2. **Make routine adjustments direct.** [Direct input ranges, a draggable trigger and engineering-unit entry](README.md#acquisition-controls) are available. Bench remembers the readings pane layout. Continue checking touch controls and layout stability during live updates.
 3. **Validate generator and response measurements.** [Returning to the original splitter orientation](docs/hardware.md#return-to-the-original-branches) reproduced low-frequency gain but not the high-frequency response. [Sweep normalization and frequency cursors](README.md#stepped-sine-sweeps) were checked against a [resistive divider](docs/hardware.md#resistive-divider) at 1–100 kHz. Repeat the reversal with matched coax and check the −3 dB estimate against a known RC filter when available. Check burst duration and output under known loads before relying on phase measurements.
@@ -92,6 +94,38 @@ One input triggers a capture of all enabled channels on a shared time axis. Keep
 5. **Signal faults.** Events supports window, runt, timeout and periods outside an allowed range on live and recorded samples. [CH4 checks](docs/hardware.md#period-fault-and-statistics-checks) cover period search, live stopping and frame statistics. Use independent timing equipment before interpreting measured jitter as source jitter.
 
 Show a plain-language summary of the active condition and distinguish **hardware trigger**, **live software match** and **history search**. Start with software matching for logic and sequences unless device support is verified. Software can miss events between acquisitions. Never match across a gap or treat missing samples as evidence that a timeout elapsed.
+
+## Transient and settling analysis
+
+Answer two questions: **How long did the signal take to settle? What did it do before it settled?** Use the same analysis on live captures and saved records. Start with a digital contact preset and an analog step preset. Keep threshold choices, units and direction visible. Never alter the original samples.
+
+### 1. Digital contact bounce
+
+- Select an input, rising, falling or both directions, active-high or active-low wiring, low and high thresholds, and a required stable duration. Label press and release according to the wiring. Use hysteresis so noise between thresholds does not count as a reversal.
+- Require an observed starting state. Start timing at the first qualifying transition to the new state. Each reversal restarts the stability check. End bounce time at the **last entry** into the new state that satisfies the stable duration, not at the later confirmation time. A clean edge has zero observed bounce. Report electrical contact timing, not travel time from physical actuation.
+- Show first contact, last bounce and confirmation on the waveform. Report bounce duration, unwanted reversals, longest temporary return to the old state and shortest resolved glitch. Define the count explicitly so a return and a re-entry cannot be mistaken for one edge.
+- Offer an optional minimum glitch width, off by default. Show excluded events and let the user compare filtered and unfiltered results. Never imply detection of pulses shorter than the available sample resolution.
+- Use cases include keyboard switches, push buttons, relays and rotary encoder contacts. Treat invalid quadrature sequences as a separate protocol check, not as ordinary bounce.
+
+### 2. Analog step response
+
+- Choose a start event on the measured input or a simultaneous reference channel. Accept a fixed final target or estimate it from a marked, stable tail. Show the estimate and reject an unstable or insufficient tail. Support absolute voltage tolerance and a percentage of the step amplitude.
+- Measure from the start event to the first entry that remains inside the tolerance band for the required duration. Restart the check on each excursion. Mark confirmation separately and flag later excursions within the observation interval. Allow a stricter requirement to remain in band through the end of the gate.
+- Show the target, tolerance band and excursions. Report overshoot, undershoot, ringing, recovery time and residual noise over a labeled stable interval (AC RMS about the mean and peak-to-peak). Distinguish noise from DC error. Use this for supply startup, load steps, amplifier settling, ringing on digital lines and sensor stabilization.
+
+### 3. Repeated characterization and acceptance checks
+
+- Collect multiple transitions per capture. Keep press and release distributions separate. Report resolved, incomplete and failing counts, median, P95, worst duration, maximum reversal count and failures against a user-defined time limit. Link each result to the original waveform and interval.
+- Compare switches or test runs. Offer an optional debounce suggestion based on a stated observed statistic plus a user-selected margin. Show sample size and exclusions. Do not present an observed maximum as a guaranteed safe firmware setting.
+- Integrate with **Events** for live stopping and history search. Support limits on settling time, reversals and interruptions. Export settings, per-event measurements, timestamps and evidence references. A missing baseline, truncated confirmation window or acquisition gap cannot establish a pass. Do not join separate captures or count unobserved time as stable.
+- Verify clean edges, multiple reversals, press/release inversion, threshold chatter, filtered glitches, exact duration boundaries, late excursions, missing samples and truncated records. For example, a final return 3 ms after first contact followed by 5 ms of stability reports **3 ms bounce**, confirmed at **8 ms**. Cross-check generated fixtures against cursor measurements, then qualify on real switch and analog recordings. Keep source-specific limitations explicit.
+
+## General fault capture and workstation improvements
+
+1. **Capture the next N events.** Extend automatic stopping beyond comparison failures to any configured event. Distinguish event counts from matching frame counts. Retain configurable pre-event and post-event context within bounded memory or local storage. Include missing pulses, excessive jitter, voltage excursions, settling failures and protocol errors. Provide a searchable fault timeline, direct evidence navigation and a portable investigation export with raw captures, settings, measurements and gap markers.
+2. **Analysis across traces and ranges.** Support multiple simultaneous math traces, shunt-derived current, instantaneous power and integrated energy with units. Add frequency and duty trends. Name and pin independent measurement regions. Export just the selected interval, including decoded transactions with original timestamps and partial-transaction flags. Adjacent ranges must not duplicate boundary samples.
+3. **Workspace customization.** Save resizable pane layouts, channel names and colors, favorite measurements and task presets for power, digital and analog work. Keep controls accessible by keyboard and touch. Restoring a workspace must not start acquisition or generator output.
+4. **Bench qualification.** Continue the [remaining qualification checks](#remaining-qualification-boundaries), including matched-cable skew, a known RC filter, independent voltage and generator timing references, and real UART, SPI, I²C and CAN traffic.
 
 ## Generator roadmap
 
