@@ -1,0 +1,120 @@
+.switch-plot {
+	--switch-plot-ink: var(--muted, #b0aaa1);
+	--switch-plot-grid: var(--edge, #36332e);
+	--switch-plot-volts: var(--c3, #66e1cc);
+	--switch-plot-raw: #c9c4bb;
+	--switch-plot-output: var(--c4, #f6bc68);
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+}
+
+.switch-plot[hidden],
+.switch-plot-rails[hidden] {
+	display: none;
+}
+
+.switch-plot-toolbar,
+.switch-plot-views,
+.switch-plot-zoom {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+}
+
+.switch-plot-toolbar {
+	justify-content: space-between;
+	gap: 6px 12px;
+}
+
+.switch-plot-views {
+	padding: 2px;
+	border: 1px solid var(--switch-plot-grid);
+	border-radius: 6px;
+}
+
+.switch-plot-toolbar button {
+	min-height: 28px;
+	padding: 4px 8px;
+	white-space: nowrap;
+}
+
+.switch-plot-views button[aria-pressed="true"] {
+	box-shadow: inset 0 -2px var(--switch-plot-output);
+}
+
+.switch-plot-zoom button {
+	border: 1px solid var(--switch-plot-grid);
+}
+
+.switch-plot-frame {
+	position: relative;
+	min-width: 0;
+	border: 1px solid var(--switch-plot-grid);
+	border-radius: 6px;
+	background: var(--base, #100f0e);
+	touch-action: pan-y;
+	cursor: crosshair;
+}
+
+.switch-plot-frame:active {
+	cursor: grabbing;
+}
+
+.switch-plot-frame canvas {
+	display: block;
+	width: 100%;
+	height: 290px;
+}
+
+.switch-plot-cursor {
+	position: absolute;
+	inset-block: 34px 35px;
+	width: 1px;
+	background: var(--switch-plot-output);
+	pointer-events: none;
+}
+
+.switch-plot-rails,
+.switch-plot-readout,
+.switch-plot-hint {
+	font: 11px / 1.5 var(--mono, monospace);
+	font-variant-numeric: tabular-nums;
+}
+
+.switch-plot-rails {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+	color: var(--switch-plot-ink);
+}
+
+.switch-plot-rails span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.switch-plot-rails span:not(.switch-plot-levels)::before {
+	content: "";
+	width: 18px;
+	border-top: 1px dotted currentColor;
+}
+
+.switch-plot-rails span:nth-child(2)::before {
+	border-top-style: dashed;
+}
+
+.switch-plot-readout {
+	min-height: 3em;
+	padding: 5px 8px;
+	border: 1px solid var(--switch-plot-grid);
+	border-radius: 6px;
+	background: var(--panel, #191816);
+	overflow-wrap: anywhere;
+}
+
+.switch-plot-hint {
+	color: var(--switch-plot-ink);
+}

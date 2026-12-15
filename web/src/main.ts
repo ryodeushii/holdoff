@@ -36,6 +36,7 @@ import {
 	validate,
 } from "./settings.ts";
 import { type SweepPlan, type SweepPoint, sweep } from "./sweep.ts";
+import { switchLab } from "./switch-lab.ts";
 import { describeMode } from "./trigger.ts";
 import {
 	baseline,
@@ -70,6 +71,11 @@ const deck = playback((frame) => {
 	guide.display(frame);
 	if (!controller) controls();
 }, failure);
+const openLab = switchLab(deck.visitHistory);
+button("switch-welcome").onclick = button("switch-lab").onclick = () => {
+	deck.pause();
+	openLab(!!displayed);
+};
 const search = eventSearch(
 	deck,
 	(condition, plan) => void start("run", 0, condition, plan),
@@ -299,6 +305,8 @@ function controls() {
 		button("demo").disabled =
 		button("learn").disabled =
 			busy;
+	button("switch-welcome").disabled = button("switch-lab").disabled =
+		busy || finite !== "Off" || outputDrive.state !== "Off";
 	guide.disable(busy);
 	button("forget").disabled = !selected || busy || outputDrive.state !== "Off";
 	panel.update(

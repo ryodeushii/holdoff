@@ -1,0 +1,31 @@
+<div class="sl-row sl-head"><h2 id="sl-title">SwitchLab</h2><small>Local only · Runs stay in this tab until removed or reloaded</small><button id="sl-close">Close</button></div>
+<fieldset id="sl-files" class="sl-row">
+<label>Run<select id="sl-slot"><option value="0">A</option><option value="1">B</option></select></label>
+<label>Session input<select id="sl-channel"><option value="1">CH1</option><option value="2">CH2</option><option value="3">CH3</option><option value="4" selected>CH4</option></select></label>
+<input type="file" id="sl-upload" hidden multiple accept=".json,.csv,.switchlab"><button id="sl-import" class="primary">Open run</button><button id="sl-history">Use scope history</button>
+<button id="sl-remove">Remove run</button><button id="sl-export">Save reviewed run</button>
+</fieldset>
+<output id="sl-message" role="status"></output>
+<div id="sl-empty"><h3>One press and release per record</h3><p>Select a group of JSON or CSV sessions, use stopped scope history, or open a .switchlab file with its own channel. Each record must start released and include the final stable level.</p><p>Review the taps in A, then open B to compare another run. Separate captures are never joined. No scope or USB access required.</p></div>
+<div id="sl-work" hidden>
+<details id="sl-details"><summary>Specimen and test conditions</summary><div class="sl-row" id="sl-meta">
+<label>Maker<input name="maker" maxlength="64"></label><label>Model<input name="model" maxlength="64"></label><label>Type<input name="switchType" maxlength="64"></label><label>Specimen ID<input name="specimen" maxlength="64"></label><label>Run ID<input name="run" maxlength="64"></label><label>Actuation<input name="method" maxlength="64"></label><label>Supply (V)<input name="supplyV" type="number" step="any" min="0"></label><label>Pull-up (Ω)<input name="pullupOhms" type="number" step="any" min="0"></label>
+</div><small>Blank means unknown. These fields and reviewed voltage traces are included in the file. Keep original sessions for ADC codes.</small></details>
+<div class="sl-row" id="sl-detect">
+<label>This run<select id="sl-polarity"><option value="low">Active low</option><option value="high">Active high</option></select></label>
+<label>Low (V)<input type="number" step="any" id="sl-low" value="0.6" required></label><label>High (V)<input type="number" step="any" id="sl-high" value="1.6" required></label><label>Stable (ms)<input id="sl-stable" type="number" min="0.001" max="10000" step="any" value="5" required></label><label>Rail ± (V)<input id="sl-band" type="number" min="0.000001" step="any" value="0.1" required></label>
+<button id="sl-suggest">Use 30 / 70%</button><small id="sl-rails"></small></div>
+<div class="sl-scroll"><table><thead><tr><th>Run · edge</th><th>Taps</th><th>Clean</th><th>Median µs</th><th>P95 µs</th><th>Max µs</th><th>Max reversals</th><th>Max break µs</th><th>Rail P95 µs (n)</th></tr></thead><tbody id="sl-stats"></tbody></table></div>
+<small id="sl-counts"></small>
+<div class="sl-row"><button id="sl-prev" aria-label="Previous tap">‹</button><select id="sl-tap" aria-label="Tap"></select><button id="sl-next" aria-label="Next tap">›</button><select id="sl-review" aria-label="Trial label"><option value="pending">Pending</option><option value="accepted">One tap</option><option value="excluded">Exclude</option></select><button id="sl-worst">Longest bounce</button><button id="sl-all">Confirm batch…</button></div>
+<small id="sl-evidence"></small>
+<div id="sl-plot"></div>
+<section><h3>Debounce replay</h3><div id="sl-parameters" class="sl-row">
+<label>Policy<select id="sl-kind"><option value="lockout">Immediate lockout</option><option value="deferred">Deferred stability</option><option value="asymmetric">Immediate / deferred</option><option value="consecutive">Consecutive</option><option value="integrator">Integrator</option></select></label>
+<label>Scan (Hz)<input id="sl-hz" type="number" min="1" max="100000" step="any" value="1000" required></label><label><span id="sl-press-unit">Press (ms)</span><input id="sl-press" type="number" min="0" max="1000" step="any" value="5" required></label><label><span id="sl-release-unit">Release (ms)</span><input id="sl-release" type="number" min="0" max="1000" step="any" value="5" required></label>
+<label>Phases<select id="sl-phases"><option>1</option><option>4</option><option selected>16</option><option>32</option><option>64</option></select></label></div>
+<div class="sl-row"><label>Inspect phase<select id="sl-phase"></select></label><output id="sl-preview"></output></div>
+<div id="sl-sweep" class="sl-row"><label>Compare<select id="sl-axis"><option value="single">Current settings</option><option value="both">Equal windows</option><option value="press">Press only</option><option value="release">Release only</option><option value="hz">Scan rates</option></select></label><label>Allowed failed cases<input type="number" min="0" step="1" value="0" id="sl-budget" required></label><button class="primary" id="sl-score">Test reviewed taps</button><button id="sl-cancel" hidden>Cancel</button><button id="sl-save-results" disabled>Save results</button></div>
+<p id="sl-verdict" role="status"></p>
+<div class="sl-scroll"><table id="sl-results" hidden><thead><tr><th>Run · Inspect</th><th>Hz</th><th>Press / release</th><th>Failed / tested</th><th>Unresolved</th><th>Miss P / R</th><th>Extra P / R</th><th>Wrong end</th><th>P95 P / R (µs)</th></tr></thead><tbody id="sl-scores"></tbody></table></div>
+<small>One case = one labeled tap at one scan phase. P / R = press / release. Latency starts at the first qualifying edge, not USB delivery. No phase sweep guarantees error-free firmware.</small></section></div>

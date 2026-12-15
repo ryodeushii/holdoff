@@ -141,6 +141,22 @@ The batch used 50 falling-edge records at 1.65 V, 10% nominal pre-trigger, 65,53
 
 Press 26 and release 17 exceeded the limit of ten reversals. Neither exceeded the 5 ms settling limit. Percentiles interpolate between observations; they do not increase sample resolution. The 50 local sessions and `events.csv` are in `captures/Nuphy Pink switch - 50 taps/`, not part of the published documentation. These triggered records have unknown gaps. They do not establish model-wide reliability, a safe debounce setting or the absence of shorter pulses.
 
+#### Offline replay of the Pink taps
+
+The [SwitchLab](switchlab.md#replay-rules) v1 round trip preserved all 100 start, end, settling and confirmation indices, reversal counts and longest interruptions. With a ±0.1 V band about each estimated rail and the same 5 ms stable window, median sustained rail entry was 4,946 µs after press onset and 8 µs after release onset. A mid-band rebound can delay rail settling without causing another digital edge.
+
+At a simulated 8 kHz matrix scan rate, 16 equally spaced phases per capture produced 800 tap-phase cases. Immediate lockout with equal press and release windows gave:
+
+| Lockout (ms) | Cases with extra transitions | Unresolved |
+| ---: | ---: | ---: |
+| 0 | 39 | 0 |
+| 0.5 | 17 | 0 |
+| 1 | 7 | 0 |
+| 1.5 | 0 | 0 |
+| 5 | 0 | 0 |
+
+No missed edges were observed for these windows. Tap 2 at phase 2/16 with zero lockout produced an extra release and press. These are simulated outputs from 50 records of one switch, not 800 independent taps. The captures do not test how long lockouts affect consecutive physical taps.
+
 ### Pre-trigger placement
 
 With CH4 rising at 0.5 V, the browser captured 4,096 samples at 10%, 25%, 50%, 75% and 90% pre-trigger. Each step moved the observed crossing in the requested direction. The table shows how many samples the first crossing of 0.5 V near T preceded `floor(samples × percent / 100)`. The last row used 10%, 50% and 90% only.

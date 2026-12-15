@@ -1,6 +1,6 @@
 # SwitchLab: compare measured switches and simulate debounce
 
-**Proposal, not a deployed service.** Which debounce policy adds the least delay without producing extra or missed key events on the recorded taps? Show the waveform behind each answer. A visitor should be able to compare switches without owning an oscilloscope.
+**[Available in the private workstation](../README.md#switchlab). The standalone service remains a proposal.** Which debounce policy adds the least delay without producing extra or missed key events on the recorded taps? Show the waveform behind each answer. A visitor should be able to compare switches without owning an oscilloscope.
 
 ## Two applications, one calculation
 
@@ -28,6 +28,17 @@ Replay each labeled trial through voltage hysteresis, matrix sampling and a debo
 Show the voltage, digitized state, scan instants and reported key transitions on one time axis. Link an error to its source sample, algorithm state and settings. Report missed and duplicate transitions, wrong final state and latency from the first qualifying electrical edge to accepted output, separately by direction. Report unresolved trials and tested phase coverage. Do not invent sub-sample pulses or carry state across gaps.
 
 Rank configurations by measured latency subject to an explicit error budget. Show the fastest configuration with no observed errors **on the tested trials and phases**, not a guaranteed safe setting. Distinguish tuning data from independent validation runs. Verify named QMK, ZMK or KMK policies against specific upstream versions and test vectors before claiming equivalence. A single contact cannot validate interactions with other keys or end-to-end host latency.
+
+### Replay rules
+
+- Each reviewed record starts released. Low and high thresholds are inclusive; in between, retain the previous state. No glitch filter. A tap requires a confirmed press and release with no additional events. Traces with gaps or more than 32,768 contact edges are not scored. A missing tap is not proof of inactivity. Changing thresholds can change eligibility; compare denominators before comparing settings.
+- For analog estimates, divide each trace into blocks of at least four samples, roughly 128 blocks per trace. Retain complete blocks spanning at most 150 mV. Estimate rails from the 5th and 95th percentiles of block means when at least four blocks qualify and the separation is at least 300 mV. Suggestions use median rails across eligible, unclipped traces. A short plateau may not be represented. Clipping is unknown without ADC evidence. Analog time starts at the same electrical edge as digital bounce and stops at first entry within the band sustained for the stable interval.
+- For N phases, scan at offsets 0, 1/N, …, (N−1)/N periods from record start. Each scan sees the most recent hysteretic state, including edges exactly at the scan. Timers round up to whole scan intervals. A zero timer acts immediately. Never scan faster than capture or exceed 100,000 scans per trial and phase.
+- **Immediate lockout** accepts a change immediately and ignores further changes until that direction’s timer expires. **Deferred stability** starts the timer at the first differing scan and resets on return. **Immediate / deferred** accepts a press immediately and defers release. **Consecutive** counts differing scans and resets on agreement. **Integrator** subtracts one on agreement down to zero. Both count policies reset on acceptance. The displayed post-scan state is remaining intervals or accumulated counts, respectively.
+- Match the first reported press from press onset up to, but not including, release onset; match the first reported release from release onset onward. Other transitions are extras. A resolved case with any miss or extra fails once. Latencies include matched edges even in erroneous cases. Unseen final transitions or pending releases at the end are unresolved, not passes. Wrong-end counts include those tails. A candidate with any unresolved phase is ineligible for ranking. Ties favor fewer failed cases, then the smaller combined window. Runs are scored independently, not pooled.
+- V1 `.switchlab` contains a `SWLAB001` signature, little-endian 32-bit manifest length, SHA-256 of the UTF-8 JSON manifest, then the manifest and little-endian float64 voltage arrays. NaN marks a gap. Per-trace SHA-256 checksums detect corruption, not authenticity. Relative sample timing, probe, trigger index/status, nominal conversion scale and clipping are retained when available. Absolute calibration uncertainty is unknown. Results are derived separately, never trusted from an imported run.
+
+Remaining validation: independent switch specimens, automated threshold grids with fixed external labels, training versus holdout comparisons, and upstream firmware parity. Generic simulations are not firmware predictions.
 
 ## 3. Comparison site
 

@@ -10,7 +10,7 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 
 ## Web release priorities
 
-**Next offline milestone: [SwitchLab dataset replay](#switchlab-companion-project).** [One Nuphy Pink specimen](docs/hardware.md#nuphy-pink-switch) supplied 50 real taps. The next original workstation milestone remains [bench qualification](#remaining-qualification-boundaries). Neither project depends on public hosting.
+**Next offline workstation priority: reproducible protocol analysis.** Preserve decoder settings in sessions, then extend recorded-frame analysis. [SwitchLab dataset replay](#switchlab-companion-project) uses [one Nuphy Pink specimen](docs/hardware.md#nuphy-pink-switch) as its first real dataset. The next hardware milestone remains [bench qualification](#remaining-qualification-boundaries). Neither project depends on public hosting.
 
 1. **Verify acquisition on the 6204BD.** [Depth by input count](docs/hardware.md#webusb-capture-depth), [fast modes](docs/hardware.md#fast-acquisition-on-v100e005), [pulse width and analog controls](docs/hardware.md#pulse-width-and-analog-controls-on-v100e005) and [pre-trigger placement](docs/hardware.md#pre-trigger-placement) have bench evidence. Verify alternate-source attribution with independent signals, video sync with a known source and interleaving across levels and inputs.
 2. **Make routine adjustments direct.** [Direct input ranges, a draggable trigger and engineering-unit entry](README.md#acquisition-controls) are available. Bench remembers the readings pane layout. Continue checking touch controls and layout stability during live updates.
@@ -19,6 +19,14 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 5. **Qualify the web release.** [Recording and interruption checks](docs/hardware.md#browser-recording-checks) cover disk limits, memory, latency, display skips, chooser cancellation, USB reconnection, background throttling and offline startup. No current evidence justifies a renderer rewrite for the measured two-input workload.
 
 Keep acquisition, analysis and display code separate. [Experiment setups](README.md#experiment-setups) preserve the acquisition, generator and sweep drafts without arming hardware. [PC817 regression tests](web/tests/pc817.test.mjs) exercise twelve recorded ADC frames. The [automated bench check](docs/hardware.md#automated-pc817-sweep) reproduced the logic and optional-limit verdicts at all twelve frequencies.
+
+### Offline workstation backlog
+
+- **Session fidelity:** reopen saved decoder roles, rates, thresholds and sampling mode with identical decoded rows. Old sessions must remain readable. Preserve the distinction between analysis settings and physical acquisition.
+- **Whole-recording trends:** extend the displayed-frame statistics and batch audit to every retained frame, count unresolved measurements separately and reopen outliers at their source. Keep gaps explicit.
+- **Protocol setup:** guide SPI clock, data and select assignments; show the observed edge intervals behind suggested rates. Add sample-level I²C byte and ACK inspection alongside UART and SPI.
+- **Recording controls:** support a time budget alongside byte and event limits. Stop on a complete frame and report elapsed time and stop reason.
+- **Offline lessons:** extend the pulse lesson with missing-pulse and bursty-bus examples. Keep synthetic exercises distinct from calibration evidence.
 
 ### Remaining qualification boundaries
 
@@ -131,7 +139,7 @@ Answer two questions: **How long did the signal take to settle? What did it do b
 
 ## SwitchLab companion project
 
-The [SwitchLab proposal](docs/switchlab.md) extends the existing contact analyzer. Keep it separate from the original oscilloscope release criteria.
+The [private SwitchLab tool](README.md#switchlab) extends the contact analyzer. It supports portable runs, two-slot comparison and debounce replay. Keep the [standalone site proposal](docs/switchlab.md) separate from the original oscilloscope release criteria.
 
 1. **Offline first.** Import multiple sessions as one labeled run. Export a versioned dataset and reproduce all 100 observed Nuphy Pink transitions from the original samples. Keep digital bounce separate from analog settling.
 2. **Simulate debounce.** Replay reviewed taps across scan rates, phases and policies. Compare errors and latency by direction. Link failures to raw waveforms. Validate with synthetic edge cases and independent specimens.

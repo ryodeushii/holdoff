@@ -183,6 +183,15 @@ Storage starts at the first match. **Stop** before completion leaves the committ
 - Same-input detection requires a dwell on the new side before rearming. A separate reference uses selected edges to delimit steps. **Stable window** finds the first sustained entry and counts later excursions. **To end of step** requires a final uninterrupted interval. A gap cannot establish a pass.
 - The shaded band shows the accepted range. Ringing counts alternations between opposite out-of-band excursions after reaching the target, not full cycles. AC RMS removes the mean. Both noise estimates use the labeled sample interval, excluding its right endpoint. These measurements include instrument noise.
 
+#### SwitchLab
+
+With acquisition and output stopped, open **SwitchLab** from the welcome screen, tool dock or Ctrl+K. Work stays in this tab. Choose A or B and the physical input, then open a group of sessions in filename order or use the entire stopped history in acquisition order. A `.switchlab` run carries its own channel. Use one intended tap per record, with a released baseline and room to confirm both edges. Each slot holds up to 128 records and 8,388,608 samples. Remove a run before replacing it.
+
+1. Set the polarity per run. Low, high, stable time and rail tolerance apply to both. The optional 30 / 70% suggestion uses the selected run’s quiet plateaus. The table previews valid, non-excluded taps. **Clean** means no resolved reversals. Rail time measures the first sustained entry into the voltage band, independently of digital bounce. A dash means no estimate.
+2. Check the trace and label the intended action **One tap** or **Exclude**. Confirm a batch only if you know each pending record represents one physical tap. A gap, missing baseline, unconfirmed edge or extra tap prevents scoring even with that label. Inspect clipping and the unresolved count before comparing. Set the specimen and conditions explicitly; a second run from the same switch is not an independent specimen.
+3. Choose a policy, matrix scan rate and phase count. Inspect a phase on the waveform or **Test reviewed taps** across both runs. Compare one window, equal windows or scan rates. Select a result to inspect the first failure or unresolved case. The highlighted setting minimizes the slower direction’s P95 latency within your failed-case budget **on the tested taps and phases only**. See [policy and scoring definitions](docs/switchlab.md#replay-rules).
+4. **Save reviewed run** writes only accepted labels, their selected-channel voltages and acquisition metadata, and the explicit specimen fields. Check those fields before sharing. **Save results** writes a separate JSON report with settings, trace identifiers, review status, counts and latency summaries, not waveforms. Preserve the source sessions for raw ADC data. No files are uploaded.
+
 #### Protocol events
 
 Choose a protocol byte to search UART 8N1, SPI MOSI/MISO or I²C data and address bytes. Select the physical inputs and decoder settings. The match selects the decoded interval; an incomplete transaction across a gap does not match.

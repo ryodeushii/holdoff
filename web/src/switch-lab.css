@@ -1,0 +1,134 @@
+#switch-dialog {
+	width: min(1140px, 98vw);
+	max-width: 98vw;
+	max-height: 96dvh;
+	padding: 0 20px 20px;
+	scroll-padding-top: 64px;
+	overscroll-behavior: contain;
+	scrollbar-gutter: stable;
+}
+#switch-dialog .sl-row {
+	display: flex;
+	align-items: end;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin: 12px 0;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+}
+#switch-dialog .sl-head {
+	position: sticky;
+	z-index: 2;
+	top: 0;
+	background: var(--panel);
+	align-items: center;
+	margin: 0;
+	padding: 12px 0;
+	border-bottom: 1px solid var(--edge);
+}
+#switch-dialog h2,
+#switch-dialog h3 {
+	margin: 0;
+}
+#sl-close {
+	margin-left: auto;
+}
+#switch-dialog small,
+#switch-dialog summary,
+#sl-preview {
+	font-size: 12px;
+	line-height: 1.55;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+#switch-dialog summary {
+	cursor: pointer;
+	color: var(--c3);
+}
+#switch-dialog button {
+	min-height: 34px;
+}
+#switch-dialog .sl-row label {
+	display: grid;
+	gap: 4px;
+	font-size: 12px;
+	color: var(--muted);
+	min-width: 0;
+}
+#switch-dialog .sl-row :is(input, select) {
+	background: var(--base);
+	border: 1px solid #49453e;
+	border-radius: 4px;
+	color: #eeeae2;
+	font: 12px var(--mono);
+	padding: 6px;
+	min-height: 34px;
+	width: auto;
+	max-width: 100%;
+}
+#switch-dialog .sl-row input {
+	width: 14ch;
+}
+#switch-dialog #sl-meta input {
+	width: 18ch;
+}
+#switch-dialog #sl-tap {
+	width: min(230px, 48vw);
+}
+#switch-dialog .sl-scroll {
+	overflow: auto;
+	max-height: 20rem;
+	margin: 10px 0 6px;
+}
+#switch-dialog :is(td, th) {
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--edge);
+}
+#switch-dialog thead th {
+	position: sticky;
+	top: 0;
+	background: var(--base);
+}
+#switch-dialog td:first-child {
+	text-align: left;
+	color: var(--c3);
+}
+#switch-dialog tr.best {
+	background: #66e1cc10;
+}
+#sl-message,
+#sl-verdict {
+	color: var(--c4);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+#sl-empty {
+	max-width: 68ch;
+	margin: 26px 0;
+}
+#sl-work section {
+	border-top: 1px solid var(--edge);
+	margin-top: 12px;
+	padding-top: 12px;
+}
+#sl-rails,
+#sl-preview {
+	flex: 1 1 200px;
+	align-self: center;
+}
+@media (max-width: 600px) {
+	#switch-dialog {
+		padding: 0 10px 16px;
+		scrollbar-gutter: auto;
+	}
+	#switch-dialog .sl-head small {
+		display: none;
+	}
+	#switch-dialog .sl-row input {
+		width: 12ch;
+	}
+	#switch-dialog button {
+		min-height: 40px;
+	}
+}

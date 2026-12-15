@@ -43,6 +43,7 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 	const actions = [
 		["Events · Find edges, pulses, faults or sequences", "[data-pane=events]"],
 		["Measurements · Statistics, trends and masks", "[data-pane=lab]"],
+		["SwitchLab · Review taps and simulate debounce", "#switch-lab"],
 		[
 			"Switching · Propagation delay, thresholds and logic limits",
 			"[data-pane=lab]",
