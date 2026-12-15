@@ -225,6 +225,29 @@ A small signal diode (reported as likely 1N4148) replaced the divider's lower re
 
 The maximum sample-by-sample voltage difference across the nominal 1 kΩ resistor was 0.435 V, or about 0.435 mA. The minimum difference was −0.041 V. Channel mismatch, offset and quantization preclude a reverse leakage measurement here. After output stopped, both channels returned to idle with no resolved frequency.
 
+#### PC817 switching with a 4.7 kΩ pull-up
+
+A BOJACK PC817 used a 1 kΩ LED series resistor and a 4.7 kΩ collector pull-up to a nominal 3.3 V supply. Grounds were shared for this test. CH3 measured the drive before the resistor; CH4 measured the collector. The generator requested a 0–3 V square at 50% duty. Both channels used DC, ×1, 1 V/div and 32,768 slots per record, excluding the last four. The 1 kHz record used 5 MS/s and the remaining records 25 MS/s. Output was stopped between points. The final idle capture showed CH3 at 0.005 V and CH4 at 3.400 V.
+
+At 1 kHz, median CH3 rising to CH4 falling delay was 4.8 µs; CH3 falling to CH4 rising took 23.8 µs. Thresholds were 1.50 V on CH3 and 1.65 V on CH4, with linear interpolation. The collector took 40.8 µs to rise and 4.3 µs to fall between 0.33 and 2.97 V, using the closest bracketing crossings around each midpoint. Six rises and seven falls were captured. These are circuit measurements, not propagation times from measured LED current.
+
+| Drive (kHz) | Maximum CH4 (V) | CH4 high duty at 1.65 V (%) |
+| ---: | ---: | ---: |
+| 1 | 3.359 | 48.1 |
+| 2 | 3.359 | 46.1 |
+| 5 | 3.276 | 40.0 |
+| 10 | 2.945 | 29.3 |
+| 15 | 2.407 | 17.8 |
+| 20 | 1.827 | 5.3 |
+| 25 | 1.330 | 0 |
+| 30 | 0.957 | 0 |
+| 40 | 0.502 | 0 |
+| 50 | 0.295 | 0 |
+| 75 | 0.171 | 0 |
+| 100 | 0.129 | 0 |
+
+Duty here is median time above the fixed threshold divided by median drive period. At 10 kHz the app’s automatic duty reading was 31.2%, not 29.3%. A waveform-relative threshold can still detect pulses when a fixed receiver threshold is never reached. No tested frequency from 25 kHz upward crossed 1.65 V. This is not a universal PC817 frequency limit or a guarantee of valid logic levels.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.
