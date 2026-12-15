@@ -1277,7 +1277,43 @@ body:not([data-mode="bench"]) .readout {
 	flex-wrap: wrap;
 }
 #trace-title {
-	min-width: 11em;
+	font-variant-numeric: tabular-nums;
+}
+#edge-toggle {
+	font-size: 12px;
+	border: 1px solid var(--edge);
+	padding: 4px 9px;
+}
+#edge-info {
+	padding: 0 18px 8px;
+	font-size: 12px;
+	line-height: 1.45;
+}
+#edge-info > div {
+	display: flex;
+	align-items: center;
+	gap: 5px 14px;
+	flex-wrap: wrap;
+}
+#edge-info p {
+	margin: 4px 0;
+	color: var(--muted);
+}
+#edge-offset {
+	color: var(--c3);
+	min-width: 21ch;
+}
+#edge-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(23ch, 1fr));
+	max-width: 76ch;
+	font: 11px / 1.5 var(--mono);
+}
+#edge-level {
+	min-width: 17ch;
+}
+body[data-mode="timeline"] #edge-info {
+	display: none;
 }
 body:not([data-mode="bench"]) #record .work {
 	min-height: 470px;

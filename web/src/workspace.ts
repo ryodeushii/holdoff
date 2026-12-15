@@ -5,6 +5,7 @@ import { createAnalysis } from "./analysis.ts";
 import { annotations } from "./annotations.ts";
 import { shiftGroup, timeGate } from "./cursor-tools.ts";
 import { node } from "./dom.ts";
+import { edgeTiming, timingLabel } from "./edge-timing.ts";
 import { evaluate } from "./expressions.ts";
 import { lab } from "./lab.ts";
 import { levelHandle, parseVolts } from "./level.ts";
@@ -24,6 +25,42 @@ const trace = node<HTMLCanvasElement>("#trace"),
 	overview = node<HTMLCanvasElement>("#overview");
 const main = node("main");
 const threshold = levelHandle();
+const edgeToggle = node<HTMLButtonElement>("#edge-toggle"),
+	edgeInfo = node("#edge-info"),
+	edgeJump = node<HTMLButtonElement>("#edge-jump");
+let measuredEdge: ReturnType<typeof edgeTiming>;
+function updateTiming(frame: Frame) {
+	measuredEdge = edgeTiming(frame);
+	const t = frame.trigger;
+	const eligible = frame.triggered && t && !frame.acquisition?.settings.mode;
+	node("#edge-level").textContent = eligible
+		? `CH${t.channel} ${t.falling ? "falling" : "rising"} at ${t.level} V`
+		: "Requires an edge-triggered record";
+	node("#edge-offset").textContent = measuredEdge
+		? `Edge − T ${timingLabel(measuredEdge.offsetUs)}`
+		: eligible
+			? "No crossing found"
+			: "—";
+	node("#edge-step").textContent = `Sample interval ${timingLabel(frame.us)}`;
+	node("#edge-time").textContent =
+		`Crossing ${measuredEdge ? timingLabel(measuredEdge.sample * frame.us) : "—"}`;
+	node("#edge-sample").textContent =
+		`Sample ${measuredEdge ? measuredEdge.sample.toFixed(2) : "—"}`;
+	edgeJump.disabled = !measuredEdge;
+}
+edgeToggle.onclick = () => {
+	edgeInfo.hidden = !edgeInfo.hidden;
+	edgeToggle.setAttribute("aria-expanded", String(!edgeInfo.hidden));
+	if (current && !edgeInfo.hidden) updateTiming(current);
+	else measuredEdge = undefined;
+	draw();
+};
+edgeJump.onclick = () => {
+	if (!measuredEdge) return;
+	region = undefined;
+	cursor = Math.round(measuredEdge.sample);
+	move(cursor - span / 2);
+};
 export function setThreshold(
 	channel: number,
 	value: number,
@@ -358,6 +395,19 @@ function waveform() {
 		const tx = left + ((triggerIndex - first) * width) / span;
 		line(tx, top, tx, top + height, "#8a6936");
 		text("T", tx + 8, top + 9, colors[0]);
+	}
+	if (
+		!timeline &&
+		measuredEdge &&
+		measuredEdge.sample >= first &&
+		measuredEdge.sample < first + span
+	) {
+		const x = left + ((measuredEdge.sample - first) * width) / span;
+		ctx.save();
+		ctx.setLineDash([3, 4]);
+		line(x, top, x, top + height, "#66e1d0");
+		ctx.restore();
+		text("E", x - 5, top + 9, "#66e1d0", "right");
 	}
 	rangeOverlay(ctx, left, width, top, height, first, span, true);
 	markers.length = 0;
@@ -849,6 +899,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 	if (frame.generator || current?.generator) showComparison(frame, view);
 	current = frame;
 	record.hidden = false;
+	if (!edgeInfo.hidden) updateTiming(frame);
 	node("#welcome").hidden = true;
 	size = frame.values[0].length;
 	us = frame.us;

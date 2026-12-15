@@ -220,7 +220,12 @@
     </div>
     <div class="work">
       <section class="scope">
-        <div class="title"><strong id="trace-title">Voltage vs time</strong><span id="interval"></span></div>
+        <div class="title"><strong id="trace-title">Voltage vs time</strong><button id="edge-toggle" aria-expanded="false" aria-controls="edge-info">Timing</button><span id="interval"></span></div>
+        <div id="edge-info" hidden>
+          <div><strong id="edge-level"></strong><output id="edge-offset"></output><button id="edge-jump">Go to edge</button></div>
+          <p id="edge-grid"><span id="edge-step"></span><span id="edge-time"></span><span id="edge-sample"></span></p>
+          <p>Nearest crossing to nominal T, interpolated from recorded volts before display processing. On repetitive signals it may be a different cycle. The sample interval is not a timing error bound.</p>
+        </div>
         <button id="bench-divider" aria-label="Resize readings" title="Drag to resize readings. Double-click to reset."></button>
         <div class="graph">
           <canvas id="trace" tabindex="0" aria-label="Voltage against time. Drag a channel label to position it, or drag a range to measure it. Arrow keys move the cursor."></canvas>

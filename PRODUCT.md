@@ -20,6 +20,8 @@ Keep acquisition, analysis and display code separate. [Experiment setups](README
 
 ### Remaining qualification boundaries
 
+[Timing](README.md#acquisition-controls) distinguishes the recorded threshold crossing from nominal T. [CH4 measurements](docs/hardware.md#pre-trigger-placement) rule out a single timing correction across modes. Check lane bias across signal levels before considering any per-lane correction.
+
 - **Measurement accuracy:** reported volts use a board-profile estimate. Use a calibrated voltage source, a shared timing source on multiple inputs and known loads to characterize absolute gain, channel skew, trigger delay, bandwidth and generator response. The compensation output is not an independent standard.
 - **Triggering and decoding:** video sync requires a known composite source. Validate decoder thresholds and sample timing against known bus traffic before relying on them for conformance testing. Software search cannot cover gaps between acquisitions.
 - **Generator:** a split common source and a characterized filter are required to validate gain and phase. A second instrument must observe output during burst termination, disconnect and host failure. Do not equate an acknowledged stop command with measured shutdown.

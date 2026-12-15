@@ -108,6 +108,10 @@ With CH4 rising at 0.5 V, the browser captured 4,096 samples at 10%, 25%, 50%, 7
 
 These observations apply to the compensation waveform on this board, not every edge slew rate. For timing comparisons, use recorded crossings rather than subtracting a universal delay.
 
+A second CH4 check used 16,384 samples, DC, ×1, 0.5 V/div, 50% pre-trigger and a 0.5 V rising threshold. Three captures at each of 0.25, 0.5, 1, 2, 5, 10, 20 and 50 µs/div gave nearest interpolated crossings 225–1,569 ns before nominal T. The 50 µs/div records each contained three rising crossings. **Timing** reproduced all 24 offsets to 0.1 ns in replay calculations. That is numerical agreement, not instrument accuracy.
+
+On the high plateau (samples T + 1,200 through T + 7,199), the spread between the four sample-index classes’ means was 27–37 mV at 500 MS/s and 2–4 mV at 1 GS/s. This only tests one level and one range. The app does not apply a fixed lane correction.
+
 ## Fast acquisition on V1.00/E005
 
 With CH3 connected to generator OUT at 0.2 V/div and CH4 to compensation at 0.5 V/div (DC, ×1), all 12 CH3 sine records and four CH4 edge records triggered. Each record contained 16,384 samples per enabled input. The generator requested 1 Vpp, zero offset. Periods below come from a linear fit to rising crossing indices. CH4 step size is the difference of the mean raw codes in sample ranges [9400, 16000) and [100, 7000).

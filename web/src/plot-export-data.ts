@@ -1,3 +1,4 @@
+import { edgeTiming, timingLabel } from "./edge-timing.ts";
 import type { Frame, View } from "./record.ts";
 import { describeMode } from "./trigger.ts";
 
@@ -57,6 +58,11 @@ export function plotMetadata(
 				? `Triggered · CH${trigger.channel} ${describeMode(frame.acquisition?.settings.mode, trigger.falling)} at ${number(trigger.level)} V · nominal T ${time(trigger.sample)}`
 				: `Triggered · T ${time(Math.floor(size / 2))} (record center)`,
 		);
+		const edge = edgeTiming(frame);
+		if (edge)
+			details.push(
+				`Nearest recorded crossing ${time(edge.sample)} · edge − T ${timingLabel(edge.offsetUs)} · sample interval ${timingLabel(frame.us)}`,
+			);
 	} else if (frame.triggered === false) details.push("Auto · untriggered");
 	if (frame.setup) details.push(frame.setup);
 	if (readout.processing) details.push(`Display: ${readout.processing}`);

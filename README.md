@@ -138,6 +138,8 @@ For response measurements, choose 4–32 minimum measured cycles. This sets the 
 
 ### Acquisition controls
 
+Choose **Timing** above the trace to compare nominal **T** with **E**, the nearest recorded crossing of the trigger level in the selected direction. A negative **Edge − T** means the crossing came earlier. **Go to edge** clears the time selection and moves the cursor to the nearest sample. The readout and exported plot details use an interpolated crossing before display processing. On repetitive or noisy signals the nearest crossing may not be the edge that triggered the hardware. This readout needs an edge-triggered record; it does not infer pulse or video timing.
+
 Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a separate capture and previews changes to the input ranges, timebase and trigger. If a capture was already displayed, its samples, cursors and history stay in place. Cancel leaves the settings unchanged.
 
 The channel selector in the transport bar shows volts per division at the probe tip, including the probe factor. **Inputs & trigger** shows the range at the BNC. If the range would invalidate the requested trigger, the dialog opens for review without interrupting acquisition. On an unprocessed hardware edge trace, drag the right-hand **T** handle vertically or use Up/Down (Shift for a larger step). Release during Run to rearm. This changes the next acquisition, not a recorded trace. For exact levels enter volts or use `500 mV` or `-250 µV`.

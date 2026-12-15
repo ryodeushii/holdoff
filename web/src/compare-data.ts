@@ -1,3 +1,4 @@
+import { nearestCrossing } from "./edge-timing.ts";
 import type { Frame } from "./record.ts";
 
 export type Alignment = "start" | "trigger" | "rise" | "fall";
@@ -24,22 +25,7 @@ function anchor(frame: Frame, row: Float64Array, alignment: Alignment) {
 	if (!(max > min)) return;
 	const level = (min + max) / 2,
 		center = trigger ?? row.length / 2;
-	let best: number | undefined;
-	for (let i = 1; i < row.length; i++) {
-		const a = row[i - 1],
-			b = row[i];
-		if (
-			alignment === "rise" ? a < level && b >= level : a > level && b <= level
-		) {
-			const index = i - 1 + (level - a) / (b - a);
-			if (
-				best === undefined ||
-				Math.abs(index - center) < Math.abs(best - center)
-			)
-				best = index;
-		}
-	}
-	return best;
+	return nearestCrossing(row, center, level, alignment === "fall");
 }
 
 export function compareSignals(
