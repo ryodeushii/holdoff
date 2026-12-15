@@ -42,7 +42,9 @@ For offline use, open the production build and wait for **Available offline** in
 3. Set one to four inputs, 2 mV–10 V/div at the BNC, AC/DC coupling, probe factors, timebase, edge, threshold and sweep. Applying changes during Run stops and rearms. **Autoset** captures one Auto record and previews suggested settings. Review before applying; **Undo** restores the prior configuration.
 4. Save a stopped frame as a local JSON session with sample arrays, available raw ADC bytes and view settings, as input-voltage CSV (selection or full record), or as a plot PNG. **Open** accepts these sessions and CSV files, including native loopback CSVs. Replay does not apply settings to hardware. **Explore demo** uses synthetic signals.
 
-**Samples per input** selects 4,096 (default), 8,192 or 16,384 points. At 200 µs/div those cover 3.2768, 6.5536 or 13.1072 ms. At 10 ms/div the longest record covers 655.36 ms. Larger records take longer to acquire and transfer. T marks the nominal trigger position, centered by default. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration. Hardware coverage varies by profile.
+**Samples per input** starts at 4,096. One input can use all 65,536 samples, two can use 32,768 each, and three or four can use 16,384 each. At 10 ms/div these limits give 2.62144 s, 1.31072 s and 655.36 ms per record respectively. Larger records take longer to acquire and transfer. T marks the nominal trigger position, not the measured crossing. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration.
+
+At 32,768 samples on two inputs, the final four slots per input are gaps because the last RAM word can contain a false edge. JSON sessions retain the raw bytes. When zoomed out, the grid groups divisions for readability. The plot header shows the displayed grid scale, while the setup bar shows the acquisition timebase.
 
 ### Fast acquisition
 
@@ -106,7 +108,7 @@ Click the trigger summary to edit the acquisition settings. **Normal** waits for
 
 **Alternate source** switches between two edge conditions on successive acquisitions. Every record still contains all enabled channels. Use a single record to measure phase or delay. Normal waits for the current source, so a missing edge can stall alternation.
 
-**Pre-trigger** sets the share of the record before T. **Pulse width** compares positive or negative pulse duration in 8 ns ticks. **Video sync** selects a line or field for PAL/SECAM or NTSC. These requests, off-center hardware zero and the analog bandwidth limit are experimental on the 6204BD. Packet tests do not establish analog performance. Leave zero at 128 and pre-trigger at 50% for the original settings.
+**Pre-trigger** sets the share of the record before T. **Pulse width** compares high (positive) or low (negative) time, rounded to the nearest 64 ns on V1.00/E005. Equality uses a ±5% window. **Video sync** selects a line or field for PAL/SECAM or NTSC and remains unverified. Leave hardware zero at 128 and pre-trigger at 50% for the original settings.
 
 **Events** searches captured samples. Choose a condition, then use Previous or Next to search history, or run until a software match. Live search uses Auto or untriggered Roll. It can miss events between acquisitions. A sequence must fit within one record; missing data never counts toward a timeout.
 

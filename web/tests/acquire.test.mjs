@@ -412,15 +412,16 @@ test("Stop during relay switching clears the drive bits without arming", async (
 	assert.equal(command(f, 3), undefined);
 });
 
-test("pulse width uses 8 ns ticks and keeps both relay images bandwidth-limited", async () => {
+test("positive pulse width uses 64 ns ticks and keeps both relay images bandwidth-limited", async () => {
 	const f = fixture();
 	const s = structuredClone(defaults);
 	s.channels[0].bandwidth = true;
 	s.channels[0].position = 0;
 	s.pretrigger = 25;
-	s.mode = { kind: "pulse", relation: "longer than", widthNs: 800 };
+	s.mode = { kind: "pulse", relation: "longer than", widthNs: 6400 };
 	await f.run(s);
 	const mode = f.commands.findIndex((c) => c[0] === 17 && c[2] === 1);
+	assert.equal(f.commands[mode][3], 1);
 	assert.deepEqual(
 		f.commands[mode + 1],
 		[19, 0, 100, 0, 0, 0, 105, 0, 0, 0, 95, 0, 0, 0, 4, 0],
@@ -432,8 +433,21 @@ test("pulse width uses 8 ns ticks and keeps both relay images bandwidth-limited"
 			.map((c) => c[2]),
 		[0xb6, 0x86],
 	);
-	assert.throws(() => validate({ ...s, mode: { ...s.mode, widthNs: 9 } }));
+	assert.throws(() => validate({ ...s, mode: { ...s.mode, widthNs: 63 } }));
 	assert.throws(() => validate({ ...s, pretrigger: 101 }));
+});
+test("375 µs negative pulse uses rising termination and nearest tick", async () => {
+	const f = fixture();
+	await f.run({
+		...defaults,
+		falling: true,
+		mode: { kind: "pulse", relation: "equal", widthNs: 375000 },
+	});
+	assert.deepEqual(command(f, 17), [17, 0, 1, 0, 0, 0]);
+	assert.equal(
+		new DataView(Uint8Array.from(command(f, 19)).buffer).getUint32(2, true),
+		5859,
+	);
 });
 test("video sync encodes NTSC line 525 and rejects line 526", async () => {
 	const f = fixture();
@@ -567,7 +581,7 @@ test("Auto times out on the selected alternate edge and disarms", async () => {
 	});
 	await assert.rejects(
 		f.run({ ...alternating, auto: true }),
-		/No Auto frame within 2 s.+Alternating acquisitions · CH3 falling/,
+		/Auto capture timed out.+Alternating acquisitions · CH3 falling/,
 	);
 	assert.equal(f.frames.length, 1);
 	assert.deepEqual(f.commands.at(-1), stop);
@@ -663,6 +677,39 @@ test("invalid Roll profiles cannot arm", async () => {
 	assert.deepEqual(f.commands, []);
 });
 
+test("one or two inputs can fill RAM but never exceed it", async () => {
+	for (const n of [1, 2, 3]) {
+		const channels = defaults.channels.map((c, i) => ({
+			...c,
+			enabled: i >= 4 - n,
+		}));
+		const f = fixture();
+		if (n < 3) {
+			const s = { ...defaults, channels, samples: 65536 / n };
+			await f.run(s);
+			assert.deepEqual(command(f, 5), [5, 0, 0, 128]);
+			assert.equal(decode(f.frames[0].frame, s, true).at(-1).length, s.samples);
+		}
+		if (n > 1)
+			assert.throws(
+				() =>
+					validate({ ...defaults, channels, samples: n === 2 ? 65536 : 32768 }),
+				/at most/,
+			);
+	}
+});
+test("dual full-memory tail cannot introduce a false pulse in Normal or Auto", () => {
+	const settings = { ...defaults, samples: 32768 };
+	const raw = new DataView(new ArrayBuffer(65536));
+	raw.setUint8(65529, 231);
+	for (const triggered of [true, false]) {
+		for (const v of decode(raw, settings, triggered)) {
+			assert.ok(Number.isFinite(v[32763]));
+			assert.ok(v.subarray(32764).every(Number.isNaN));
+		}
+	}
+	assert.equal(raw.getUint8(65529), 231);
+});
 test("unsupported capture depth is rejected before sending USB commands", async () => {
 	const f = fixture();
 	for (const samples of [undefined, 0, 12_288, 16_385])

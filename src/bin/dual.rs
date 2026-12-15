@@ -52,7 +52,7 @@ fn adc_profile(timebase: TimeBase, slot: u8) -> Result<String> {
 // Export protocol tables from the pinned driver, without any per-unit data or USB access.
 fn export(cfg: &Config) -> Result<()> {
     const FPGA: u16 = 0xe005;
-    const DEPTHS: [u32; 3] = [4096, 8192, 16384];
+    const DEPTHS: [u32; 5] = [4096, 8192, 16384, 32768, 65536];
     const POSITIONS: [u8; 5] = [10, 25, 50, 75, 90];
     let base = TimeBase::from_index(8)?; // 1 µs/div
     let single = TimeBase::from_index(6)?;
@@ -130,6 +130,7 @@ fn export(cfg: &Config) -> Result<()> {
     }
     let depths = DEPTHS.map(|samples| {
         let layouts = (1..=4)
+            .take_while(|&n| samples * p::frame_stride(n) as u32 <= 65536)
             .map(|enabled| {
                 let stride = p::frame_stride(enabled);
                 let bytes = samples * stride as u32;

@@ -4,6 +4,7 @@ import type { Frame } from "./record.ts";
 import {
 	defaults,
 	intervalUs,
+	maxSamples,
 	positions,
 	ranges,
 	type Settings,
@@ -259,13 +260,15 @@ export function editor(apply: (s: Settings) => void) {
 		const enabled = settings.channels.filter((c) => c.enabled).length;
 		for (const [i, t] of timebases.entries())
 			time.options[i].disabled = enabled > t.converter.inputs;
+		for (const [i, n] of sampleDepths.entries())
+			depth.options[i].disabled = n > maxSamples(enabled);
 		const us = intervalUs(settings);
 		const rate =
 			us === 0.001 ? "1 GS/s" : us > 1 ? `${1000 / us} kS/s` : `${1 / us} MS/s`;
 		const duration = timeLabel(us * settings.samples);
 		const warning =
 			settings.timeUs < 1
-				? " · Experimental: timing and voltage not bench-verified."
+				? " · Experimental: interleaving can add small voltage errors."
 				: " · BNC range × probe = displayed scale";
 		budget.textContent = `${rate} per input · ${us * 1000} ns/sample · ${duration} per ${settings.roll ? "block" : "record"}${warning}`;
 		error.textContent = condition.textContent = changes.textContent = "";
@@ -284,7 +287,7 @@ export function editor(apply: (s: Settings) => void) {
 			}: Pick<Settings, "source" | "falling" | "level">) =>
 				`CH${source + 1} ${falling ? "falls below" : "rises above"} ${level} V`;
 			if (settings.mode) {
-				condition.textContent = `Request ${triggerSummary(settings)}. ${pulse ? "Width uses 8 ns ticks; equality uses ±5%. " : ""}Not yet bench-verified on the 6204BD. ${settings.auto ? "Auto can return an untriggered frame." : "Normal waits until a match or Stop."}`;
+				condition.textContent = `Request ${triggerSummary(settings)}. ${pulse ? "Width rounds to 64 ns ticks; equality uses ±5%." : "Video sync is not bench-verified."} ${settings.auto ? "Auto can return an untriggered frame." : "Normal waits until a match or Stop."}`;
 				return;
 			}
 			const alternate = settings.alternate;

@@ -124,16 +124,32 @@ test("16,384-sample records round-trip in both session and CSV", () => {
 	assert.deepEqual(load(csvText(frame), "deep.csv").frame.values, frame.values);
 });
 
-test("sessions and CSV reject more than 16,384 samples per input", () => {
+test("one lane retains the last sample of a full 64 KiB session and CSV", () => {
+	const values = new Float64Array(65536);
+	values[65535] = 1.25;
+	const frame = {
+		...demo(),
+		channels: [4],
+		ranges: [0.5],
+		values: [values],
+		raw: undefined,
+	};
+	assert.equal(
+		load(serialize(frame, view), "long.json").frame.values[0][65535],
+		1.25,
+	);
+	assert.equal(load(csvText(frame), "long.csv").frame.values[0][65535], 1.25);
+});
+test("two-input sessions and CSV reject more than 32,768 samples per input", () => {
 	const oversized = {
 		...demo(),
-		values: [new Float64Array(16_385), new Float64Array(16_385)],
+		values: [new Float64Array(32_769), new Float64Array(32_769)],
 	};
 	assert.throws(
 		() => load(serialize(oversized, view), "oversized.json"),
 		/Invalid/,
 	);
-	assert.throws(() => load(csvText(oversized), "oversized.csv"), /16,384/);
+	assert.throws(() => load(csvText(oversized), "oversized.csv"), /32,768/);
 });
 
 test("native voltage and ADC column pairs preserve channel numbers", () => {

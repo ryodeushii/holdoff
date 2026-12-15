@@ -61,6 +61,20 @@ On the repaired V1.00/E005 unit, four enabled inputs at 16,384 samples each fill
 
 For a full RAM transfer only, start at `(end + 8) & 0xfff8` for both triggered and untriggered records. With CH4 rising-edge Normal and with Auto on idle CH3, each complete CH4 half-period was within one sample of 500 µs at 200 µs/div, 500 µs/div and 10 ms/div. Measured frequency was 999.9–1,000.0 Hz. At the slowest setting the record covered 655.36 ms. Auto still excludes the first 16 slots when no edge fired. These checks do not establish timing accuracy on other FPGA revisions or absolute voltage calibration.
 
+### Reduced input counts
+
+On V1.00/E005 the 64 KiB RAM also supports 65,536 samples on one input and 32,768 each on two. With the CH4 compensation signal at 200 µs/div the full records had 625–626 samples per complete half-period. At 10 ms/div, one input covered 2.62144 s with 12–13 samples per half-period. Auto on idle CH3 with CH4 enabled covered 1.31072 s.
+
+At the slowest setting, some two-input records had adjacent false transitions at indices 32764 and 32765, in both Normal and Auto. The web decoder keeps all 65,536 raw bytes but marks the last eight bytes (four time slots) unavailable. This is separate from the first 16 untriggered Auto slots.
+
+### Pulse width and analog controls on V1.00/E005
+
+The 6254BC pulse settings did not transfer to this FPGA. CH4's 500 µs pulse matched a count of 7,812 at 1, 20 and 200 µs/div, not 62,500. With a 2 kHz square at 25% duty on CH3, slope bit 1 matched the 125 µs high interval and bit 0 matched the 375 µs low interval. The web app uses 64 ns per count and the terminating slope. These tests do not establish the shortest detectable pulse.
+
+The CH3 limiter test used a 1 Vpp sine at 0 V offset, 250 MS/s, 4,096 samples. With the limiter off, on and off again, the AC RMS × 2√2 estimates were 1.048, 1.047 and 1.048 Vpp at 1 MHz and 0.784, 0.540 and 0.785 Vpp at 25 MHz. This verifies attenuation, not the exact cutoff. On CH4 at 1 GS/s and 0.5 V/div, zero positions 112, 128 and 144 shifted the low plateau to about 123, 128 and 132 raw codes. Decoded low levels were −22, +8 and +17 mV respectively.
+
+CH4's 0.5 V rising threshold preceded nominal T by 224–230 ns at 250 ns/div through 2 µs/div, but by 340–600 ns at 5–50 µs/div in 4,096-point records. A fixed time shift would misalign other modes. Use edge snapping to locate a crossing. No lane correction is applied: the interleaving error depends on input level and configuration.
+
 ## Fast acquisition on V1.00/E005
 
 With CH3 connected to generator OUT at 0.2 V/div and CH4 to compensation at 0.5 V/div (DC, ×1), all 12 CH3 sine records and four CH4 edge records triggered. Each record contained 16,384 samples per enabled input. The generator requested 1 Vpp, zero offset. Periods below come from a linear fit to rising crossing indices. CH4 step size is the difference of the mean raw codes in sample ranges [9400, 16000) and [100, 7000).

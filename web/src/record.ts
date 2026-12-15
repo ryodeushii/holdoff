@@ -1,5 +1,6 @@
 import { type Annotation, validNotes } from "./annotations.ts";
 import { durationMs, type Generator } from "./burst.ts";
+import { maxSamples } from "./settings.ts";
 
 export interface Frame {
 	notes?: Annotation[];
@@ -32,7 +33,6 @@ export interface View {
 	shifts: number[];
 	math: string;
 }
-const MAX_SAMPLES = 16_384;
 
 export function demo(): Frame {
 	const length = 4096;
@@ -103,7 +103,12 @@ function session(text: string, name: string) {
 	)
 		throw invalid;
 	const size = s.values[0]?.length;
-	if (!Number.isInteger(size) || size < 2 || size > MAX_SAMPLES) throw invalid;
+	if (
+		!Number.isInteger(size) ||
+		size < 2 ||
+		size > maxSamples(s.channels.length)
+	)
+		throw invalid;
 	const values = s.values.map((row: unknown[]) => {
 		if (
 			!Array.isArray(row) ||
@@ -255,10 +260,10 @@ export function load(
 		fields[0] !== "time_ns" ||
 		!channelIds(channels) ||
 		lines.length < 2 ||
-		lines.length > MAX_SAMPLES
+		lines.length > maxSamples(channels.length)
 	)
 		throw new Error(
-			`Expected 2–${MAX_SAMPLES.toLocaleString("en-US")} evenly spaced rows with time_ns and chN_volts columns.`,
+			`Expected 2–${maxSamples(channels.length).toLocaleString("en-US")} evenly spaced rows with time_ns and chN_volts columns.`,
 		);
 	const values = columns.map(() => new Float64Array(lines.length));
 	let origin = 0,

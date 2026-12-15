@@ -224,7 +224,7 @@
     <p id="budget"></p>
     <details id="analog-options">
       <summary>Analog bandwidth and hardware zero</summary>
-      <p>These controls affect acquisition, not just trace placement. Zero position runs from 0 to 255; 128 is centered. Off-center scaling and the 20 MHz limiter need bench verification.</p>
+      <p>Zero position (0–255, centered at 128) shifts the input before sampling. Moving it can clip the signal. The 20 MHz limit reduces high-frequency content before capture.</p>
       <div id="analog-grid"></div>
     </details>
     <fieldset id="trigger-fields">
@@ -241,7 +241,7 @@
       </div>
       <div class="timing" id="pulse-options" hidden>
         <label>Width is<select id="pulse-relation"></select></label>
-        <label>Width (µs)<input type="number" id="pulse-length" step="any" min="0.01" max="10000000"></label>
+        <label>Width (µs)<input type="number" id="pulse-length" step="any" min="0.064" max="10000000"></label>
       </div>
       <div class="timing" id="video-options" hidden>
         <label>Standard<select id="video-standard"><option value="pal">PAL / SECAM</option><option value="ntsc">NTSC</option></select></label>

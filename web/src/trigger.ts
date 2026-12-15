@@ -1,5 +1,7 @@
 import profile from "./profile.json" with { type: "json" };
 
+// V1.00/E005: verified against 125, 375 and 500 µs pulses, unlike the 6254BC.
+const pulseTickNs = 64;
 export const pulseRelations = [
 	"equal",
 	"not equal",
@@ -31,10 +33,10 @@ export function validateMode(mode: TriggerMode, code: number) {
 		if (
 			!pulseRelations.includes(mode.relation) ||
 			!Number.isInteger(mode.widthNs) ||
-			mode.widthNs < 10 ||
+			mode.widthNs < pulseTickNs ||
 			mode.widthNs > 1e10
 		)
-			throw new Error("Use a pulse width of 10 ns to 10 s, in whole ns.");
+			throw new Error("Use a pulse width of 64 ns to 10 s, in whole ns.");
 	} else {
 		if (
 			mode.kind !== "video" ||
@@ -75,7 +77,9 @@ export function triggerPackets(
 	if (mode.kind === "pulse") {
 		select[2] = 1;
 		const payload = new DataView(new ArrayBuffer(16));
-		const count = Math.floor(mode.widthNs / 8);
+		// The E005 slope bit selects the trailing edge, not the leading edge.
+		select[3] = falling ? 0 : 1;
+		const count = Math.round(mode.widthNs / pulseTickNs);
 		payload.setUint8(0, 0x13);
 		payload.setUint32(2, count, true);
 		payload.setUint32(6, Math.floor(count * 1.05), true);

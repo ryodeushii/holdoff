@@ -62,6 +62,9 @@ export function adcMode(timeUs: number) {
 	return timing(timeUs).converter;
 }
 export const sampleDepths = profile.depths.map(({ samples }) => samples);
+export function maxSamples(inputs: number) {
+	return 65_536 / (inputs <= 1 ? 1 : inputs === 2 ? 2 : 4);
+}
 
 function zeroCode(
 	mode: ReturnType<typeof adcMode>,
@@ -130,15 +133,19 @@ export function validate(settings: Settings): void {
 				"Probe factor must give a positive, finite volts per division.",
 			);
 	}
-	if (!channels.some(({ enabled }) => enabled))
-		throw new Error("Enable at least one channel.");
+	const enabled = channels.filter((c) => c.enabled).length;
+	if (!enabled) throw new Error("Enable at least one channel.");
 	const mode = adcMode(timeUs);
-	if (channels.filter((c) => c.enabled).length > mode.inputs)
+	if (enabled > mode.inputs)
 		throw new Error(
 			`This rate supports at most ${mode.inputs} ${mode.inputs === 1 ? "input" : "inputs"}. Disable inputs or choose a slower timebase.`,
 		);
 	if (!sampleDepths.includes(samples))
 		throw new Error("Unsupported sample depth.");
+	if (samples > maxSamples(enabled))
+		throw new Error(
+			`With ${enabled} inputs, select at most ${maxSamples(enabled).toLocaleString("en-US")} samples per input.`,
+		);
 	if (typeof auto !== "boolean") throw new Error("Invalid trigger sweep.");
 	if (roll && (auto || samples !== 4096 || timeUs !== 10000))
 		throw new Error("Roll requires 10 ms/div and 4,096 samples per block.");
@@ -179,7 +186,7 @@ export function captureLayout(settings: Settings): CaptureLayout {
 	];
 }
 
-/** Decode enabled channels in channel order, keeping the time slots of stale Auto samples. */
+/** Retain the time slots of unreliable RAM words as gaps, without changing raw data. */
 export function decode(
 	raw: DataView,
 	settings: Settings,
@@ -191,6 +198,8 @@ export function decode(
 		throw new Error(`Incomplete frame: ${raw.byteLength}/${bytes} bytes.`);
 	const samples: Float64Array[] = [];
 	const first = triggered || settings.roll ? 0 : 16;
+	// At full depth the final packed CH pair word can contain a false one-sample pulse.
+	const end = stride === 2 && bytes === 65536 ? length - 4 : length;
 	const mode = adcMode(settings.timeUs);
 	for (let ch = 0; ch < channels.length; ch++) {
 		const { enabled, volts, probe } = channels[ch];
@@ -201,7 +210,8 @@ export function decode(
 		const scale = (volts * probe) / mode.counts;
 		const values = new Float64Array(length);
 		if (first) values.fill(Number.NaN, 0, first);
-		for (let i = first; i < values.length; i++)
+		if (end < length) values.fill(Number.NaN, end);
+		for (let i = first; i < end; i++)
 			values[i] = (raw.getUint8(i * stride + offset) - zero) * scale;
 		samples.push(values);
 	}

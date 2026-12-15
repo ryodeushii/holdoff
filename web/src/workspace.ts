@@ -286,7 +286,14 @@ function waveform() {
 	const compare = document.body.dataset.mode === "compare" || display.overlay;
 	const top = timeline ? 35 : 18;
 	const height = h - top - 34;
-	const divisions = span >= 1000 ? span / 250 : width < 460 ? 4 : 8;
+	// Group densely packed hardware divisions when fitting deep records.
+	const step =
+		span < 1000
+			? span / (width < 460 ? 4 : 8)
+			: 250 * Math.max(1, Math.ceil((span * 16) / (250 * width)));
+	const divisions = span / step;
+	node("#interval").textContent =
+		`${span.toLocaleString("en-US")} pts · ${timeLabel(span * us)} · ${timeLabel(step * us)}/div`;
 	const every = Math.max(1, Math.ceil((divisions * 68) / width));
 	const unit = span * us >= 1000 ? "ms" : span * us >= 1 ? "µs" : "ns";
 	const factor = unit === "ms" ? 0.001 : unit === "ns" ? 1000 : 1;
@@ -556,21 +563,26 @@ function draw() {
 		: pan
 			? "Drag to pan · Tap to place cursor"
 			: "Drag a range or move the time cursor";
-	node("#interval").textContent =
-		`${span.toLocaleString("en-US")} pts · ${timeLabel(span * us)} · ${timeLabel((span >= 1000 ? 250 : span / (geometry().width < 460 ? 4 : 8)) * us)}/div`;
 	const validStart =
 		current?.triggered === false && !region && end > 16
 			? Math.max(16, start)
 			: start;
+	let validEnd = end;
+	if (!region && current) {
+		const samples = current.values[0];
+		while (validEnd > validStart + 1 && !Number.isFinite(samples[validEnd - 1]))
+			validEnd--;
+	}
 	table.update(
 		data,
 		validStart,
-		end,
+		validEnd,
 		cursor,
 		us,
 		current?.raw ? display.ranges : undefined,
 	);
-	if (current && !labRoot.hidden) advanced.update(current, validStart, end);
+	if (current && !labRoot.hidden)
+		advanced.update(current, validStart, validEnd);
 }
 function move(start: number) {
 	first = Math.max(0, Math.min(size - span, Math.round(start)));
@@ -713,7 +725,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 			? "Voltage vs time"
 			: frame.triggered
 				? frame.trigger
-					? `Triggered · CH${frame.trigger.channel} · T at ${Math.round((100 * frame.trigger.sample) / size)}%`
+					? `Triggered · CH${frame.trigger.channel} · nominal T ${Math.round((100 * frame.trigger.sample) / size)}%`
 					: "Triggered · T at center"
 				: "Auto · untriggered";
 	if (changed || reset) {

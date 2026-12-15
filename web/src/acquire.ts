@@ -3,6 +3,7 @@ import profile from "./profile.json" with { type: "json" };
 import {
 	type CaptureLayout,
 	captureLayout,
+	intervalUs,
 	ranges,
 	type Settings,
 	sampleDepths,
@@ -238,8 +239,8 @@ async function frame(
 		if (performance.now() >= deadline) {
 			throw new Error(
 				(auto
-					? "No Auto frame within 2 s."
-					: "No trigger within 2 s. Check the source, slope and level.") +
+					? "Auto capture timed out."
+					: "Trigger timed out. Check the source, slope and level.") +
 					(edge ? ` Alternating acquisitions · ${edge}.` : ""),
 			);
 		}
@@ -355,6 +356,8 @@ export async function acquire(
 	if (signal.aborted) return;
 	validate(settings);
 	const { auto } = settings;
+	const timeoutMs =
+		2000 + Math.ceil((settings.samples * intervalUs(settings)) / 1000);
 	report("Checking FPGA revision…");
 	await checkFpga(device);
 	if (signal.aborted) return;
@@ -411,7 +414,7 @@ export async function acquire(
 				});
 				if (signal.aborted) break;
 				const deadline =
-					auto || beforeArm ? performance.now() + 2000 : Infinity;
+					auto || beforeArm ? performance.now() + timeoutMs : Infinity;
 				let edge: string | undefined;
 				if (first || applied) {
 					const { source, falling, level } = applied ?? settings;
