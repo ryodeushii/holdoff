@@ -207,6 +207,18 @@ For stable, independent channel and branch responses, `(A + B) / 2` estimates th
 
 After restoring orientation A, all 17 points fit again under the same settings. Both inputs measured 17 mVpp before and after the sweep. Across the nine points from 1 through 100 kHz, the largest absolute gain change from A was 0.0063 dB. At 1 MHz the change was −0.032 dB and −1.06°. At 10 MHz the ratio was +0.6270 dB at +0.664°, a change of −0.6831 dB and −2.938° from A. The original high-frequency response did not repeat, so the branch reversal cannot reliably isolate high-frequency channel mismatch or skew. Do not use the pair for calibration.
 
+#### Resistive divider
+
+Two nominal 1 kΩ resistors in series connected OUT to common ground. CH3 measured OUT and CH4 the midpoint. Both inputs stayed at 0.2 V/div, DC, ×1. The 1 Vpp sine at zero offset used nine logarithmic steps from 1 to 100 kHz, 100 ms settling and at least 16 cycles per capture. All nine fits completed without warnings. Idle readings before and after were 25 mVpp on CH3 and 17 mVpp on CH4.
+
+| Frequency | CH3 Vpp | CH4 Vpp | Raw gain (dB) | Gain minus direct baseline (dB) | Raw phase (°) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 kHz | 0.9962 | 0.5068 | −5.8701 | −6.0145 | +0.006 |
+| 10 kHz | 0.9956 | 0.5068 | −5.8647 | −6.0109 | −0.089 |
+| 100 kHz | 0.9996 | 0.5109 | −5.8293 | −6.0351 | −1.867 |
+
+Subtracting the last direct CH4/CH3 gain at each matching frequency gave voltage ratios within 0.17% of the nominal 0.5. This calculation was offline, not an app correction. The actual resistances and loading were not measured independently. The observed lag increased with frequency; the divider alone does not establish a calibrated phase reference.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.
