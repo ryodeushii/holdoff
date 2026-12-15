@@ -187,7 +187,21 @@ Generator OUT fed both inputs through a DIY split. Both used 0.2 V/div, DC, ×1,
 | 5.623413 MHz | 0.6304 | 0.6750 | +0.5945 | +1.935 |
 | 10 MHz | 0.3926 | 0.4364 | +0.9193 | +1.778 |
 
-Before and after the sweep, separate Auto captures showed 17 mVpp on each input with no resolved frequency. The gain ratio includes both signal paths. The two amplitudes fell together at high frequencies, and phase did not scale linearly with frequency. Neither a fixed channel delay nor an absolute bandwidth follows from this test. Swap the two branches at the scope inputs and repeat with the same settings before estimating channel mismatch. No correction applied.
+Before and after the sweep, separate Auto captures showed 17 mVpp on each input with no resolved frequency. Both amplitudes fell at high frequencies, and phase did not scale linearly with frequency. Neither a fixed channel delay nor an absolute bandwidth follows from this test.
+
+#### Branch reversal
+
+After adjusting the contacts, we repeated the same sweep before (A) and after (B) swapping the branches at CH3 and CH4. The earlier run above is not part of this pair. All 17 frequencies matched, both sweeps returned fits without warnings, and both inputs returned to 17 mVpp after each sweep.
+
+| Frequency | A gain (dB) | B gain (dB) | Mean gain (dB) | Mean phase (°) | Half phase difference (°) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 kHz | +0.1411 | +0.1417 | +0.1414 | +0.010 | +0.0004 |
+| 100 kHz | +0.2090 | +0.2089 | +0.2089 | +0.233 | +0.061 |
+| 1 MHz | +0.2606 | +0.2378 | +0.2492 | +0.650 | +0.618 |
+| 5.623413 MHz | +0.8521 | +0.3315 | +0.5918 | +1.863 | +1.885 |
+| 10 MHz | +1.3101 | +0.4590 | +0.8845 | +1.775 | +1.827 |
+
+For stable, independent channel and branch responses, `(A + B) / 2` estimates the CH4/CH3 channel contribution and `(A − B) / 2` estimates the original branch contribution in dB or unwrapped degrees. No phase wrap occurred here. At 1 kHz CH4 read about 1.64% higher in both orientations. At 10 MHz the branch term reached 0.426 dB. Contact changes, loading and interactions between the DIY split and the inputs can violate the model. Repeat with matched coax and a return to orientation A before using these estimates for correction. No correction was applied.
 
 ### Continuous output and independent acquisition
 
