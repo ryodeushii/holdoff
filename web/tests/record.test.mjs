@@ -109,6 +109,29 @@ test("XY axes restore a physical channel against math and reject absent signals"
 	assert.throws(() => save(["CH4", "M"], ""), /Invalid/);
 	assert.throws(() => save(["CH1", "CH4"]), /Invalid/);
 });
+test("sparse derived trace sessions keep axis, Y cursor and scale identities", () => {
+	const saved = {
+		...view,
+		math: "",
+		extraMath: ["", "integrate(CH4 * (CH3 / 1Ω))"],
+		mathDivisions: [0, 0, 0.001],
+		shifts: [0, 0, 0.3, 0, 0, 0, 0],
+		voltage: { ...view.voltage, channel: "M3" },
+		xy: ["CH4", "M3"],
+	};
+	const open = (patch) =>
+		load(serialize(demo(), { ...saved, ...patch }), "traces.json").view;
+	assert.deepEqual(open({}), saved);
+	for (const patch of [
+		{ extraMath: ["CH4", ""] },
+		{ extraMath: ["", "invalid()"] },
+		{ extraMath: ["", "CH3", "CH4"] },
+		{ mathDivisions: [0, -1, 0] },
+		{ xy: ["CH4", "M2"] },
+		{ voltage: { ...saved.voltage, channel: "M" } },
+	])
+		assert.throws(() => open(patch), /Invalid/);
+});
 test("offline session restores voltage gaps, raw view bytes, math and one-past-end cursors", () => {
 	const frame = demo();
 	frame.values[0][0] = NaN;

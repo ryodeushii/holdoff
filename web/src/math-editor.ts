@@ -14,6 +14,12 @@ import {
 	presetStorageKey,
 	withFormulaPreset,
 } from "./formula-presets.ts";
+import {
+	type Divisions,
+	type MathSlots,
+	mathColors,
+	mathLabels,
+} from "./math-traces.ts";
 import type { Frame } from "./record.ts";
 
 const examples = [
@@ -121,10 +127,20 @@ function drawPreview(
 	return `${spread}${unit ? ` ${unit}` : " (unitless)"} · ${count.toLocaleString()} of ${values.length.toLocaleString()} samples · ${duration} µs`;
 }
 
-export function mathEditor(root: HTMLElement, changed: () => void) {
+export function mathEditor(
+	root: HTMLElement,
+	changed: (slot: number, formulaChanged: boolean) => void,
+) {
 	const id = `math-formula-${++editorCount}`;
 	root.classList.add("math-workbench");
 	root.innerHTML = `
+		<div id="power"></div>
+		<div class="math-slots" role="group" aria-label="Math trace to edit">
+			${mathLabels.map((label) => `<button type="button" aria-pressed="false" data-slot="${label}">${label}</button>`).join("")}
+			<label>Units/div <input type="number" step="any" min="0" max="1e15" placeholder="Auto" data-division></label>
+			<button type="button" data-fit>Fit Y</button>
+			<button type="button" data-clear-math>Clear all</button>
+		</div>
 		<div class="math-library">
 			<label for="${id}-library">Formula library</label>
 			<select id="${id}-library" data-math-library></select>
@@ -180,7 +196,56 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 	let presetIndex: number | undefined;
 	let draft = "";
 	let inspection = inspectExpression(draft);
-	let applied = "";
+	let selected = 0;
+	let applied: MathSlots = ["", "", ""];
+	let drafts: MathSlots = ["", "", ""];
+	let divisions: Divisions = [0, 0, 0];
+	const slots = Array.from(
+		root.querySelectorAll<HTMLButtonElement>("[data-slot]"),
+	);
+	const division = node<HTMLInputElement>("[data-division]");
+	const clear = node<HTMLButtonElement>("[data-clear-math]");
+	function syncSlots() {
+		for (const [i, button] of slots.entries()) {
+			button.setAttribute("aria-pressed", String(i === selected));
+			button.style.color = mathColors[i];
+			button.textContent = `${mathLabels[i]} · ${applied[i] ? "On" : "Off"}`;
+			button.title = applied[i];
+		}
+		apply.textContent = `Apply to ${mathLabels[selected]}`;
+		remove.textContent = `Remove ${mathLabels[selected]}`;
+		division.value = divisions[selected] ? String(divisions[selected]) : "";
+		clear.disabled = !applied.some(Boolean);
+	}
+	function choose(i: number) {
+		selected = i;
+		presetIndex = undefined;
+		presetName.value = library.value = "";
+		field.value = drafts[i];
+		syncSlots();
+		edit(false);
+	}
+	for (const [i, button] of slots.entries()) button.onclick = () => choose(i);
+	function restore(texts: MathSlots, scales: Divisions = [0, 0, 0]) {
+		applied = [...texts];
+		drafts = [...texts];
+		divisions = [...scales];
+		choose(0);
+	}
+	clear.onclick = () => {
+		restore(["", "", ""]);
+		changed(-1, true);
+	};
+	division.onchange = () => {
+		if (!division.reportValidity()) return;
+		divisions[selected] = division.valueAsNumber || 0;
+		changed(selected, false);
+	};
+	node("[data-fit]").onclick = () => {
+		division.value = "";
+		divisions[selected] = 0;
+		changed(selected, false);
+	};
 	let frame: Frame | undefined;
 	let reference: Float64Array[] | undefined;
 	let pending: number | undefined;
@@ -248,17 +313,17 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 		const error = draft ? (inspection.error ?? result?.error) : undefined;
 		const missing = result?.missing;
 		const valid = !!result && !error;
-		apply.disabled = !valid || draft === applied;
-		remove.disabled = !applied;
+		apply.disabled = !valid || draft === applied[selected];
+		remove.disabled = !applied[selected];
 		field.setAttribute("aria-invalid", String(!!error));
 		status.toggleAttribute("data-error", !!error);
 		const message =
 			error ??
 			(notice || (missing ? `${missing} is unavailable in this record.` : ""));
-		const state = applied
-			? draft === applied
-				? "Trace M applied."
-				: "Trace M uses the applied formula."
+		const state = applied[selected]
+			? draft === applied[selected]
+				? `Trace ${mathLabels[selected]} applied.`
+				: `Trace ${mathLabels[selected]} uses the applied formula.`
 			: "";
 		const line = message && state ? `${message} ${state}` : message || state;
 		if (status.textContent !== line) status.textContent = line;
@@ -370,6 +435,7 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 		notice = "";
 		presetMessage("");
 		draft = field.value.trim();
+		drafts[selected] = field.value;
 		inspection = inspectExpression(draft);
 		unit.hidden = !!inspection.error;
 		unit.textContent = inspection.error
@@ -382,10 +448,11 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 	}
 
 	function applyDraft() {
-		if (draft === applied || !refresh()) return;
-		applied = draft;
+		if (draft === applied[selected] || !refresh()) return;
+		applied[selected] = draft;
 		notice = "";
-		changed();
+		syncSlots();
+		changed(selected, true);
 		schedulePreview();
 	}
 
@@ -477,13 +544,15 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 	};
 	apply.onclick = applyDraft;
 	remove.onclick = () => {
-		if (!applied) return;
-		applied = "";
-		notice = "Trace M removed.";
-		changed();
+		if (!applied[selected]) return;
+		applied[selected] = "";
+		notice = `Trace ${mathLabels[selected]} removed.`;
+		syncSlots();
+		changed(selected, true);
 		schedulePreview();
 	};
 	fillLibrary();
+	syncSlots();
 	syncPresetActions();
 	refresh();
 	new ResizeObserver(schedulePreview).observe(root);
@@ -493,14 +562,16 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 			reference = nextReference;
 			if (draft) schedulePreview();
 		},
-		expression: () => applied,
-		restore(text: string) {
-			applied = text.trim();
-			presetIndex = undefined;
-			presetName.value = "";
-			library.value = "";
-			field.value = applied;
-			edit(false);
+		expression: (slot = 0) => applied[slot],
+		divisions: () => divisions,
+		restore,
+		quick(text: string) {
+			applied[0] = text;
+			divisions[0] = 0;
+			if (text) drafts[0] = text;
+			if (!selected) choose(0);
+			else syncSlots();
 		},
+		choose,
 	};
 }

@@ -1,0 +1,95 @@
+.power-panel {
+	min-width: 0;
+	margin-block-end: 8px;
+	border-bottom: 1px solid var(--edge);
+	font-size: 13px;
+}
+.power-panel > summary {
+	width: fit-content;
+	max-width: 100%;
+	padding-block: 5px 8px;
+	font-weight: 550;
+	cursor: pointer;
+}
+.power-body {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+	padding-block: 2px 10px;
+}
+.power-fields,
+.power-stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+	gap: 6px 8px;
+}
+.power-fields label {
+	display: grid;
+	gap: 3px;
+	min-width: 0;
+}
+.power-fields :is(input, select),
+.power-actions button {
+	min-height: 28px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+}
+.power-fields :is(input, select) {
+	width: 100%;
+	min-width: 0;
+	padding: 3px 6px;
+	background: var(--base);
+	color: inherit;
+	font: inherit;
+}
+.power-stats {
+	margin: 0;
+	padding-block: 6px;
+	border-block: 1px solid var(--edge);
+}
+.power-stats dt,
+.power-note {
+	color: var(--muted);
+}
+.power-stats dd {
+	margin: 2px 0 0;
+	font: 13px / 1.4 var(--mono);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+.power-note,
+.power-warning {
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.4;
+}
+.power-note:empty {
+	display: none;
+}
+.power-warning {
+	padding-inline-start: 8px;
+	border-inline-start: 1px solid var(--c4);
+}
+.power-warning strong {
+	color: var(--c4);
+}
+.power-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+.power-actions button {
+	padding: 4px 8px;
+}
+#power-plot:enabled {
+	border-color: var(--c4);
+	color: var(--c4);
+}
+@media (pointer: coarse) {
+	.power-panel > summary,
+	.power-fields :is(input, select),
+	.power-actions button {
+		min-height: 44px;
+	}
+}

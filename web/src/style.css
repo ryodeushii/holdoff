@@ -423,8 +423,18 @@ body[data-mode="bench"] #metrics {
 }
 :where(#metrics) table {
 	table-layout: fixed;
-	/* Both tables reserve the same space for values as wide as -9999.999. */
-	min-width: calc(68px + var(--traces, 1) * (9ch + 4px));
+	/* Fixed columns also accommodate small currents and energies in exponent notation. */
+	min-width: calc(68px + var(--traces, 1) * (10ch + 4px));
+}
+#metrics :is(th, td) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+:where(#metrics th:first-child) {
+	position: sticky;
+	left: -12px;
+	background: var(--panel);
+	z-index: 1;
 }
 table {
 	width: 100%;

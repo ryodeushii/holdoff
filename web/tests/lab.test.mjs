@@ -58,6 +58,7 @@ test("one aligned edge yields delay, not phase or period; gaps cannot complete a
 	const one = measureLab(frame(signal(1, 13), signal(0, 13)), 0, 13, 1, 2);
 	close(one.delay.value, 2);
 	assert.equal(one.period, undefined);
+	assert.equal(one.frequency, undefined);
 	assert.equal(one.phase, undefined);
 	const gapped = signal(0, 16);
 	close(measureLab(frame(signal(5, 16), gapped), 0, 16, 1, 2).delay.value, 10);
@@ -99,6 +100,20 @@ const pulseTrain = (...cycles) =>
 const baseline = [0, 0, 0, 0];
 const finalRise = [1, 1, 1, 1];
 
+test("frequency weights complete periods by elapsed time and excludes gaps", () => {
+	const values = Float64Array.of(
+		...baseline,
+		...pulseTrain([4, 8]),
+		...finalRise,
+		NaN,
+		...baseline,
+		...pulseTrain([6, 12]),
+		...finalRise,
+	);
+	const { frequency, duty } = measureLab(frame(values), 0, values.length, 1);
+	assert.deepEqual(frequency, { value: 50000, count: 2 });
+	assert.deepEqual(duty, { value: 50, count: 2 });
+});
 test("duty and period variation use complete cycles, not partial pulses", () => {
 	const values = Float64Array.of(
 		...baseline,

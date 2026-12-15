@@ -27,7 +27,10 @@ body[data-mode="generator"] #dock {
 .dock-tabs,
 .event-actions,
 #add-note,
-#note-list > div {
+.note-toolbar:where(:not([hidden])),
+.note-editor:where(:not([hidden])),
+.note-heading,
+.note-trace {
 	display: flex;
 	align-items: center;
 	gap: 6px;
@@ -77,7 +80,8 @@ body[data-mode="generator"] #dock {
 	overflow: hidden;
 }
 #command-search,
-#note-text {
+#note-text,
+.note-editor input {
 	background: var(--base);
 	border: 1px solid var(--edge);
 	border-radius: 5px;
@@ -97,21 +101,76 @@ body[data-mode="generator"] #dock {
 	text-align: left;
 	padding-block: 9px;
 }
-#add-note label {
+#add-note :where(label) {
+	flex: 1 1 24rem;
+}
+:where(#add-note, .note-editor) label {
 	display: flex;
 	align-items: center;
-	gap: 12px;
-	flex: 1;
-	white-space: nowrap;
+	gap: 8px;
 }
+#note-text {
+	flex: 1;
+	min-width: 10ch;
+}
+.note-editor {
+	border-block: 1px solid var(--edge);
+	margin-top: 8px;
+	padding-block: 8px;
+}
+.note-editor label {
+	flex-wrap: wrap;
+}
+.note-editor label:has(input:not([type])) {
+	flex: 1 1 16rem;
+}
+.note-editor input[type="number"] {
+	width: 11ch;
+}
+.note-toolbar,
 #note-list {
 	padding-top: 8px;
 }
-#note-list button:first-child {
-	flex: 1;
+.note-toolbar small,
+.note-heading span,
+.note-trace dt {
+	color: var(--muted);
+}
+#note-list > article {
+	border-block-start: 1px solid var(--edge);
+	padding-block: 8px;
+}
+#dock .note-jump {
+	flex: 1 1 16ch;
 	text-align: left;
 	overflow-wrap: anywhere;
 	white-space: normal;
+}
+.note-heading span,
+.note-trace dd {
+	font-variant-numeric: tabular-nums;
+}
+.note-heading span {
+	overflow-wrap: anywhere;
+}
+.note-trace {
+	align-items: baseline;
+	margin-block-start: 6px;
+}
+.note-trace strong {
+	flex: 0 1 13ch;
+	overflow-wrap: anywhere;
+}
+.note-trace dl {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 10ch), 1fr));
+	flex: 1 1 24rem;
+	gap: 4px 8px;
+	margin: 0;
+}
+.note-trace dd {
+	margin: 0;
+	overflow-wrap: anywhere;
 }
 body.no-readings .work aside {
 	display: none;
@@ -256,6 +315,9 @@ body.no-readings[data-mode="bench"] .work {
 	}
 	#add-note label {
 		flex-wrap: wrap;
+	}
+	#dock .note-jump {
+		flex-basis: 100%;
 	}
 	#record .tools #region {
 		flex-basis: 100%;

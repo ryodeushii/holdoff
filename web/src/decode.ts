@@ -30,16 +30,38 @@ export function overlapsRegion(
 	);
 }
 
-export function decodedCsv(rows: readonly Decoded[], us: number) {
+export function decodedCsv(
+	rows: readonly Decoded[],
+	us: number,
+	region?: { start: number; end: number },
+	query = "",
+) {
 	const cell = (text: string) => `"${text.replaceAll('"', '""')}"`;
-	return [
-		"start_us,end_us,event,detail",
-		...rows.map(
-			(row) =>
-				`${row.start * us},${row.end * us},${cell(row.kind)},${cell(row.detail)}`,
-		),
-		"",
-	].join("\r\n");
+	const lines = ["start_us,end_us,event,detail,partial_start,partial_end"];
+	for (const row of rows) {
+		if (region && !overlapsRegion(row, region)) continue;
+		if (query && !matchesDecoded(row, us, query)) continue;
+		const partialStart = region ? row.start < region.start : false;
+		const partialEnd = region ? row.end > region.end : false;
+		lines.push(
+			`${row.start * us},${row.end * us},${cell(row.kind)},${cell(row.detail)},${partialStart},${partialEnd}`,
+		);
+	}
+	if (lines.length === 1) return;
+	lines.push("");
+	return lines.join("\r\n");
+}
+
+export function decodeRecordCsv(
+	decode: (start: number, end: number) => Decoded[],
+	length: number,
+	us: number,
+	region?: { start: number; end: number },
+	query?: string,
+) {
+	// Keep the record's framing and original indices. The range restricts
+	// which decoded rows are exported, not the samples available to decode them.
+	return decodedCsv(decode(0, length), us, region, query);
 }
 
 const hex = (value: number) =>

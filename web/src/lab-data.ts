@@ -7,6 +7,7 @@ export const metrics = [
 	["low", "Low width", "µs"],
 	["duty", "Positive duty", "%"],
 	["period", "Period", "µs"],
+	["frequency", "Frequency", "Hz"],
 	["periodJitter", "Period jitter", "µs"],
 	["cycleToCycle", "Cycle-to-cycle jitter", "µs"],
 	["amplitude", "Amplitude", "V"],
@@ -286,6 +287,11 @@ export function measureLab(
 		put(key, m[key].reading(us));
 	put("amplitude", { value: m.swing, count: 1 });
 	put("duty", m.duty.reading(100));
+	if (readings.period) {
+		const { value, count } = readings.period;
+		const hz = 1e6 / value;
+		if (Number.isFinite(hz)) put("frequency", { value: hz, count });
+	}
 	put("overshoot", m.overshoot.reading(1, true));
 	put("undershoot", m.undershoot.reading(1, true));
 	put("cycleToCycle", m.cycleToCycle.reading(us, true));

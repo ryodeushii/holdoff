@@ -69,11 +69,18 @@ function plotReadout(frame: Frame, view: View): PlotReadout {
 		interval: node("#interval").textContent,
 		processing,
 		math:
-			view.math === "custom"
-				? view.expression
-				: view.math
-					? node<HTMLSelectElement>("#math").selectedOptions[0]?.textContent
-					: undefined,
+			[
+				view.math === "custom"
+					? view.expression
+					: view.math
+						? node<HTMLSelectElement>("#math").selectedOptions[0]?.textContent
+						: undefined,
+				...(view.extraMath ?? []),
+			]
+				.flatMap((text, i) =>
+					text ? [`${i ? `M${i + 1}` : "M"} = ${text}`] : [],
+				)
+				.join(" · ") || undefined,
 		overlays: overlays.length
 			? `${overlays.join(" + ")} · ${node("#request").textContent}`
 			: undefined,

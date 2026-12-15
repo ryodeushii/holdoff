@@ -11,8 +11,16 @@ import { evaluate } from "./expressions.ts";
 import { lab } from "./lab.ts";
 import { levelHandle, parseVolts } from "./level.ts";
 import { mathEditor } from "./math-editor.ts";
+import {
+	autoBound,
+	type MathLabel,
+	mathColors,
+	mathLabels,
+	maxTraces,
+} from "./math-traces.ts";
 import { arithmetic } from "./measure.ts";
 import { compareBurst } from "./overlay.ts";
+import { powerPanel } from "./power.ts";
 import { type DisplayResult, processing } from "./processing.ts";
 import { readings } from "./readings.ts";
 import type { Frame, View } from "./record.ts";
@@ -112,8 +120,26 @@ const processor = processing(node("#processing"), () => {
 	updateLevels();
 	refreshTraces();
 });
-const formulas = mathEditor(node("#expressions"), () => {
-	math.value = formulas.expression() ? "custom" : "";
+const mathRoot = node("#expressions");
+const bounds = [0, 0, 0];
+const formulas = mathEditor(mathRoot, (slot, changed) => {
+	if (slot < 0) bounds.fill(0);
+	else bounds[slot] = 0;
+	if (changed) {
+		if (slot <= 0) math.value = formulas.expression() ? "custom" : "";
+		if (
+			typeof volts?.channel === "string" &&
+			(slot < 0 || volts.channel === mathLabels[slot])
+		)
+			clearMathCursor();
+	}
+	setMath();
+});
+const power = powerPanel(node("#power"), (expressions) => {
+	formulas.restore(expressions);
+	math.value = "custom";
+	bounds.fill(0);
+	if (typeof volts?.channel === "string") clearMathCursor();
 	setMath();
 });
 tools(draw);
@@ -121,7 +147,7 @@ const modes = [
 	...document.querySelectorAll<HTMLButtonElement>("nav button[data-mode]"),
 ];
 const math = node<HTMLSelectElement>("#math");
-const shifts = [0, 0, 0, 0, 0];
+const shifts = new Array<number>(maxTraces).fill(0);
 const markers: number[] = [];
 const lock = node<HTMLButtonElement>("#lock");
 const loupe = node<HTMLCanvasElement>("#loupe");
@@ -176,7 +202,7 @@ function showComparison(frame: Frame, view?: View) {
 }
 const record = node("#record");
 let current: Frame | undefined;
-const palette = ["#85b9ff", "#f28eae", "#66e1cc", "#f6bc68", "#bda9ff"];
+const palette = ["#85b9ff", "#f28eae", "#66e1cc", "#f6bc68", ...mathColors];
 let colors: string[] = [];
 const less = node<HTMLButtonElement>("#less"),
 	more = node<HTMLButtonElement>("#more");
@@ -281,7 +307,7 @@ function fitLevels() {
 			hi = limits[c][1] / 6;
 		}
 		volts = {
-			channel: c === inputs ? "M" : current.channels[c],
+			channel: c >= inputs ? (labels[c] as MathLabel) : current.channels[c],
 			y1: lo,
 			y2: hi,
 			locked: false,
@@ -591,7 +617,7 @@ function waveform() {
 }
 function navigatorPlot() {
 	const { ctx, w, h } = surface(overview);
-	for (let c = 0; c < inputs; c++) {
+	for (let c = 0; c < data.length; c++) {
 		const [low, high] = limits[c];
 		ctx.beginPath();
 		ctx.strokeStyle = colors[c];
@@ -603,7 +629,7 @@ function navigatorPlot() {
 				continue;
 			}
 			const x = (w * i) / size,
-				y = (h * (c + (high - v) / (high - low))) / inputs;
+				y = (h * (c + (high - v) / (high - low))) / data.length;
 			if (gap) ctx.moveTo(x, y);
 			else ctx.lineTo(x, y);
 			gap = false;
@@ -707,7 +733,7 @@ function xy() {
 }
 function draw() {
 	if (!data.length || document.body.dataset.mode === "generator") return;
-	if (current) notes.update(current, cursor, region);
+	if (current) notes.update(current, cursor, region, data, labels, units);
 	waveform();
 	if (document.body.dataset.mode === "timeline") navigatorPlot();
 	if (document.body.dataset.mode === "compare" && current) {
@@ -782,6 +808,8 @@ function draw() {
 		us,
 		current?.raw ? display.ranges : undefined,
 	);
+	if (current && !mathRoot.hidden)
+		power.update(current, validStart, validEnd, !!region);
 	if (current && !labRoot.hidden)
 		advanced.update(current, validStart, validEnd);
 }
@@ -837,40 +865,60 @@ function refreshTraces() {
 	].join(" · ");
 	setMath();
 }
+function clearMathCursor() {
+	volts = undefined;
+	voltage.value = "";
+	updateLevels();
+}
 function setMath() {
 	if (!current) return;
 	data.length = inputs;
-	let mathUnit = "";
-	if (math.value) {
+	const nextUnits = display.units.slice();
+	const active: number[] = [];
+	for (const slot of mathLabels.keys()) {
+		const text = formulas.expression(slot);
+		if (!text) continue;
+		const quick = slot === 0 && math.value !== "custom";
 		const [a, op, b] = math.value;
-		const custom =
-			math.value === "custom"
-				? evaluate(formulas.expression(), current, reference)
-				: undefined;
-		const values =
-			custom?.values ??
-			arithmetic(current.values[Number(a)], current.values[Number(b)], op);
-		mathUnit = custom?.unit ?? (op === "*" ? "V²" : op === "/" ? "ratio" : "V");
+		const { values, unit } = quick
+			? {
+					values: arithmetic(
+						current.values[Number(a)],
+						current.values[Number(b)],
+						op,
+					),
+					unit: op === "*" ? "V²" : op === "/" ? "ratio" : "V",
+				}
+			: evaluate(text, current, reference);
+		const manual = formulas.divisions()[slot];
+		if (!manual) bounds[slot] = autoBound(values, bounds[slot]);
+		const bound = manual * 4 || bounds[slot] || 1;
+		limits[data.length] = [-bound, bound];
 		data.push(values);
-		let peak = 0;
-		for (const v of values)
-			if (Number.isFinite(v)) peak = Math.max(peak, Math.abs(v));
-		const scale = peak ? 10 ** Math.floor(Math.log10(peak)) : 1;
-		const bound = Math.ceil(peak / scale + 0.01) * scale;
-		limits[inputs] = [-bound, bound];
+		nextUnits.push(unit || "ratio");
+		active.push(slot);
 	}
-	const nextUnits = math.value ? [...display.units, mathUnit] : display.units;
+	limits.length = data.length;
 	if (
 		units.length !== nextUnits.length ||
-		units.some((u, i) => u !== nextUnits[i])
+		units.some((u, i) => u !== nextUnits[i]) ||
+		active.some((slot, i) => labels[inputs + i] !== mathLabels[slot])
 	) {
-		units = nextUnits;
-		labels = current.channels.map((ch) => `CH${ch}`);
-		colors = current.channels.map((ch) => palette[ch - 1]);
-		if (math.value) {
-			labels.push("M");
-			colors.push(palette[4]);
+		const nextLabels = current.channels
+			.map((ch) => `CH${ch}`)
+			.concat(active.map((i) => mathLabels[i]));
+		if (units.length) {
+			const old = shifts.slice();
+			for (let i = inputs; i < shifts.length; i++) {
+				const prior = labels.indexOf(nextLabels[i]);
+				shifts[i] = prior < 0 ? 0 : old[prior];
+			}
 		}
+		units = nextUnits;
+		labels = nextLabels;
+		colors = current.channels
+			.map((ch) => palette[ch - 1])
+			.concat(active.map((i) => mathColors[i]));
 		table.columns(labels, colors, units);
 		const snapping = snapChannel.value,
 			moving = target.value;
@@ -879,14 +927,18 @@ function setMath() {
 		voltage.replaceChildren(new Option("ΔV off", ""));
 		for (const [i, label] of labels.entries()) {
 			voltage.add(
-				new Option(`Δ${units[i]} ${label}`, String(current.channels[i] ?? "M")),
+				new Option(
+					`Δ${units[i]} ${label}`,
+					String(current.channels[i] ?? label),
+				),
 			);
 			snapChannel.add(new Option(label, label));
 			target.add(new Option(label, label));
 		}
 		if (labels.includes(snapping)) snapChannel.value = snapping;
 		if (labels.includes(moving)) target.value = moving;
-		if (volts?.channel === "M" && !math.value) volts = undefined;
+		if (typeof volts?.channel === "string" && !labels.includes(volts.channel))
+			volts = undefined;
 		voltage.value = volts ? String(volts.channel) : "";
 		updateAxes();
 		updateLevels();
@@ -894,11 +946,19 @@ function setMath() {
 	draw();
 }
 math.onchange = () => {
-	if (math.value === "custom" && !formulas.expression()) {
-		node<HTMLButtonElement>('#dock [data-pane="expressions"]').click();
-		math.value = "";
+	if (math.value === "custom") {
+		formulas.choose(0);
+		if (mathRoot.hidden)
+			node<HTMLButtonElement>('#dock [data-pane="expressions"]').click();
+		const applied = formulas.expression();
+		const preset = Array.from(math.options).find((o) => o.text === applied);
+		math.value = preset?.value ?? (applied ? "custom" : "");
+		return;
 	}
-	shifts[inputs] = 0;
+	if (volts?.channel === "M") clearMathCursor();
+	formulas.quick(math.value ? math.selectedOptions[0].text : "");
+	bounds[0] = 0;
+	if (labels[inputs] === "M") shifts[inputs] = 0;
 	setMath();
 };
 function clearReference() {
@@ -946,7 +1006,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 		advanced.reset();
 		units = [];
 		if (view) processor.restore(view.processing);
-		formulas.restore(view?.expression ?? "");
+		bounds.fill(0);
 		clearReference();
 		if (view?.reference) {
 			reference = view.reference.map((row) =>
@@ -959,12 +1019,12 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 		cursor = view?.cursor ?? Math.floor(size / 2);
 		region = view?.region;
 		lock.setAttribute("aria-pressed", "false");
-		for (let i = 0; i < 5; i++) shifts[i] = view?.shifts[i] ?? 0;
+		for (let i = 0; i < shifts.length; i++) shifts[i] = view?.shifts[i] ?? 0;
 		labels = frame.channels.map((ch) => `CH${ch}`);
 		colors = frame.channels.map((ch) => palette[ch - 1]);
 		volts = view?.voltage;
 		restoredAxes = view?.xy;
-		math.replaceChildren(new Option("Math off", ""));
+		math.replaceChildren(new Option("M off", ""));
 		for (const [a, la] of labels.entries())
 			for (const [b, lb] of labels.entries())
 				if (a !== b)
@@ -976,6 +1036,16 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 			Array.from(math.options).some((o) => o.value === view.math)
 		)
 			math.value = view.math;
+		const primary =
+			math.value === "custom"
+				? (view?.expression ?? "")
+				: math.value
+					? math.selectedOptions[0].text
+					: "";
+		formulas.restore(
+			[primary, view?.extraMath?.[0] ?? "", view?.extraMath?.[1] ?? ""],
+			view?.mathDivisions,
+		);
 		pan = false;
 		positioning.setAttribute("aria-pressed", "false");
 		target.hidden = true;
@@ -995,7 +1065,9 @@ export function snapshot(includeReference = false): View {
 			: undefined,
 		shifts: [...shifts],
 		math: math.value,
-		expression: formulas.expression() || undefined,
+		expression: math.value === "custom" ? formulas.expression() : undefined,
+		extraMath: [formulas.expression(1), formulas.expression(2)],
+		mathDivisions: [...formulas.divisions()],
 		processing: processor.save(),
 		reference: includeReference
 			? reference?.map((row) => Array.from(row))

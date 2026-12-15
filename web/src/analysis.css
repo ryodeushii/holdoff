@@ -23,6 +23,16 @@
 	gap: 6px 10px;
 }
 
+.signal-export-status {
+	color: var(--muted);
+	align-self: center;
+	font: 11px / 1.4 var(--mono);
+}
+
+.signal-export-status:empty {
+	display: none;
+}
+
 .signal-mode {
 	border-inline-end: 1px solid var(--edge);
 	padding-inline-end: 10px;
@@ -327,7 +337,7 @@
 	text-decoration: underline;
 }
 
-.signal-frequency .signal-action:focus-visible,
+.signal-action:focus-visible,
 .signal-inspection
 	:is(h3, summary, button, .signal-inspection-scroll):focus-visible {
 	outline: 1px solid var(--c4);

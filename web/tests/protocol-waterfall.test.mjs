@@ -180,7 +180,7 @@ test("decoder export and search retain event detail while waveform overlap is ha
 	assert.ok(!overlapsRegion(row, { start: 15, end: 15 }));
 	assert.equal(
 		decodedCsv([row], 2),
-		'start_us,end_us,event,detail\r\n20,40,"Data","0x3A, ""ACK"""\r\n',
+		'start_us,end_us,event,detail,partial_start,partial_end\r\n20,40,"Data","0x3A, ""ACK""",false,false\r\n',
 	);
 });
 

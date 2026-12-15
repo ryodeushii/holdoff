@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeI2c, decodeSpi, decodeUart } from "../src/decode.ts";
+import {
+	decodeI2c,
+	decodeRecordCsv,
+	decodeSpi,
+	decodeUart,
+} from "../src/decode.ts";
 import { inspectSpi, inspectUart } from "../src/protocol.ts";
 import { spectrum } from "../src/spectrum.ts";
 
@@ -68,6 +73,66 @@ test("UART returns absolute 8N1 frames, flags bad stops, and does not cross gaps
 		{ start: 88, end: 168, kind: "UART", detail: "0x96 · framing error" },
 	]);
 	assert.deepEqual(decodeUart(data, 4, 87, 0.5, 8), []);
+});
+
+test("decoded CSV keeps original times and flags only boundaries that cut a UART frame", () => {
+	const period = 8;
+	const rx = new Float64Array(360).fill(1);
+	for (const [at, value] of [
+		[40, 0x37],
+		[120, 0x92],
+	]) {
+		for (let bit = 0; bit < 9; ++bit) {
+			const from = at + bit * period;
+			rx.fill(bit === 0 ? 0 : (value >> (bit - 1)) & 1, from, from + period);
+		}
+	}
+	const decode = (start, end) => decodeUart(rx, start, end, 0.5, period);
+	const csv = (region, query) =>
+		decodeRecordCsv(decode, rx.length, 2, region, query);
+	const details = (text) => text.split("\r\n").slice(1, -1);
+
+	assert.deepEqual(details(csv({ start: 50, end: 100 })), [
+		'80,240,"UART","0x37",true,true',
+	]);
+	assert.deepEqual(details(csv({ start: 40, end: 120 })), [
+		'80,240,"UART","0x37",false,false',
+	]);
+	assert.deepEqual(details(csv({ start: 120, end: 200 })), [
+		'240,400,"UART","0x92",false,false',
+	]);
+	assert.deepEqual(details(csv({ start: 115, end: 125 })), [
+		'80,240,"UART","0x37",true,false',
+		'240,400,"UART","0x92",false,true',
+	]);
+	assert.deepEqual(details(csv(undefined, "uart 0x92")), [
+		'240,400,"UART","0x92",false,false',
+	]);
+	assert.equal(csv({ start: 40, end: 120 }, "0x92"), undefined);
+});
+
+test("offscreen I²C export uses earlier START context but does not recover bytes across sample gaps", () => {
+	const clock = new Float64Array(220).fill(1);
+	const line = new Float64Array(220).fill(1);
+	line.fill(0, 100, 103);
+	let i = 103;
+	for (const value of [0xa0, 0x37]) {
+		for (let bit = 7; bit >= -1; --bit) {
+			clock[i] = 0;
+			line[i] = line[i + 1] = bit < 0 ? 0 : (value >> bit) & 1;
+			i += 2;
+		}
+	}
+	line.fill(0, i, 142);
+	const decode = (start, end) => decodeI2c(clock, line, start, end, 0.5);
+	const selected = { start: 129, end: 138 };
+	assert.deepEqual(decode(0, 64), []);
+	assert.deepEqual(decode(selected.start, selected.end), []);
+	const csv = () => decodeRecordCsv(decode, clock.length, 0.5, selected);
+	assert.match(csv(), /\r\n61,69\.5,"Data","0x37 · ACK",true,true\r\n$/);
+	// The hole is outside the selection, but inside the data byte.
+	line[126] = NaN;
+	assert.equal(csv(), undefined);
 });
 
 test("UART inspection reports captured sample decisions with a fractional bit period", () => {

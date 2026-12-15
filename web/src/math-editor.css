@@ -24,6 +24,7 @@
 .math-preview strong {
 	font-weight: 550;
 }
+.math-slots,
 .math-library,
 .math-actions,
 .math-completions {
@@ -50,6 +51,34 @@
 }
 .math-workbench button {
 	padding: 4px 8px;
+}
+.math-slots label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--muted);
+}
+.math-slots input {
+	width: 11ch;
+	background: var(--base);
+	color: inherit;
+	border: 1px solid var(--edge);
+	padding: 5px;
+	border-radius: 4px;
+	font: 12px var(--mono);
+}
+.math-slots button[aria-pressed="true"] {
+	border-color: currentColor;
+	background: var(--base);
+}
+.math-slots button[data-slot] {
+	min-width: 76px;
+	font-family: var(--mono);
+}
+@media (pointer: coarse) {
+	.math-workbench :is(input, textarea, button, select) {
+		min-height: 44px;
+	}
 }
 .math-preset input {
 	flex-basis: 9rem;

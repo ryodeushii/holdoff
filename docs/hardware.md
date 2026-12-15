@@ -324,6 +324,12 @@ On V1.00/E005, the generator fed CH3 directly. CH4 triggered on the compensation
 
 CH3 returned to idle after each run. The square wave returned to baseline partway through the record. These short captures do not establish cycle count, output accuracy under load or independent calibration. Output-only mode does not measure the signal.
 
+## Math and range checks
+
+Headed Chromium acquired 16,384 samples per input on all four channels at 1.25 MS/s with generator output off. CH4 compensation measured 1,000 Hz, 50.0% duty and 2.195 Vpp. Using CH4 for both voltage and shunt drop **modeled** a 1 kΩ resistor. No physical load or current reference was connected for this calculation. The three plots showed current, power and accumulated energy alongside all four inputs. Full-record RMS current was 1.4971 mA, mean power 2.2414 mW and energy 29.376 µJ.
+
+Two adjacent gates, [1, 3) and [3, 5) ms, contained 2,500 samples each. Each integrated 2,499 adjacent pairs (1,999.2 µs). The second electrical CSV ran from 3,000 to 4,999.2 µs. Its final integral agreed with the named range result, 4.484569 µJ. Summing gated integrals omits the pair straddling the shared boundary. Verify actual shunt accuracy separately with a known load and independent current and voltage measurements.
+
 ## Roll at 25 kS/s
 
 On V1.00/E005, the [driver's roll command](https://github.com/DKrepsky/hantek6xx4-lib/blob/bc11c4902b81b7f04facdbda8eeb0443237ee4c8/crates/hantek6xx4-lib/src/scope.rs#L378-L436) kept sampling across multiple RAM laps at 10 ms/div. With all inputs enabled and 1 kHz compensation on CH4, the native trial returned 50,378 samples per input across 78 reads. All 4,029 complete half-cycles lasted 12 or 13 samples.

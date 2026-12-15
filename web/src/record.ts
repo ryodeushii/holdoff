@@ -1,6 +1,13 @@
 import { type Annotation, validNotes } from "./annotations.ts";
 import { durationMs, type Generator } from "./burst.ts";
 import type { ComparisonSettings } from "./compare-data.ts";
+import {
+	type Divisions,
+	type MathLabel,
+	maxTraces,
+	validDivisions,
+	validExtras,
+} from "./math-traces.ts";
 import { intervalUs, maxSamples, type Settings, validate } from "./settings.ts";
 
 export const conversionProfile = "6204BD V1.00/E005 · estimated volts";
@@ -41,6 +48,8 @@ export interface View {
 	xy?: [string, string];
 	comparison?: SavedComparison;
 	expression?: string;
+	extraMath?: [string, string];
+	mathDivisions?: Divisions;
 	processing?: unknown;
 	reference?: number[][];
 	overlay?: { ideal: boolean; difference: boolean };
@@ -48,7 +57,12 @@ export interface View {
 	span: number;
 	cursor: number;
 	region?: { start: number; end: number };
-	voltage?: { channel: number | "M"; y1: number; y2: number; locked: boolean };
+	voltage?: {
+		channel: number | MathLabel;
+		y1: number;
+		y2: number;
+		locked: boolean;
+	};
 	shifts: number[];
 	math: string;
 }
@@ -254,7 +268,10 @@ function unpack(s: ReturnType<typeof JSON.parse>, name: string): Frame {
 			view.cursor < view.first ||
 			view.cursor >= view.first + view.span ||
 			!Array.isArray(view.shifts) ||
-			view.shifts.length !== 5 ||
+			(view.shifts.length !== 5 && view.shifts.length !== maxTraces) ||
+			(view.extraMath !== undefined && !validExtras(view.extraMath)) ||
+			(view.mathDivisions !== undefined &&
+				!validDivisions(view.mathDivisions)) ||
 			!view.shifts.every((v) => number(v) && Math.abs(v) <= 1) ||
 			typeof view.math !== "string"
 		)
@@ -276,13 +293,17 @@ function unpack(s: ReturnType<typeof JSON.parse>, name: string): Frame {
 				))
 		)
 			throw invalid;
+		const activeMath = new Set<string>();
+		if (view.math) activeMath.add("M");
+		if (view.extraMath?.[0]) activeMath.add("M2");
+		if (view.extraMath?.[1]) activeMath.add("M3");
 		if (
 			view.xy !== undefined &&
 			(!Array.isArray(view.xy) ||
 				view.xy.length !== 2 ||
 				!view.xy.every(
 					(label) =>
-						(label === "M" && view.math) ||
+						activeMath.has(label) ||
 						s.channels.some((ch: number) => label === `CH${ch}`),
 				))
 		)
@@ -291,7 +312,9 @@ function unpack(s: ReturnType<typeof JSON.parse>, name: string): Frame {
 			const v = view.voltage;
 			if (
 				!v ||
-				!(s.channels.includes(v.channel) || (v.channel === "M" && view.math)) ||
+				!(typeof v.channel === "number"
+					? s.channels.includes(v.channel)
+					: activeMath.has(v.channel)) ||
 				!number(v.y1) ||
 				!number(v.y2) ||
 				typeof v.locked !== "boolean"

@@ -126,14 +126,10 @@ export function plotMetadata(
 	}
 	if (view.voltage) {
 		const { channel, y1, y2 } = view.voltage;
-		const unit =
-			readout.channels[
-				channel === "M"
-					? frame.channels.length
-					: frame.channels.indexOf(channel)
-			]?.unit ?? "V";
+		const label = typeof channel === "string" ? channel : `CH${channel}`;
+		const unit = readout.channels.find((c) => c.label === label)?.unit ?? "V";
 		details.push(
-			`${channel === "M" ? "M" : `CH${channel}`} · Y1 ${number(y1)} ${unit} · Y2 ${number(y2)} ${unit} · Δ ${number(Math.abs(y2 - y1))} ${unit}`,
+			`${label} · Y1 ${number(y1)} ${unit} · Y2 ${number(y2)} ${unit} · Δ ${number(Math.abs(y2 - y1))} ${unit}`,
 		);
 	}
 	return { title: frame.name, timing, details };

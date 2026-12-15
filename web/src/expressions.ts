@@ -30,6 +30,7 @@ const seconds: Unit = [0, 0, 1];
 const hz: Unit = [0, 0, -1];
 const ohms: Unit = [1, -1, 0];
 const watts: Unit = [1, 1, 0];
+const joules: Unit = [1, 1, 1];
 const farads: Unit = [-1, 1, 1];
 const henries: Unit = [1, -1, 1];
 const units: Record<string, Unit> = {
@@ -42,6 +43,7 @@ const units: Record<string, Unit> = {
 	ohm: ohms,
 	Ohm: ohms,
 	W: watts,
+	J: joules,
 	F: farads,
 	H: henries,
 };
@@ -80,6 +82,7 @@ function combine(a: Unit, b: Unit, power: number): Unit {
 function unitLabel(unit: Unit) {
 	if (same(unit, amps)) return "A";
 	if (same(unit, watts)) return "W";
+	if (same(unit, joules)) return "J";
 	if (same(unit, ohms)) return "Ω";
 	if (same(unit, hz)) return "Hz";
 	if (same(unit, farads)) return "F";

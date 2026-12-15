@@ -1,8 +1,8 @@
 import "./analysis.css";
 import {
 	type Decoded,
-	decodedCsv,
 	decodeI2c,
+	decodeRecordCsv,
 	decodeSpi,
 	decodeUart,
 	matchesDecoded,
@@ -195,7 +195,9 @@ export function createAnalysis(
 			<div class="signal-fields" data-fields="spi" hidden></div>
 			<div class="signal-fields" data-fields="bus" hidden></div>
 			<div class="signal-fields" data-fields="search" hidden>
-				<label class="signal-field">Find events<input type="search" placeholder="ID, data…" /></label><button type="button">Export CSV</button>
+				<label class="signal-field">Find events<input type="search" placeholder="ID, data…" /></label>
+				<button type="button" class="signal-action">Export all CSV</button>
+				<output class="signal-export-status"></output>
 			</div>
 		</div>
  		<div class="signal-summary"></div>
@@ -307,7 +309,8 @@ export function createAnalysis(
 	const bus = element('[data-fields="bus"]');
 	const wire = channel(bus, "Input", 0);
 	const threshold = numeric("1");
-	field(bus, "Threshold (V)", threshold);
+	threshold.title = "In the input trace's units.";
+	field(bus, "Threshold", threshold);
 	const rate = numeric("19200");
 	field(bus, "Bit/s", rate);
 	const polarity = optionList(
@@ -367,6 +370,8 @@ export function createAnalysis(
 	const searchFields = element('[data-fields="search"]');
 	const filter = element<HTMLInputElement>('[type="search"]');
 	const csv = element<HTMLButtonElement>('[data-fields="search"] button');
+	const exportStatus = element<HTMLOutputElement>(".signal-export-status");
+	let decodeEvents: ((start: number, end: number) => Decoded[]) | undefined;
 	let selection: { start: number; end: number } | undefined;
 	let units: string[] = [];
 	function downloadCsv(text: string, name: string) {
@@ -376,9 +381,32 @@ export function createAnalysis(
 		link.click();
 		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 	}
+	function updateExportScope() {
+		const label = selection ? "Export selection CSV" : "Export all CSV";
+		if (!csv.title || csv.textContent !== label) {
+			csv.textContent = label;
+			csv.title = selection
+				? "Export matching events that overlap the selection, even outside the visible range."
+				: "Export all matching events in the record.";
+		}
+		if (exportStatus.value) exportStatus.value = "";
+	}
 	csv.onclick = () => {
-		if (frame && rows.length)
-			downloadCsv(decodedCsv(rows, frame.us), mode.value);
+		if (!frame || !decodeEvents) return;
+		const text = decodeRecordCsv(
+			decodeEvents,
+			frame.data[0].length,
+			frame.us,
+			selection,
+			filter.value.trim(),
+		);
+		exportStatus.value = text
+			? ""
+			: selection
+				? "No matching events in the selection."
+				: "No matching events in the record.";
+		if (text)
+			downloadCsv(text, selection ? `${mode.value}-selection` : mode.value);
 	};
 	const uart = channel(uartFields, "RX", 0);
 	const baud = numeric("115200");
@@ -386,11 +414,13 @@ export function createAnalysis(
 	baud.step = "1";
 	field(uartFields, "Baud", baud);
 	const uartThreshold = numeric("1.65");
-	field(uartFields, "Threshold (V)", uartThreshold);
+	uartThreshold.title = "In the RX trace's units.";
+	field(uartFields, "Threshold", uartThreshold);
 	const scl = channel(i2cFields, "SCL", 0);
 	const sda = channel(i2cFields, "SDA", 1);
 	const i2cThreshold = numeric("1.65");
-	field(i2cFields, "Threshold (V)", i2cThreshold);
+	i2cThreshold.title = "Applied in each input trace's units.";
+	field(i2cFields, "Threshold", i2cThreshold);
 	const sclk = channel(spiFields, "SCLK", 0);
 	const mosi = channel(spiFields, "MOSI", 1, true);
 	const miso = channel(spiFields, "MISO", -1, true);
@@ -422,7 +452,8 @@ export function createAnalysis(
 	);
 	field(spiFields, "CS polarity", spiCs);
 	const spiThreshold = numeric("1.65");
-	field(spiFields, "Threshold (V)", spiThreshold);
+	spiThreshold.title = "Applied in each input trace's units.";
+	field(spiFields, "Threshold", spiThreshold);
 
 	const summary = element(".signal-summary");
 	const empty = element(".signal-empty");
@@ -633,7 +664,7 @@ export function createAnalysis(
 		byteRange.onclick = () => select(row.start, row.end);
 		const { threshold, samplesPerBit, edge, roles, bits } = detail;
 		const channels = roles.map((role) => {
-			const index = Number(roleInput[role].value);
+			const index = labels.indexOf(roleInput[role].value);
 			return {
 				name: `${role} (${labels[index]})`,
 				unit: units[index] ?? "V",
@@ -685,20 +716,22 @@ export function createAnalysis(
 		);
 	}
 	function renderRows(
-		decoded: Decoded[],
-		us: number,
+		decode: (start: number, end: number) => Decoded[],
+		{ start, end, us }: Frame,
 		info: string,
 		inspection?: (row: Decoded) => BitInspection | undefined,
 	) {
+		decodeEvents = decode;
 		inspect = inspection;
+		const decoded = decode(start, end);
 		const query = filter.value.trim();
 		rows = query
 			? decoded.filter((row) => matchesDecoded(row, us, query))
 			: decoded;
 		const count = Math.min(rows.length, MAX_ROWS);
-		csv.disabled = !count;
+		csv.disabled = false;
 		status(
-			`${info} · ${rows.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${rows.length} · CSV includes all matches` : `${count} ${count === 1 ? "event" : "events"}`}`,
+			`${info} · ${rows.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${rows.length}` : `${count} ${count === 1 ? "event" : "events"}`} in view`,
 			count ? "" : "No complete events found in the visible range.",
 		);
 		events.hidden = !count;
@@ -750,7 +783,9 @@ export function createAnalysis(
 			group.hidden = group.dataset.fields !== kind;
 		searchFields.hidden = spectral;
 		bus.hidden = spectral || ["uart", "i2c", "spi"].includes(kind);
+		decodeEvents = undefined;
 		csv.disabled = true;
+		updateExportScope();
 		for (const [input, modes] of visibility) {
 			if (input.parentElement)
 				input.parentElement.hidden = !modes.includes(kind);
@@ -768,8 +803,12 @@ export function createAnalysis(
 				harmonicsPanel.hidden =
 					true;
 		}
-		const samples = (input: HTMLSelectElement) =>
-			input.value ? data[Number(input.value)] : undefined;
+		const traceIndex = (input: HTMLSelectElement) =>
+			labels.indexOf(input.value);
+		const samples = (input: HTMLSelectElement) => {
+			const index = traceIndex(input);
+			return index < 0 ? undefined : data[index];
+		};
 		if (spectral) {
 			events.hidden = true;
 			const signal = samples(source);
@@ -786,7 +825,9 @@ export function createAnalysis(
 				if (!result?.peakVolts) {
 					status(
 						"Waterfall",
-						"Choose a shorter slice or a longer interval with AC content.",
+						!signal
+							? "Choose a captured input channel."
+							: "Choose a shorter slice or a longer interval with AC content.",
 					);
 					return;
 				}
@@ -796,8 +837,8 @@ export function createAnalysis(
 				);
 				return;
 			}
-			const channel = labels[Number(source.value)];
-			const unit = units[Number(source.value)] ?? "V";
+			const channel = source.value;
+			const unit = units[traceIndex(source)] ?? "V";
 			const dbUnit = unit === "V" ? "dBV" : `dB re 1 ${unit}`;
 			const gate = selection ? "Selection" : "Visible range";
 			const from = selection?.start ?? start;
@@ -877,7 +918,6 @@ export function createAnalysis(
 			events.hidden = true;
 			status(info, message);
 		}
-		const limit = end - start;
 		if (!Number.isFinite(us) || us <= 0) {
 			unavailable(
 				"Software decode",
@@ -889,27 +929,23 @@ export function createAnalysis(
 				period = 1e6 / rate.valueAsNumber / us;
 			const info = mode.selectedOptions[0].text;
 			if (!signal || !Number.isFinite(level))
-				return unavailable(info, "Choose a signal and a voltage threshold.");
+				return unavailable(
+					info,
+					"Choose a captured signal and enter a threshold.",
+				);
 			if (kind === "pwm")
 				return renderRows(
-					decodePwm(
-						signal,
-						start,
-						end,
-						level,
-						us,
-						polarity.value === "high",
-						limit,
-					),
-					us,
+					(start, end) =>
+						decodePwm(signal, start, end, level, us, polarity.value === "high"),
+					frame,
 					"PWM · complete periods",
 				);
 			if (kind === "onewire") {
 				if (us > 1)
 					return unavailable(info, "Standard speed requires at least 1 MS/s.");
 				return renderRows(
-					decodeOneWire(signal, start, end, level, us, limit),
-					us,
+					(start, end) => decodeOneWire(signal, start, end, level, us),
+					frame,
 					"1-Wire · standard speed · reset required",
 				);
 			}
@@ -920,45 +956,45 @@ export function createAnalysis(
 				);
 			if (kind === "lin")
 				return renderRows(
-					decodeLin(
-						signal,
-						start,
-						end,
-						level,
-						period,
-						Number(bytes.value),
-						checksum.value === "classic" ? "classic" : "enhanced",
-						limit,
-					),
-					us,
+					(start, end) =>
+						decodeLin(
+							signal,
+							start,
+							end,
+							level,
+							period,
+							Number(bytes.value),
+							checksum.value === "classic" ? "classic" : "enhanced",
+						),
+					frame,
 					"LIN · configured frame length",
 				);
 			if (kind === "can")
 				return renderRows(
-					decodeCan(
+					(start, end) =>
+						decodeCan(
+							signal,
+							start,
+							end,
+							level,
+							period,
+							dominant.value === "high",
+						),
+					frame,
+					"Classic CAN · single input · no CAN FD",
+				);
+			return renderRows(
+				(start, end) =>
+					decodeManchester(
 						signal,
 						start,
 						end,
 						level,
 						period,
-						dominant.value === "high",
-						limit,
+						direction.value === "rise",
+						alignment.value === "mid",
 					),
-					us,
-					"Classic CAN · single input · no CAN FD",
-				);
-			return renderRows(
-				decodeManchester(
-					signal,
-					start,
-					end,
-					level,
-					period,
-					direction.value === "rise",
-					alignment.value === "mid",
-					limit,
-				),
-				us,
+				frame,
 				"Manchester · mid-bit transitions",
 			);
 		} else if (mode.value === "uart") {
@@ -974,7 +1010,7 @@ export function createAnalysis(
 			) {
 				unavailable(
 					info,
-					"Choose RX and enter a positive baud rate and a voltage threshold.",
+					"Choose a captured RX signal and enter a positive baud rate and a threshold.",
 				);
 			} else if (period < 4) {
 				unavailable(
@@ -985,8 +1021,8 @@ export function createAnalysis(
 				inspectionHint.textContent =
 					"Choose a UART byte to inspect its start, data and stop samples.";
 				renderRows(
-					decodeUart(rx, start, end, level, period, limit),
-					us,
+					(start, end) => decodeUart(rx, start, end, level, period),
+					frame,
 					info,
 					(row) => inspectUart(rx, row, level, period),
 				);
@@ -995,20 +1031,16 @@ export function createAnalysis(
 			const info = "I²C · START, address, data and ACK/NACK";
 			const clock = samples(scl);
 			const line = samples(sda);
-			if (
-				!clock ||
-				!line ||
-				clock === line ||
-				!Number.isFinite(i2cThreshold.valueAsNumber)
-			) {
+			const level = i2cThreshold.valueAsNumber;
+			if (!clock || !line || clock === line || !Number.isFinite(level)) {
 				unavailable(
 					info,
-					"Choose different SCL and SDA channels and enter a voltage threshold.",
+					"Choose different captured traces for SCL and SDA and enter a threshold.",
 				);
 			} else {
 				renderRows(
-					decodeI2c(clock, line, start, end, i2cThreshold.valueAsNumber, limit),
-					us,
+					(start, end) => decodeI2c(clock, line, start, end, level),
+					frame,
 					info,
 				);
 			}
@@ -1020,7 +1052,12 @@ export function createAnalysis(
 			const level = spiThreshold.valueAsNumber;
 			const signals = [clock, tx, rx, chip].filter(Boolean);
 			const info = `SPI · 8-bit${chip ? "" : " · No CS: align at first clock edge after each gap"}`;
-			if (
+			if ((mosi.value && !tx) || (miso.value && !rx) || (cs.value && !chip)) {
+				unavailable(
+					info,
+					"Choose captured signals or turn off unneeded SPI lines.",
+				);
+			} else if (
 				!clock ||
 				(!tx && !rx) ||
 				new Set(signals).size !== signals.length ||
@@ -1028,7 +1065,7 @@ export function createAnalysis(
 			) {
 				unavailable(
 					info,
-					"Choose SCLK and at least one data line on distinct channels, then enter a voltage threshold.",
+					"Choose captured traces for SCLK and at least one data line, then enter a threshold.",
 				);
 			} else {
 				const settings = {
@@ -1043,8 +1080,8 @@ export function createAnalysis(
 					? "Choose an SPI byte to inspect its clock edges and data samples."
 					: "Choose an SPI byte to inspect its samples. Assign CS if captured to establish byte alignment.";
 				renderRows(
-					decodeSpi(clock, start, end, level, settings, limit),
-					us,
+					(start, end) => decodeSpi(clock, start, end, level, settings),
+					frame,
 					info,
 					(row) => inspectSpi(clock, row, level, settings),
 				);
@@ -1102,21 +1139,20 @@ export function createAnalysis(
 				labels.some((label, i) => label !== channelLabels[i])
 			) {
 				for (const { input, initial, optional } of mappings) {
-					const current = input.value
-						? labels?.[Number(input.value)]
-						: undefined;
-					const unmapped = labels && input.value === "";
-					const matched =
-						current === undefined ? -1 : channelLabels.indexOf(current);
+					const initialLabel =
+						channelLabels[initial] ??
+						(optional ? "" : (channelLabels[0] ?? ""));
+					const current = labels ? input.value : initialLabel;
 					input.replaceChildren();
 					if (optional) input.add(new Option("Off", ""));
-					for (const [index, label] of channelLabels.entries())
-						input.add(new Option(label, String(index)));
-					if (optional && unmapped) input.value = "";
-					else if (matched >= 0) input.value = String(matched);
-					else if (initial >= 0 && initial < channelLabels.length)
-						input.value = String(initial);
-					else input.value = optional || !channelLabels.length ? "" : "0";
+					for (const label of channelLabels)
+						input.add(new Option(label, label));
+					if (current && !channelLabels.includes(current)) {
+						const missing = new Option(`${current} (not captured)`, current);
+						missing.disabled = true;
+						input.add(missing);
+					}
+					input.value = current;
 				}
 				labels = channelLabels.slice();
 			} else if (
@@ -1127,6 +1163,7 @@ export function createAnalysis(
 				frame.end === end &&
 				(mode.value !== "fft" || !gateChanged)
 			) {
+				if (gateChanged) updateExportScope();
 				if (!events.hidden) highlight();
 				return;
 			}

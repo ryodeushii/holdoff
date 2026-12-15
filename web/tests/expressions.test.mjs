@@ -109,6 +109,23 @@ test("calculus uses seconds and restarts at gaps", () => {
 	check("diff(CH1)", frame, "V/s", [NaN, 2000, 4000, NaN, NaN, 6000]);
 });
 
+test("shunt power integrates in joules and restarts after missing samples", () => {
+	const frame = record(
+		[3, 4],
+		[
+			[0.1, 0.2, NaN, -0.1, -0.1],
+			[2, 4, 1, 1, 1],
+		],
+		1000,
+	);
+	check("integrate(CH4 * (CH3 / 0.1Ω)) + 1mJ", frame, "J", [
+		0.001,
+		0.006,
+		NaN,
+		0.001,
+		0,
+	]);
+});
 test("filters reset history and keep constant sections constant", () => {
 	const frame = record([1], [[0, 4, NaN, 3, 3]], 1000);
 	check("lowpass(CH1, 100Hz)", frame, "V", [0, 1.866047635635587, NaN, 3, 3]);

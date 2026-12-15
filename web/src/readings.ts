@@ -1,3 +1,4 @@
+import { maxTraces } from "./math-traces.ts";
 import { measure } from "./measure.ts";
 
 const groups = [
@@ -22,7 +23,7 @@ const groups = [
 function reading(value: number, key: string) {
 	if (!Number.isFinite(value)) return "—";
 	if (key === "slope") value *= 1000;
-	if (value !== 0 && (Math.abs(value) < 0.0005 || Math.abs(value) >= 10000))
+	if (value !== 0 && (Math.abs(value) < 0.1 || Math.abs(value) >= 10000))
 		return value.toExponential(3);
 	return value.toFixed(key === "frequency" || key === "duty" ? 1 : 3);
 }
@@ -33,7 +34,8 @@ export function readings(root: HTMLElement) {
 		const table = document.createElement("table");
 		const header = table.createTHead().insertRow();
 		headings.push(header);
-		for (let i = 0; i < 6; i++) header.append(document.createElement("th"));
+		for (let i = 0; i <= maxTraces; i++)
+			header.append(document.createElement("th"));
 		header.cells[0].textContent = "Signal";
 		const body = table.createTBody();
 		for (const [key, label] of group) {
@@ -43,7 +45,7 @@ export function readings(root: HTMLElement) {
 			row.append(th);
 			cells.set(
 				key,
-				Array.from({ length: 5 }, () => row.insertCell()),
+				Array.from({ length: maxTraces }, () => row.insertCell()),
 			);
 			if (["a", "b", "delta", "slope"].includes(key))
 				row.className = "boundaries";
@@ -53,7 +55,7 @@ export function readings(root: HTMLElement) {
 	return {
 		columns(labels: string[], colors: string[], units: string[]) {
 			root.style.setProperty("--traces", String(labels.length));
-			for (let i = 0; i < 5; i++) {
+			for (let i = 0; i < maxTraces; i++) {
 				const hidden = i >= labels.length;
 				for (const header of headings) {
 					const th = header.cells[i + 1];

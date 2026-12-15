@@ -1,0 +1,54 @@
+<details id="power-panel" class="power-panel">
+	<summary>Shunt power &amp; energy</summary>
+	<div class="power-body">
+		<div class="power-fields">
+			<label>
+				Load voltage
+				<select id="power-voltage" aria-describedby="power-topology">
+					<option value="">Choose input</option>
+				</select>
+			</label>
+			<label>
+				Shunt high
+				<select id="power-high" aria-describedby="power-topology">
+					<option value="">Choose input</option>
+				</select>
+			</label>
+			<label>
+				Shunt low
+				<select id="power-low" aria-describedby="power-topology">
+					<option value="0">Common ground</option>
+				</select>
+			</label>
+			<label>
+				Shunt resistance (Ω)
+				<input id="power-ohms" type="number" step="any" inputmode="decimal" />
+			</label>
+			<label>
+				Positive current
+				<select id="power-direction">
+					<option value="forward">High → low</option>
+					<option value="reverse">Low → high</option>
+				</select>
+			</label>
+		</div>
+		<p id="power-topology" class="power-note">Use a shunt in series with the load. Measure both shunt terminals relative to the same reference. Choose Common ground only if shunt low is at that reference. For a grounded load, measure voltage at its input and choose positive current into that terminal.</p>
+		<p class="power-warning"><strong>Probe grounds are shared.</strong> Connect all ground clips to the same safe circuit reference. Never clip a probe ground to either terminal of a floating shunt.</p>
+		<p id="power-gate" class="power-note"></p>
+		<dl class="power-stats">
+			<div><dt>RMS current</dt><dd id="power-rms">—</dd></div>
+			<div><dt>Mean power</dt><dd id="power-mean">—</dd></div>
+			<div><dt>Net energy</dt><dd id="power-net">—</dd></div>
+			<div><dt>Positive energy</dt><dd id="power-positive">—</dd></div>
+			<div><dt>Negative energy</dt><dd id="power-negative">—</dd></div>
+		</dl>
+		<p id="power-coverage" class="power-note"></p>
+		<p class="power-note">Positive power means energy enters the load with the setup above. Energy uses adjacent valid samples only and does not cross gaps. CSV and plotted energy start at zero in each valid segment.</p>
+		<p id="power-status" class="power-note" role="status">No capture available.</p>
+		<div class="power-actions">
+			<button id="power-plot" type="button" aria-describedby="power-replace" disabled>Plot I, P, E</button>
+			<button id="power-export" type="button" disabled>Export electrical CSV</button>
+			<span id="power-replace" class="power-note">Plot replaces M, M2 and M3 with full-record formulas.</span>
+		</div>
+	</div>
+</details>

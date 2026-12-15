@@ -73,6 +73,18 @@ test("plot evidence preserves transformed readings, cursor units, and recorded p
 	assert.match(evidence, /Y1 8 kPa · Y2 -4 kPa · Δ 12 kPa/);
 });
 
+test("sparse math cursor gets units from its trace, not its ordinal position", () => {
+	const channels = [
+		...display.channels,
+		{ label: "M3", cursor: "0", a: "0", b: "—", delta: "—", unit: "J" },
+	];
+	const plot = plotMetadata(
+		frame,
+		{ ...view, voltage: { ...view.voltage, channel: "M3" } },
+		{ ...display, channels },
+	);
+	assert.match(plot.details.join("\n"), /M3 · Y1 8 J · Y2 -4 J · Δ 12 J/);
+});
 test("plot evidence does not turn the visible extent into a measurement selection", () => {
 	const { details } = plotMetadata(
 		frame,
