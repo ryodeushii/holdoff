@@ -10,9 +10,9 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 
 ## Web release priorities
 
-**Next milestone: bench qualification.** [Workspaces](README.md#workspaces) and [math and power measurements](README.md#math-and-power-measurements) are available. Real switch contacts, shunt measurements under a known load and independent analog qualification remain open.
+**Next offline milestone: [SwitchLab dataset replay](#switchlab-companion-project).** [One Nuphy Pink specimen](docs/hardware.md#nuphy-pink-switch) supplied 50 real taps. The next original workstation milestone remains [bench qualification](#remaining-qualification-boundaries). Neither project depends on public hosting.
 
-1. **Verify acquisition on the 6204BD.** Start with CH3 generator loopback and CH4 compensation. Check alternating sources, pulse width and pre-trigger position against known signals. Test hardware zero and bandwidth limiting, then video sync with a suitable source. Investigate faster timebases and whether fewer inputs allow deeper records. Document measured limits by input count.
+1. **Verify acquisition on the 6204BD.** [Depth by input count](docs/hardware.md#webusb-capture-depth), [fast modes](docs/hardware.md#fast-acquisition-on-v100e005), [pulse width and analog controls](docs/hardware.md#pulse-width-and-analog-controls-on-v100e005) and [pre-trigger placement](docs/hardware.md#pre-trigger-placement) have bench evidence. Verify alternate-source attribution with independent signals, video sync with a known source and interleaving across levels and inputs.
 2. **Make routine adjustments direct.** [Direct input ranges, a draggable trigger and engineering-unit entry](README.md#acquisition-controls) are available. Bench remembers the readings pane layout. Continue checking touch controls and layout stability during live updates.
 3. **Validate generator and response measurements.** [Returning to the original splitter orientation](docs/hardware.md#return-to-the-original-branches) reproduced low-frequency gain but not the high-frequency response. [Sweep normalization and frequency cursors](README.md#stepped-sine-sweeps) were checked against a [resistive divider](docs/hardware.md#resistive-divider) at 1–100 kHz. Repeat the reversal with matched coax and check the −3 dB estimate against a known RC filter when available. Check burst duration and output under known loads before relying on phase measurements.
 4. **Extend analysis.** [Workstation controls](README.md#workstation-controls) include UART, SPI and I²C byte searches, live software matching, frame trends, FFT markers, harmonics and batch pass/fail reports. Test additional protocol conditions against independently captured bus traffic.
@@ -128,6 +128,14 @@ Answer two questions: **How long did the signal take to settle? What did it do b
 2. **Analysis across traces and ranges.** [Math](README.md#math-and-power-measurements) plots three independent formulas, including shunt current, instantaneous power and integrated energy. Measurements trends include frequency and duty. Notes pins named ranges and exports results. Decoded exports retain record timestamps and flag transactions cut by either boundary. [CH4 checks](docs/hardware.md#math-and-range-checks) cover a modeled load and adjacent ranges, not electrical calibration.
 3. **Workspace customization.** [Named layouts](README.md#workspaces) store pane dimensions, the active view and tool, channel labels and colors, and favorite readings locally. Analog, digital and power presets change only the display. Hardware settings and output control remain separate.
 4. **Bench qualification.** Continue the [remaining qualification checks](#remaining-qualification-boundaries), including matched-cable skew, a known RC filter, independent voltage and generator timing references, and real UART, SPI, I²C and CAN traffic.
+
+## SwitchLab companion project
+
+The [SwitchLab proposal](docs/switchlab.md) extends the existing contact analyzer. Keep it separate from the original oscilloscope release criteria.
+
+1. **Offline first.** Import multiple sessions as one labeled run. Export a versioned dataset and reproduce all 100 observed Nuphy Pink transitions from the original samples. Keep digital bounce separate from analog settling.
+2. **Simulate debounce.** Replay reviewed taps across scan rates, phases and policies. Compare errors and latency by direction. Link failures to raw waveforms. Validate with synthetic edge cases and independent specimens.
+3. **Compare runs.** Use the same engine for the private workstation and a proposed standalone static comparison site. Verify local-only import and reproducible comparisons. Public repository creation, code and data release, and deployment remain separate decisions.
 
 ## Generator roadmap
 

@@ -119,7 +119,27 @@ With CH3 and CH4 enabled at 200 µs/div, 16,384 samples, CH4 rising at 0.5 V, th
 - Digital thresholds 0.6/1.6 V and 100 µs stability: 23 frames yielded 299 confirmed transitions in each direction and 23 incomplete final transitions. No reversals were resolved. Selecting a result returned to its source frame.
 - Analog start 1 V, 50 µs tail, ±0.1 V and 100 µs stability: one frame had 22 resolved and five incomplete observations. The last rising step had an estimated target of 2.116439 V. The short falling step at 13,048.8 µs could not confirm stability. With a deliberately tight zero-duration limit, live failure search stopped on a measured 0.8 µs settling interval. This is one sample, not a measurement of the actual analog rise time.
 
-A generated CSV with 100 presses and 100 releases separated 3 ms bounce from a 5 ms confirmation window. A 2.5 ms limit flagged every simulated press and no release. Real switch bounce, slow steps and absolute noise performance still need independent bench evidence.
+A generated CSV with 100 presses and 100 releases separated 3 ms bounce from a 5 ms confirmation window. A 2.5 ms limit flagged every simulated press and no release. Slow steps and absolute noise performance still need independent bench evidence.
+
+### Nuphy Pink switch
+
+On 2026-12-15, one mechanical switch pulled CH4 low against a nominal 3.3 V supply and a pull-up reported near 4.5 kΩ. CH4 used DC coupling, ×1 and 1 V/div. The generator stayed off. The supply's USB data cable was disconnected for the test. In an earlier setup, attaching the scope ground alone coincided with the supply entering current limiting. The cause was not established.
+
+The first individual press at 0.8 µs/sample rebounded to 1.164 V after the falling edge. The last excursion above 0.1 V ended about 2.89 ms after the 1.65 V crossing. It never reached the 1.6 V high threshold again. A separate release showed two reversals and 21.6 µs of digital bounce. These two captures are not part of the batch below.
+
+The batch used 50 falling-edge records at 1.65 V, 10% nominal pre-trigger, 65,536 samples each and 4 µs/sample. Contact analysis used active-low wiring, 0.6 V low, 1.6 V high, 5 ms stable time and no glitch filter. A separate scan of the saved samples confirmed all 100 event start and settling indices, reversal counts and confirmation windows.
+
+| Observation | Press | Release |
+| --- | ---: | ---: |
+| Resolved / incomplete | 50 / 0 | 50 / 0 |
+| No resolved reversals | 13 | 34 |
+| Median bounce (µs) | 210 | 0 |
+| P95 bounce (µs) | 1,240.2 | 242.6 |
+| Worst bounce (µs) | 1,468 | 644 |
+| Maximum reversals | 14 | 12 |
+| Longest temporary return (µs) | 28 | 576 |
+
+Press 26 and release 17 exceeded the limit of ten reversals. Neither exceeded the 5 ms settling limit. Percentiles interpolate between observations; they do not increase sample resolution. The 50 local sessions and `events.csv` are in `captures/Nuphy Pink switch - 50 taps/`, not part of the published documentation. These triggered records have unknown gaps. They do not establish model-wide reliability, a safe debounce setting or the absence of shorter pulses.
 
 ### Pre-trigger placement
 
