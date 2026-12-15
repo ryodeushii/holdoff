@@ -3,7 +3,9 @@ import { intervals } from "./transient-samples.ts";
 
 // Trial construction supplies one continuous record, ordered labels and
 // sorted hysteretic edges. Replay only needs the capture clock and length.
-export type SimInput = Pick<Trial, "edges" | "press" | "release"> & {
+export type SimInput = Pick<Trial, "edges"> & {
+	press: { start: number };
+	release: { start: number };
 	trace: { us: number; values: { length: number } };
 };
 

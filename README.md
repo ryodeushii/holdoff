@@ -196,6 +196,10 @@ With acquisition and output stopped, open **SwitchLab** from the welcome screen,
 3. Choose a policy, matrix scan rate and phase count. Inspect a phase on the waveform or **Test reviewed taps** across both runs. Compare one window, equal windows or scan rates. Select a result to inspect the first failure or unresolved case. The highlighted setting minimizes the slower direction’s P95 latency within your failed-case budget **on the tested taps and phases only**. See [policy and scoring definitions](docs/switchlab.md#replay-rules).
 4. **Save reviewed run** writes only accepted labels, their selected-channel voltages and acquisition metadata, and the explicit specimen fields. Check those fields before sharing. **Save results** writes a separate JSON report with settings, trace identifiers, review status, counts and latency summaries, not waveforms. Preserve the source sessions for raw ADC data. No files are uploaded.
 
+**Tune thresholds on A** under Compare tests the current voltage pair and a grid based only on reviewed A taps. Keep the debounce policy fixed. Open a separate run in B to evaluate only A’s winning setting, with the same absolute failed-case budget. Inspect a row to preview its thresholds without moving the reference edges. Save results for exact voltages, references and per-direction scores.
+
+For independently measured onsets, use **Reference edges → Save label template** on each reviewed run, edit the zero-based press and release sample indices, then **Load labels**. These files affect threshold tuning only. Changing review labels resets that run to detected edges. Keep the files separately from `.switchlab`. See [holdout rules](docs/switchlab.md#threshold-tuning).
+
 #### Protocol events
 
 Choose a protocol byte to search UART 8N1, SPI MOSI/MISO or I²C data and address bytes. Select the physical inputs and decoder settings. The match selects the decoded interval; an incomplete transaction across a gap does not match.

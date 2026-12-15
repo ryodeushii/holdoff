@@ -38,7 +38,17 @@ Rank configurations by measured latency subject to an explicit error budget. Sho
 - Match the first reported press from press onset up to, but not including, release onset; match the first reported release from release onset onward. Other transitions are extras. A resolved case with any miss or extra fails once. Latencies include matched edges even in erroneous cases. Unseen final transitions or pending releases at the end are unresolved, not passes. Wrong-end counts include those tails. A candidate with any unresolved phase is ineligible for ranking. Ties favor fewer failed cases, then the smaller combined window. Runs are scored independently, not pooled.
 - V1 `.switchlab` contains a `SWLAB001` signature, little-endian 32-bit manifest length, SHA-256 of the UTF-8 JSON manifest, then the manifest and little-endian float64 voltage arrays. NaN marks a gap. Per-trace SHA-256 checksums detect corruption, not authenticity. Relative sample timing, probe, trigger index/status, nominal conversion scale and clipping are retained when available. Absolute calibration uncertainty is unknown. Results are derived separately, never trusted from an imported run.
 
-Remaining validation: independent switch specimens, automated threshold grids with fixed external labels, training versus holdout comparisons, and upstream firmware parity. Generic simulations are not firmware predictions.
+### Threshold tuning
+
+Choose the policy, phase count, error budget and reference detector before inspecting B. A’s accepted taps define the quiet rails. Test the reference pair first, then all combinations of low 30, 20, 40, 10% and high 70, 80, 60, 90% of the rail span above the low rail. Skip a repeated reference. Minimize the larger press/release P95 subject to the budget, then fewer failures, then first pair tested. The debounce policy stays fixed.
+
+All accepted taps remain in the denominator. The reference detector supplies onsets once, or import an array of `{id, press, release}` objects matching every accepted trace exactly once. Use integer sample indices with `0 < press < release < sample count`. External onsets can label a tap the detector missed. A file does not establish independent measurement. A missing reference, sample gap, known clipping, invalid idle level or edge overflow makes a trial unresolved. Failing to cross either threshold is a miss, not a discarded tap. Early outputs can count as extras.
+
+Only the A winner is evaluated on B. Incompatible polarity or identical voltage payloads across accepted A/B taps block validation, even if a copy is renamed. This cannot identify cropped or resampled copies. Verify provenance and conditions; another run of the same switch tests repeatability, not specimen variation. A budget is an absolute count per run, not a failure rate. If you use B to choose different settings, reserve a fresh validation run.
+
+**Nuphy Pink replay check.** Split the [50 CH4 records](hardware.md#nuphy-pink-switch) in tap order: 1–35 for tuning, 36–50 for evaluation. Active low, detected references at 0.6 / 1.6 V with 5 ms stability, 1 kHz scan, 16 phases, immediate lockout 5 ms each way, zero allowed failures. Of 17 pairs, the reference pair won. Tuning: 0 failures or unresolved cases in 560, P95 press/release 953 / 980.53 µs. Evaluation: 0 failures or unresolved cases in 240, P95 949 / 994.15 µs. These are simulated latencies, not USB timing. The records come from one previously studied switch; this is a replay check, not a blind experiment.
+
+Remaining validation: independent switch specimens, external timing equipment and upstream firmware parity. Generic simulations are not firmware predictions.
 
 ## 3. Comparison site
 

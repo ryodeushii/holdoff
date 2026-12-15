@@ -104,8 +104,8 @@ export function score(
 }
 export type Score = ReturnType<typeof score>;
 // Optimize the slower direction, never substitute zero for a missing measurement.
-export function fastest(scores: Score[], budget: number) {
-	let best: Score | undefined,
+export function fastest<T extends Score>(scores: T[], budget: number) {
+	let best: T | undefined,
 		delay = Infinity;
 	for (const s of scores) {
 		if (s.unresolved || s.errors > budget || !s.press || !s.release) continue;

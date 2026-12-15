@@ -1,8 +1,17 @@
 import { type Sweep, score } from "./switch-score.ts";
 
-self.onmessage = ({
-	data: { runs, phases, policies },
-}: MessageEvent<Sweep>) => {
+import { type TuneJob, tune } from "./switch-tune.ts";
+
+self.onmessage = async ({ data }: MessageEvent<Sweep | TuneJob>) => {
+	if ("reference" in data) {
+		try {
+			self.postMessage({ tuning: await tune(data) });
+		} catch (error) {
+			self.postMessage({ failure: String(error) });
+		}
+		return;
+	}
+	const { runs, phases, policies } = data;
 	for (const policy of policies) {
 		for (const run of runs) {
 			try {

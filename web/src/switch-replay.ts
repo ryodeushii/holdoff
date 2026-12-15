@@ -1,7 +1,8 @@
-import { simulate } from "./debounce.ts";
+import { type SimInput, simulate } from "./debounce.ts";
 import { node } from "./dom.ts";
 import { candidates, fastest, type Score, type Sweep } from "./switch-score.ts";
-import type { Policy, Step, Trial } from "./switch-types.ts";
+import type { Dataset, Pair, Tuning } from "./switch-tune.ts";
+import type { Policy, Step } from "./switch-types.ts";
 
 type InputName =
 	| "press"
@@ -55,7 +56,9 @@ export function download(blob: Blob, name: string) {
 }
 export function switchReplay(
 	inputs: () => Sweep["runs"],
-	inspect: (slot: number, index: number) => void,
+	inspect: (slot: number, index: number, pair?: Pair) => void,
+	reviewed: (slot: number) => Dataset | undefined,
+	resetPreview: () => void,
 	draw: () => void,
 	report: () => unknown,
 ) {
@@ -114,6 +117,7 @@ export function switchReplay(
 	}
 	function clear() {
 		stop();
+		resetPreview();
 		scores.length = 0;
 		table.replaceChildren();
 		sl("results").hidden = true;
@@ -128,8 +132,11 @@ export function switchReplay(
 		if (event.target === sl("phases")) updatePhases();
 		draw();
 	};
-	sl("sweep").onchange = clear;
-	function steps(trial?: Trial) {
+	sl("sweep").onchange = () => {
+		clear();
+		sl("guide").hidden = sl("axis").value !== "thresholds";
+	};
+	function steps(trial?: SimInput) {
 		const steps: Step[] = [];
 		if (!trial) {
 			preview.textContent =
@@ -146,12 +153,13 @@ export function switchReplay(
 		}
 		return steps;
 	}
-	function render(result: Score) {
+	function render(result: Score, pair?: Pair) {
 		const { slot, policy: p, evidence } = result;
 		const row = table.insertRow();
 		const open = document.createElement("button");
 		open.textContent = `${slot ? "B" : "A"} · ${evidence ? `#${evidence.index + 1} φ${evidence.phase}` : "View"}`;
 		open.title = evidence?.reason ?? "Inspect this configuration";
+		if (pair) open.textContent += ` · ${volts(pair)}`;
 		open.onclick = () => {
 			sl("hz").value = String(p.hz);
 			sl("press").value = String(p.press);
@@ -160,8 +168,11 @@ export function switchReplay(
 			inspect(
 				slot,
 				evidence?.index ??
-					inputs().find((r) => r.slot === slot)?.trials[0].index ??
+					(pair
+						? reviewed(slot)?.taps[0]?.index
+						: inputs().find((r) => r.slot === slot)?.trials[0].index) ??
 					0,
+				pair,
 			);
 			sl("plot").scrollIntoView({ block: "center" });
 		};
@@ -178,19 +189,58 @@ export function switchReplay(
 			`${showUs(result.press?.p95)} / ${showUs(result.release?.p95)}`,
 		);
 	}
+	function volts(pair: Pair) {
+		return `${+pair.low.toPrecision(5)} / ${+pair.high.toPrecision(5)} V`;
+	}
+	function showTuning(t: Tuning, budget: number) {
+		stop();
+		sl("results").hidden = false;
+		sl("save-results").disabled = false;
+		const best = t.results[t.winner],
+			b = t.validation;
+		const line = best
+			? `A · Lowest worst-direction P95: ${volts(best.pair)}.`
+			: "A · No fully resolved pair within budget.";
+		const validation = b
+			? `B · ${b.unresolved ? "Inconclusive" : b.errors > budget ? "Over budget" : "Within budget"} · ${b.errors} failed, ${b.unresolved} unresolved of ${b.total} cases. Separate captures do not establish specimen independence.`
+			: (t.blocked ?? (best ? "No B run. Tuning only." : "B not evaluated."));
+		verdict.textContent = `${line} ${validation} Fixed reference edges. Select a row to preview its thresholds.`;
+		for (const s of b ? [b, ...t.results] : t.results) {
+			render(s, s.pair);
+			if (s === best) table.rows[table.rows.length - 1].className = "best";
+		}
+		const output = {
+			version: 1,
+			phases: phases(),
+			budget,
+			conditions: report(),
+			tuning: t,
+		};
+		sl("save-results").onclick = () =>
+			download(
+				new Blob([JSON.stringify(output)], { type: "application/json" }),
+				"switchlab-thresholds.json",
+			);
+	}
 	sl("score").onclick = () => {
 		clear();
 		for (const control of document.querySelectorAll<HTMLInputElement>(
 			"#sl-parameters input, #sl-budget",
 		))
 			if (!control.reportValidity()) return;
-		const runs = inputs();
-		if (!runs.length) {
+		const tuning = sl("axis").value === "thresholds";
+		const a = tuning ? reviewed(0) : undefined;
+		if (tuning && !a?.taps.length) {
+			verdict.textContent = "Label at least one tap in A before tuning.";
+			return;
+		}
+		const runs = tuning ? [] : inputs();
+		if (!tuning && !runs.length) {
 			verdict.textContent =
 				"Label at least one valid tap as One tap before testing.";
 			return;
 		}
-		const policies = candidates(policy(), sl("axis").value);
+		const policies = tuning ? [] : candidates(policy(), sl("axis").value);
 		const job: Sweep = { runs, policies, phases: phases() };
 		const budget = sl("budget").valueAsNumber;
 		const skipped: string[] = [];
@@ -210,6 +260,15 @@ export function switchReplay(
 		};
 		w.onmessage = ({ data }) => {
 			if (worker !== w) return;
+			if (data.failure) {
+				clear();
+				verdict.textContent = data.failure;
+				return;
+			}
+			if (data.tuning) {
+				showTuning(data.tuning, budget);
+				return;
+			}
 			if (data.result) scores.push(data.result);
 			if (data.error)
 				skipped.push(
@@ -250,7 +309,21 @@ export function switchReplay(
 					"switchlab-results.json",
 				);
 		};
-		w.postMessage(job);
+		w.postMessage(
+			a
+				? {
+						a,
+						b: reviewed(1),
+						policy: policy(),
+						phases: phases(),
+						budget,
+						reference: {
+							low: sl("low").valueAsNumber,
+							high: sl("high").valueAsNumber,
+						},
+					}
+				: job,
+		);
 	};
 	return {
 		steps,

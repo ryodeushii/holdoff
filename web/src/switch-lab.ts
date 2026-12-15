@@ -12,9 +12,21 @@ import { switchPlot } from "./switch-plot.ts";
 import { cells, download, showUs, sl, switchReplay } from "./switch-replay.ts";
 import { encodeRun, framesRun, readRun } from "./switch-run.ts";
 import { compact } from "./switch-score.ts";
+import {
+	dataset,
+	type Label,
+	type Pair,
+	parseLabels,
+	replayTap,
+} from "./switch-tune.ts";
 import type { SwitchRun, Thresholds } from "./switch-types.ts";
 
-type Entry = { run: SwitchRun; rows: ContactRow[]; index: number };
+type Entry = {
+	run: SwitchRun;
+	rows: ContactRow[];
+	index: number;
+	labels: Map<string, Label>;
+};
 function conditions(run: SwitchRun) {
 	const { traces, ...meta } = run;
 	return {
@@ -70,6 +82,18 @@ function create(visit: VisitHistory) {
 	const meta = Array.from(
 		dialog.querySelectorAll<HTMLInputElement>("#sl-meta input"),
 	);
+	let preview: Pair | undefined;
+	function reviewed(slot: number) {
+		const e = runs[slot];
+		return e && dataset(e.rows, e.run.activeLow, e.labels);
+	}
+	function referenceLabels(slot: number) {
+		return reviewed(slot)?.taps.map(({ trace, label }) => ({
+			id: trace.id,
+			press: label?.press ?? null,
+			release: label?.release ?? null,
+		}));
+	}
 	const replay = switchReplay(
 		() =>
 			runs.flatMap((entry, slot) => {
@@ -81,17 +105,35 @@ function create(visit: VisitHistory) {
 				);
 				return trials.length ? [{ slot, trials }] : [];
 			}),
-		(target, index) => {
+		(target, index, pair) => {
+			preview = pair;
 			sl("slot").value = String(target);
 			const e = current();
 			if (e) e.index = index;
 			selectRun();
 		},
+		reviewed,
+		() => {
+			if (preview) {
+				preview = undefined;
+				draw();
+			}
+		},
 		draw,
 		() =>
 			runs.map(
-				(e) =>
-					e && { ...conditions(e.run), ...thresholds(e.run), bandV: band() },
+				(e, i) =>
+					e && {
+						...conditions(e.run),
+						...thresholds(e.run),
+						bandV: band(),
+						...(sl("axis").value === "thresholds"
+							? {
+									referenceSource: e.labels.size ? "file" : "detector",
+									labels: referenceLabels(i),
+								}
+							: {}),
+					},
 			),
 	);
 	function draw() {
@@ -114,7 +156,23 @@ function create(visit: VisitHistory) {
 		]
 			.filter(Boolean)
 			.join(" · ");
-		plot.update(trace, thresholds(run), trial, replay.steps(trial));
+		if (preview) {
+			const tap = reviewed(slot())?.taps.find((t) => t.index === index);
+			const outcome = !tap
+				? "Not labeled One tap"
+				: !trace.values.every(Number.isFinite)
+					? "Sample gap"
+					: replayTap(tap, run.activeLow, preview);
+			const input = typeof outcome === "string" ? undefined : outcome;
+			sl("evidence").textContent =
+				`Preview · ${+preview.low.toPrecision(5)} / ${+preview.high.toPrecision(5)} V · ${typeof outcome === "string" ? outcome : `Reference samples ${outcome.press.start} / ${outcome.release.start}`}`;
+			plot.update(
+				trace,
+				{ ...thresholds(run), ...preview },
+				input,
+				replay.steps(input),
+			);
+		} else plot.update(trace, thresholds(run), trial, replay.steps(trial));
 	}
 	function summary() {
 		const body = node<HTMLTableSectionElement>("#sl-stats");
@@ -163,6 +221,12 @@ function create(visit: VisitHistory) {
 			),
 		);
 		sl("export").disabled = !rows.some((r) => r.trace.review === "accepted");
+		sl("origin").textContent = entry.labels.size
+			? `File · ${entry.labels.size} taps`
+			: "Detected";
+		for (const id of ["template", "load-labels"])
+			node<HTMLButtonElement>(`#sl-${id}`).disabled = sl("export").disabled;
+		node<HTMLButtonElement>("#sl-reset-labels").disabled = !entry.labels.size;
 		sl("all").disabled = !rows.some((r) => r.trace.review === "pending");
 		sl("worst").disabled = !rows.some(
 			(r) => r.trial && r.trace.review !== "excluded",
@@ -239,10 +303,38 @@ function create(visit: VisitHistory) {
 			const run = files
 				? await readRun(files, channel)
 				: await framesRun(visit, channel);
-			runs[slot()] = { run, rows: [], index: 0 };
+			preview = undefined;
+			runs[slot()] = { run, rows: [], index: 0, labels: new Map() };
 			analyze(current());
 		});
 	}
+	sl("template").onclick = () =>
+		download(
+			new Blob([JSON.stringify(referenceLabels(slot()), null, 2)], {
+				type: "application/json",
+			}),
+			`labels-${slot() ? "B" : "A"}.json`,
+		);
+	const labelFile = node<HTMLInputElement>("#sl-label-file");
+	sl("load-labels").onclick = () => labelFile.click();
+	labelFile.onchange = () => {
+		const file = labelFile.files?.[0],
+			entry = current();
+		labelFile.value = "";
+		if (!file || !entry) return;
+		void busy(async () => {
+			if (file.size > 256 * 1024) throw Error("Label file exceeds 256 KiB.");
+			entry.labels = parseLabels(entry.rows, JSON.parse(await file.text()));
+			replay.clear();
+			msg.textContent = "";
+			labels();
+		});
+	};
+	sl("reset-labels").onclick = () => {
+		current()?.labels.clear();
+		replay.clear();
+		labels();
+	};
 	sl("history").onclick = () => load();
 	sl("import").onclick = () => sl("upload").click();
 	sl("upload").onchange = () => {
@@ -336,6 +428,7 @@ function create(visit: VisitHistory) {
 	sl("review").onchange = () => {
 		const e = current();
 		if (!e) return;
+		e.labels.clear();
 		e.run.traces[e.index].review = sl("review")
 			.value as SwitchRun["traces"][number]["review"];
 		replay.clear();
@@ -350,6 +443,7 @@ function create(visit: VisitHistory) {
 				`I confirm each of these ${pending.length} pending records represents one intended tap, independent of detection. Incomplete taps remain unresolved. All confirmed records are eligible for file export.`,
 			)
 		) {
+			e.labels.clear();
 			for (const trace of pending) trace.review = "accepted";
 			replay.clear();
 			labels();

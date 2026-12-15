@@ -70,6 +70,21 @@ function confirmed(
 ): event is Trial["press"] {
 	return event?.settled !== undefined && event.confirmed !== undefined;
 }
+export function contactEdges(
+	values: Float64Array,
+	t: Pick<Thresholds, "activeLow" | "low" | "high">,
+) {
+	const edges: number[] = [];
+	let high = t.activeLow;
+	for (let i = 0; i < values.length; i++) {
+		if (high ? values[i] <= t.low : values[i] >= t.high) {
+			if (edges.length >= 32768) return;
+			edges.push(i);
+			high = !high;
+		}
+	}
+	return edges;
+}
 export function characterize(
 	trace: SwitchTrace,
 	t: Thresholds,
@@ -100,14 +115,8 @@ export function characterize(
 	if (!confirmed(press) || press.rising === t.activeLow)
 		return reject("No confirmed press");
 	if (!confirmed(release)) return reject("No confirmed release");
-	const edges: number[] = [];
-	let high = t.activeLow;
-	for (let i = 0; i < values.length; i++)
-		if (high ? values[i] <= t.low : values[i] >= t.high) {
-			if (edges.length >= 32768) return reject("Over 32,768 contact edges");
-			edges.push(i);
-			high = !high;
-		}
+	const edges = contactEdges(values, t);
+	if (!edges) return reject("Over 32,768 contact edges");
 	const levels = rails(trace),
 		hold = intervals(t.holdUs, us);
 	const trial = { trace, edges, press, release };

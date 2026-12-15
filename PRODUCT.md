@@ -138,7 +138,7 @@ Answer two questions: **How long did the signal take to settle? What did it do b
 The [private SwitchLab tool](README.md#switchlab) extends the contact analyzer. It supports portable runs, two-slot comparison and debounce replay. Keep the [standalone site proposal](docs/switchlab.md) separate from the original oscilloscope release criteria.
 
 1. **Offline first.** Import multiple sessions as one labeled run. Export a versioned dataset and reproduce all 100 observed Nuphy Pink transitions from the original samples. Keep digital bounce separate from analog settling.
-2. **Simulate debounce.** Replay reviewed taps across scan rates, phases and policies. Compare errors and latency by direction. Link failures to raw waveforms. Validate with synthetic edge cases and independent specimens.
+2. **Simulate debounce.** Replay reviewed taps across scan rates, phases and policies. Compare errors and latency by direction. Link failures to raw waveforms. [Threshold tuning](docs/switchlab.md#threshold-tuning) freezes reference edges, ranks pairs on A and tests the winner on B. Independent specimens and externally timed labels still need bench validation.
 3. **Compare runs.** Use the same engine for the private workstation and a proposed standalone static comparison site. Verify local-only import and reproducible comparisons. Public repository creation, code and data release, and deployment remain separate decisions.
 
 ## Generator roadmap

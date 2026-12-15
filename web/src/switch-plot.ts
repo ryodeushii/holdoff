@@ -1,6 +1,12 @@
 import "./switch-plot.css";
-import type { Step, SwitchTrace, Thresholds, Trial } from "./switch-types.ts";
+import type { SimInput } from "./debounce.ts";
+import type { Step, SwitchTrace, Thresholds } from "./switch-types.ts";
 import { tracePath } from "./trace-samples.ts";
+
+type PlotTrial = SimInput & {
+	press: { end?: number };
+	release: { end?: number };
+};
 
 const views = ["Full", "Press", "Release"] as const;
 type View = (typeof views)[number] | "Custom";
@@ -130,7 +136,7 @@ export function switchPlot(root: HTMLElement) {
 
 	let trace: SwitchTrace | undefined;
 	let thresholds: Thresholds;
-	let trial: Trial | undefined;
+	let trial: PlotTrial | undefined;
 	let steps: Step[] = [];
 	let bounds: VoltageBounds | undefined;
 	let sampleUs = 0;
@@ -463,7 +469,10 @@ export function switchPlot(root: HTMLElement) {
 			windowTo(0, max, "Full");
 			return;
 		}
-		const end = Math.max(event.start, event.end - 1);
+		const end =
+			event.end === undefined
+				? event.start
+				: Math.max(event.start, event.end - 1);
 		const pad = Math.max(
 			4,
 			Math.ceil(
@@ -632,7 +641,7 @@ export function switchPlot(root: HTMLElement) {
 		update(
 			nextTrace: SwitchTrace,
 			nextThresholds: Thresholds,
-			nextTrial: Trial | undefined,
+			nextTrial: PlotTrial | undefined,
 			nextSteps: Step[],
 		) {
 			const changedTrace =
