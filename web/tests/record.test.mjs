@@ -12,6 +12,48 @@ const view = {
 	voltage: { channel: 4, y1: -0.125, y2: 2, locked: true },
 };
 
+test("independent comparisons preserve raw samples and timing without nesting sessions", () => {
+	const frame = demo(),
+		source = demo();
+	source.name = "Recorded frame 9";
+	source.us = 2;
+	source.values[1][32] = NaN;
+	source.raw = new DataView(new ArrayBuffer(8192));
+	source.raw.setUint8(100, 111);
+	const comparison = {
+		frame: source,
+		mode: "delta",
+		input: 3,
+		reference: 4,
+		alignment: "fall",
+		shiftUs: -5,
+		tolerance: 0.02,
+		count: 3,
+		post: 2,
+	};
+	const text = serialize(frame, { ...view, comparison });
+	const restored = load(text, "saved.json").view.comparison;
+	assert.equal(restored.frame.raw.getUint8(100), 111);
+	assert.deepEqual(restored.frame.values, source.values);
+	assert.equal(restored.frame.us, 2);
+	assert.deepEqual({ ...restored, frame: source }, comparison);
+	for (const patch of [
+		{ reference: 1 },
+		{ count: 33 },
+		{ post: -1 },
+		{ mode: "bad" },
+		{ alignment: "bad" },
+		{ tolerance: -1 },
+		{ frame: { ...JSON.parse(text).view.comparison.frame, view } },
+	]) {
+		const bad = JSON.parse(text);
+		Object.assign(bad.view.comparison, patch);
+		assert.throws(
+			() => load(JSON.stringify(bad), "invalid.json"),
+			/comparison/,
+		);
+	}
+});
 test("offline session restores voltage gaps, raw view bytes, math and one-past-end cursors", () => {
 	const frame = demo();
 	frame.values[0][0] = NaN;

@@ -164,6 +164,7 @@
       <select id="math" aria-label="Math trace"><option value="">Math off</option></select>
       <button id="reset">Reset Y</button><button id="reference" aria-pressed="false">Reference</button>
       <button id="load-base">Open as reference</button>
+      <button id="recorded-base">From history</button>
       <input type="file" id="base-file" accept=".json,.csv" hidden>
       <select id="voltage" aria-label="Voltage cursors"><option value="">ΔV off</option></select>
       <div class="zoom"><button id="less" aria-label="Zoom out">−</button><output id="scale"></output><button id="more" aria-label="Zoom in">+</button></div>
@@ -302,6 +303,16 @@
     <div class="actions"><button type="button" id="defaults">Defaults</button><button type="button" data-close>Cancel</button><button class="primary" type="submit">Apply</button></div>
   </form>
 </dialog>
+<dialog id="choose-reference">
+  <h2>Compare a recorded frame</h2>
+  <form id="reference-form">
+    <label>Local recording<select id="reference-recording" required></select></label>
+    <label>Frame number<input id="reference-index" type="number" step="1" min="1" value="1" required></label>
+    <label id="reference-markers" hidden>Marked failure<select id="reference-failure"></select></label>
+    <p id="reference-status" role="status"></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary" disabled>Compare frame</button></div>
+  </form>
+</dialog>
 <dialog id="library-dialog">
   <h2>Capture history</h2>
   <form id="retention">
@@ -332,6 +343,7 @@
 <dialog id="exports">
   <h2>Save displayed frame</h2>
   <p id="save-info"></p>
+  <label id="include-baseline" hidden><input type="checkbox" id="include-recording"> Include the comparison reference and settings in the session</label>
   <div class="actions">
     <button id="session">Session</button><button id="csv">CSV</button>
     <button id="npy">NumPy</button><button id="svg">Voltage SVG</button>

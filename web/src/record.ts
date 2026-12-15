@@ -1,5 +1,6 @@
 import { type Annotation, validNotes } from "./annotations.ts";
 import { durationMs, type Generator } from "./burst.ts";
+import type { ComparisonSettings } from "./compare-data.ts";
 import { maxSamples } from "./settings.ts";
 
 export interface Frame {
@@ -20,7 +21,15 @@ export interface Frame {
 	raw?: DataView;
 	setup?: string;
 }
+export const sessionMiB = 8;
+export type SavedComparison = ComparisonSettings & {
+	frame: Frame;
+	mode: "overlay" | "split" | "delta";
+	count: number;
+	post: number;
+};
 export interface View {
+	comparison?: SavedComparison;
 	expression?: string;
 	processing?: unknown;
 	reference?: number[][];
@@ -52,8 +61,8 @@ export function demo(): Frame {
 	};
 }
 
-export function serialize(frame: Frame, view: View) {
-	return JSON.stringify({
+function pack(frame: Frame) {
+	return {
 		format: "open-hantek/1",
 		...frame,
 		displayContinuity: undefined,
@@ -67,7 +76,18 @@ export function serialize(frame: Frame, view: View) {
 					),
 				)
 			: undefined,
-		view,
+	};
+}
+export function serialize(frame: Frame, view: View) {
+	const comparison = view.comparison;
+	return JSON.stringify({
+		...pack(frame),
+		view: comparison
+			? {
+					...view,
+					comparison: { ...comparison, frame: pack(comparison.frame) },
+				}
+			: view,
 	});
 }
 
@@ -87,6 +107,40 @@ function channelIds(ids: number[]) {
 }
 function session(text: string, name: string) {
 	const s = JSON.parse(text);
+	const frame = unpack(s, name);
+	const view: View = s.view;
+	if (!view) throw Error("Invalid or unsupported Open Hantek session.");
+	if (view.comparison !== undefined) {
+		const c = view.comparison;
+		if (
+			!c ||
+			typeof c.frame?.name !== "string" ||
+			c.frame.name.length > 512 ||
+			"view" in c.frame ||
+			!["overlay", "split", "delta"].includes(c.mode) ||
+			!["start", "trigger", "rise", "fall"].includes(c.alignment) ||
+			!number(c.shiftUs) ||
+			!number(c.tolerance) ||
+			c.tolerance < 0 ||
+			!Number.isInteger(c.count) ||
+			c.count < 1 ||
+			c.count > 32 ||
+			!Number.isInteger(c.post) ||
+			c.post < 0 ||
+			c.post > 32
+		)
+			throw Error("Invalid saved comparison.");
+		const source = unpack(c.frame, c.frame.name);
+		if (
+			!frame.channels.includes(c.input) ||
+			!source.channels.includes(c.reference)
+		)
+			throw Error("Unavailable saved comparison channel.");
+		c.frame = source;
+	}
+	return { frame, view };
+}
+function unpack(s: ReturnType<typeof JSON.parse>, name: string): Frame {
 	const invalid = new Error("Invalid or unsupported Open Hantek session.");
 	if (
 		s?.format !== "open-hantek/1" ||
@@ -129,60 +183,62 @@ function session(text: string, name: string) {
 		raw = new DataView(Uint8Array.from(s.raw).buffer);
 	}
 	const view: View = s.view;
-	if (
-		!view ||
-		![view.first, view.span, view.cursor].every(Number.isInteger) ||
-		view.span < 2 ||
-		view.first < 0 ||
-		view.first + view.span > size ||
-		view.cursor < view.first ||
-		view.cursor >= view.first + view.span ||
-		!Array.isArray(view.shifts) ||
-		view.shifts.length !== 5 ||
-		!view.shifts.every((v) => number(v) && Math.abs(v) <= 1) ||
-		typeof view.math !== "string"
-	)
-		throw invalid;
 	if (s.notes !== undefined && !validNotes(s.notes, size)) throw invalid;
-	if (
-		view.expression !== undefined &&
-		(typeof view.expression !== "string" || view.expression.length > 4096)
-	)
-		throw invalid;
-	if (
-		view.reference !== undefined &&
-		(!Array.isArray(view.reference) ||
-			view.reference.length !== values.length ||
-			!view.reference.every(
-				(row) =>
-					Array.isArray(row) &&
-					row.length === size &&
-					row.every((v) => v === null || number(v)),
-			))
-	)
-		throw invalid;
-	if (view.voltage !== undefined) {
-		const v = view.voltage;
+	if ("view" in s) {
 		if (
-			!v ||
-			!(s.channels.includes(v.channel) || (v.channel === "M" && view.math)) ||
-			!number(v.y1) ||
-			!number(v.y2) ||
-			typeof v.locked !== "boolean"
+			!view ||
+			![view.first, view.span, view.cursor].every(Number.isInteger) ||
+			view.span < 2 ||
+			view.first < 0 ||
+			view.first + view.span > size ||
+			view.cursor < view.first ||
+			view.cursor >= view.first + view.span ||
+			!Array.isArray(view.shifts) ||
+			view.shifts.length !== 5 ||
+			!view.shifts.every((v) => number(v) && Math.abs(v) <= 1) ||
+			typeof view.math !== "string"
 		)
 			throw invalid;
-	}
-	if (view.region !== undefined) {
-		const r = view.region;
 		if (
-			!r ||
-			!Number.isInteger(r.start) ||
-			!Number.isInteger(r.end) ||
-			r.start < 0 ||
-			r.end > size ||
-			r.end <= r.start
+			view.expression !== undefined &&
+			(typeof view.expression !== "string" || view.expression.length > 4096)
 		)
 			throw invalid;
+		if (
+			view.reference !== undefined &&
+			(!Array.isArray(view.reference) ||
+				view.reference.length !== values.length ||
+				!view.reference.every(
+					(row) =>
+						Array.isArray(row) &&
+						row.length === size &&
+						row.every((v) => v === null || number(v)),
+				))
+		)
+			throw invalid;
+		if (view.voltage !== undefined) {
+			const v = view.voltage;
+			if (
+				!v ||
+				!(s.channels.includes(v.channel) || (v.channel === "M" && view.math)) ||
+				!number(v.y1) ||
+				!number(v.y2) ||
+				typeof v.locked !== "boolean"
+			)
+				throw invalid;
+		}
+		if (view.region !== undefined) {
+			const r = view.region;
+			if (
+				!r ||
+				!Number.isInteger(r.start) ||
+				!Number.isInteger(r.end) ||
+				r.start < 0 ||
+				r.end > size ||
+				r.end <= r.start
+			)
+				throw invalid;
+		}
 	}
 	if (s.generator !== undefined) {
 		if (
@@ -195,7 +251,7 @@ function session(text: string, name: string) {
 		durationMs(s.generator);
 	}
 	if (
-		view.overlay !== undefined &&
+		view?.overlay !== undefined &&
 		(!s.generator ||
 			typeof view.overlay?.ideal !== "boolean" ||
 			typeof view.overlay?.difference !== "boolean")
@@ -225,7 +281,7 @@ function session(text: string, name: string) {
 		raw,
 		setup: typeof s.setup === "string" ? s.setup.slice(0, 512) : undefined,
 	};
-	return { frame, view };
+	return frame;
 }
 
 export function csvText(frame: Frame, start = 0, end = frame.values[0].length) {

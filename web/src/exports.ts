@@ -4,7 +4,7 @@ import { plotPng } from "./plot-export.ts";
 import { type PlotReadout, plotMetadata } from "./plot-export-data.ts";
 import "./plot-export.css";
 import { csvText, type Frame, serialize, type View } from "./record.ts";
-import { snapshot } from "./workspace.ts";
+import { baseline, snapshot } from "./workspace.ts";
 
 let opening = 0;
 
@@ -88,6 +88,10 @@ async function copyPlot(image: Promise<Blob>) {
 export function exportFrame(frame: Frame, failure: (message: string) => void) {
 	const dialog = node<HTMLDialogElement>("#exports");
 	const { region: r } = snapshot();
+	const comparison = baseline.snapshot();
+	const include = node<HTMLInputElement>("#include-recording");
+	node("#include-baseline").hidden = !comparison;
+	include.checked = false;
 	const { style, copy, png, status } = plotControls();
 	const active = ++opening;
 	status.textContent = "";
@@ -119,9 +123,17 @@ export function exportFrame(frame: Frame, failure: (message: string) => void) {
 		dataExport(
 			"json",
 			() =>
-				new Blob([serialize(frame, snapshot(true))], {
-					type: "application/json",
-				}),
+				new Blob(
+					[
+						serialize(frame, {
+							...snapshot(true),
+							comparison: include.checked ? comparison : undefined,
+						}),
+					],
+					{
+						type: "application/json",
+					},
+				),
 		);
 	node("#csv").onclick = () =>
 		dataExport(

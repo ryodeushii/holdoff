@@ -334,6 +334,18 @@ footer {
 	font: 13px var(--mono);
 	min-width: 0;
 }
+:where(#reference-form) label:not([hidden]) {
+	display: grid;
+	gap: 4px;
+	margin-bottom: 12px;
+}
+#reference-recording {
+	min-width: 0;
+	width: 100%;
+}
+#reference-status {
+	color: var(--muted);
+}
 #gate-error {
 	color: #ff9288;
 }
@@ -1559,7 +1571,7 @@ dialog :is(#level, #alternate-level),
 		min-height: 40px;
 	}
 }
-@media (min-width: 1031px) and (max-height: 830px) {
+@media (min-width: 1031px) and (max-height: 880px) {
 	header {
 		height: 48px;
 	}
@@ -1592,6 +1604,7 @@ dialog :is(#level, #alternate-level),
 	}
 	body:not([data-mode="bench"]) #record .work {
 		min-height: 425px;
+		flex-basis: 425px;
 	}
 	body:not([data-mode="bench"]) #record #metrics {
 		max-height: 145px;

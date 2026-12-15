@@ -5,7 +5,12 @@ import {
 } from "./compare-data.ts";
 import { node } from "./dom.ts";
 import { FailureQuota, failureLimit } from "./failure-quota.ts";
-import { type Frame, load } from "./record.ts";
+import {
+	type Frame,
+	load,
+	type SavedComparison,
+	sessionMiB,
+} from "./record.ts";
 import { tracePath } from "./trace-samples.ts";
 
 interface Surface {
@@ -107,42 +112,73 @@ export function recordedReference(
 		disarm();
 		redraw();
 	}
+	function use(frame: Frame, restore?: SavedComparison) {
+		const live = current();
+		if (!live) return;
+		saved = frame;
+		name.textContent = name.title = frame.name;
+		error.hidden = true;
+		panel.hidden = false;
+		const trigger = live.trigger?.channel;
+		const common =
+			trigger &&
+			frame.channels.includes(trigger) &&
+			live.channels.includes(trigger)
+				? trigger
+				: (frame.channels.find((c) => live.channels.includes(c)) ??
+					live.channels[0]);
+		ids = live.channels.join();
+		channels(input, live.channels, restore?.input ?? common);
+		channels(reference, frame.channels, restore?.reference ?? common);
+		alignment.value =
+			restore?.alignment ??
+			(live.triggered && live.trigger && frame.triggered && frame.trigger
+				? "trigger"
+				: "start");
+		shift.value = String(restore?.shiftUs ?? 0);
+		view.value = restore?.mode ?? "overlay";
+		if (restore) {
+			limit.value = String(restore.tolerance);
+			quota.value = String(restore.count);
+			post.value = String(restore.post);
+		}
+		mode();
+		cached = undefined;
+		result = undefined;
+		open();
+		redraw();
+	}
+	function snapshot(): SavedComparison | undefined {
+		if (
+			!saved ||
+			!visible() ||
+			!shift.validity.valid ||
+			!limit.validity.valid ||
+			!Number.isFinite(shift.valueAsNumber) ||
+			!Number.isFinite(limit.valueAsNumber)
+		)
+			return;
+		return {
+			frame: saved,
+			mode: view.value as SavedComparison["mode"],
+			input: Number(input.value),
+			reference: Number(reference.value),
+			alignment: alignment.value as Alignment,
+			shiftUs: shift.valueAsNumber,
+			tolerance: limit.valueAsNumber,
+			count: Number(quota.value),
+			post: Number(post.value),
+		};
+	}
 	node("#load-base").onclick = () => file.click();
 	file.onchange = async () => {
 		const source = file.files?.[0];
 		file.value = "";
 		if (!source) return;
 		try {
-			if (source.size > 4 * 1024 * 1024)
-				throw Error("Choose a session or CSV up to 4 MiB.");
-			const { frame } = load(await source.text(), source.name);
-			const live = current();
-			if (!live) return;
-			saved = frame;
-			name.textContent = name.title = source.name;
-			error.hidden = true;
-			panel.hidden = false;
-			const trigger = live.trigger?.channel;
-			const common =
-				trigger &&
-				frame.channels.includes(trigger) &&
-				live.channels.includes(trigger)
-					? trigger
-					: (frame.channels.find((c) => live.channels.includes(c)) ??
-						live.channels[0]);
-			ids = live.channels.join();
-			channels(input, live.channels, common);
-			channels(reference, frame.channels, common);
-			alignment.value =
-				live.triggered && live.trigger && frame.triggered && frame.trigger
-					? "trigger"
-					: "start";
-			shift.value = "0";
-			view.value = "overlay";
-			mode();
-			cached = undefined;
-			result = undefined;
-			open();
+			if (source.size > sessionMiB * 1024 * 1024)
+				throw Error(`Choose a session or CSV up to ${sessionMiB} MiB.`);
+			use(load(await source.text(), source.name).frame);
 		} catch (e) {
 			error.hidden = false;
 			error.textContent = `Reference not loaded: ${e instanceof Error ? e.message : String(e)}`;
@@ -306,6 +342,8 @@ export function recordedReference(
 	};
 	return {
 		visible,
+		use,
+		snapshot,
 		plot,
 		monitor,
 		reset,

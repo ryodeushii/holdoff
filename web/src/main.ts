@@ -20,7 +20,8 @@ import { continuousOutput, type OutputState } from "./output.ts";
 import { decodeFrame, playback } from "./playback.ts";
 import { filter, probe } from "./probe.ts";
 import { pulseGuide } from "./pulse-guide.ts";
-import { demo, type Frame, load, type View } from "./record.ts";
+import { demo, type Frame, load, sessionMiB, type View } from "./record.ts";
+import { referencePicker } from "./reference-picker.ts";
 import { defaults, ranges, type Settings, validate } from "./settings.ts";
 import { type SweepPlan, type SweepPoint, sweep } from "./sweep.ts";
 import { describeMode } from "./trigger.ts";
@@ -304,9 +305,13 @@ function controls() {
 function replay(frame: Frame, view?: View) {
 	offline = true;
 	deck.replay(frame, view);
+	if (view?.comparison) baseline.use(view.comparison.frame, view.comparison);
 	node("#stats").textContent = "";
 	report("Offline · No USB commands.", "Replay");
 }
+referencePicker((record, name) =>
+	baseline.use({ ...decodeFrame(record), name }),
+);
 button("demo").onclick = () => replay(demo());
 const guide = pulseGuide(replay, snapshot, selectInterval);
 button("open").onclick = () => {
@@ -318,8 +323,8 @@ file.onchange = async () => {
 	file.value = "";
 	if (!input) return;
 	try {
-		if (input.size > 4 * MiB)
-			throw new Error("Choose a session or CSV up to 4 MiB.");
+		if (input.size > sessionMiB * MiB)
+			throw new Error(`Choose a session or CSV up to ${sessionMiB} MiB.`);
 		const { frame, view } = load(await input.text(), input.name);
 		if (!controller) replay(frame, view);
 	} catch (error) {

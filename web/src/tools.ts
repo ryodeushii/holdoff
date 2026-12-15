@@ -42,6 +42,7 @@ export function tools(redraw: () => void) {
 		["Timeline · Record overview", "[data-mode=timeline]"],
 		["Compare · XY plot and recorded reference", "[data-mode=compare]"],
 		["Open as reference · Compare recording and stop on failure", "#load-base"],
+		["Compare a local recording · From history", "#recorded-base"],
 		["Analyze · FFT and bus decoding", "[data-mode=analysis]"],
 		["Generator · Waveforms and sweeps", "[data-mode=generator]"],
 		["Inputs & trigger", "#setup"],
