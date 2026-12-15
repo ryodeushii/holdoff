@@ -252,6 +252,14 @@ Offline replay through **Switching measurements** reproduced the table’s fixed
 
 The [offline regression](../web/tests/pc817.test.mjs) uses the original packed CH3/CH4 samples. Adding a 20% minimum high duty and 6 µs maximum rising-to-falling delay moves the highest passing tested point to 10 kHz: 15 kHz still meets the voltage limits but its high duty is only 17.8%. These limits are example application requirements, not PC817 specifications.
 
+#### Automated PC817 sweep
+
+The web app ran the same twelve frequencies in ascending order with 100 ms dwell and a four-cycle minimum. All twelve captures triggered. Point times totaled 3.94 s including transfers. The measured CH3 periods were within 0.03% of nominal. That comparison uses the scope’s own timebase, not an external frequency standard.
+
+At 1 kHz the two delays were 4.78 and 23.66 µs, with 40.35 µs rise and 4.22 µs fall. High duty differed from the manual table by less than 0.3 percentage point at every frequency. All twelve logic and combined verdicts agreed. At 10 kHz high duty was 29.43%; at 15 kHz it fell to 17.96%. At 20 kHz the peak reached only 1.827 V. Nine points lacked the crossings needed for full transition timing, starting at 10 kHz. The pass limits did not require a transition time.
+
+After normal completion a separate 32,768-slot Auto capture showed a flat 0.005 V on CH3 and 3.400 V on CH4. Reopening the saved sweep offline reproduced the CSV byte for byte. This run did not test cancellation.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.

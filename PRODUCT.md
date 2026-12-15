@@ -16,7 +16,7 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 4. **Extend analysis.** [Workstation controls](README.md#workstation-controls) include UART, SPI and I²C byte searches, live software matching, frame trends, FFT markers, harmonics and batch pass/fail reports. Test additional protocol conditions against independently captured bus traffic.
 5. **Qualify the web release.** [Recording and interruption checks](docs/hardware.md#browser-recording-checks) cover disk limits, memory, latency, display skips, chooser cancellation, USB reconnection, background throttling and offline startup. No current evidence justifies a renderer rewrite for the measured two-input workload.
 
-Keep acquisition, analysis and display code separate. [Experiment setups](README.md#experiment-setups) preserve the acquisition, generator and sweep drafts without arming hardware. [PC817 regression tests](web/tests/pc817.test.mjs) exercise twelve recorded ADC frames. Reuse the same frequency list for the automated bench check. Compare the logic-only and optional-limit verdicts separately.
+Keep acquisition, analysis and display code separate. [Experiment setups](README.md#experiment-setups) preserve the acquisition, generator and sweep drafts without arming hardware. [PC817 regression tests](web/tests/pc817.test.mjs) exercise twelve recorded ADC frames. The [automated bench check](docs/hardware.md#automated-pc817-sweep) reproduced the logic and optional-limit verdicts at all twelve frequencies.
 
 ### Remaining qualification boundaries
 
@@ -106,7 +106,7 @@ Treat the generator as an instrument in its own right. A user can drive another 
 3. **Arbitrary waveforms.** [The editor](README.md#arbitrary-waveforms) converts formulas, CSV and captured regions to normalized periodic tables. [CH3 checks](docs/hardware.md#arbitrary-playback-and-stepped-sweeps) cover an asymmetric formula, captured-period replay, sweep levels and cancellation.
 4. **Noise, tones and modulation.** Seeded noise, multitone, AM, FM and chirps repeat a fixed table. Check spectra and aliasing at several repetition rates. These are not streaming modulation or nonrepeating noise.
 5. **Sweeps and response measurements.** [Stepped sweeps](README.md#stepped-sine-sweeps) support both directions, linear and logarithmic spacing, optional two-channel response plots, independent dwell and capture length, saved ADC evidence, point repeats and CSV. [An unrelated return was rejected](docs/hardware.md#arbitrary-playback-and-stepped-sweeps). The common-source check covered 1 kHz–10 MHz. Characterize dwell jitter and channel skew and verify a known filter before relying on phase or gain.
-   [Square switching](README.md#switching-measurements-and-square-sweeps) adds independent voltage or percentage thresholds, edge-pair delays, rise/fall, high duty and VIL/VIH checks. Verify automated stepping, cancellation and timing against the individually recorded PC817 points before treating the full sweep as hardware-validated.
+   [Square switching](README.md#switching-measurements-and-square-sweeps) adds independent voltage or percentage thresholds, edge-pair delays, rise/fall, high duty and VIL/VIH checks. Next, cancel during a square sweep on hardware, verify idle voltage independently and reopen the partial result. Unmeasured frequencies must not count as passing.
 
 For each feature, distinguish requested settings from measured output. Document the tested board revision, load, limits and timing accuracy. Verify output independently where loopback cannot establish them.
 
