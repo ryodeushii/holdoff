@@ -46,13 +46,25 @@ Offer automatic signal detection and an explicit autoset preview. Keep the unpro
 | Area | Intended capabilities |
 | --- | --- |
 | Acquisition | Four independent channels, range, offset, coupling, probe factors, bandwidth limits, Auto/Normal/Single, trigger position and delay, roll view, averaging, envelope, peak preservation, intensity grading and persistence |
-| Finding events | Edge and pulse triggers, then window, runt and timeout conditions where supported. Clearly distinguish hardware triggers, software matches and post-capture search. Search history by pulse width, anomaly or decoded transaction. |
+| Finding events | [Trigger modes and multi-channel conditions](#trigger-roadmap), plus history search by pulse width, anomaly or decoded transaction. |
 | Views | Overview plus synchronized zoom, overlays, reference traces, XY/Lissajous, rewind, compare, annotations, configurable workspaces and a capture history with visible gaps |
 | Measurements | Cursors, frequency, period, amplitude, RMS, duty, rise/fall, overshoot, pulse width, slew, phase and propagation delay. Statistics, histograms, trends and pass/fail masks. |
 | Signal processing | Math expressions, filters, integration and differentiation. Windowed FFT, spectrogram/waterfall, harmonics and THD. Keep original samples accessible. |
 | Protocols | Start with UART, SPI and I²C. Add CAN, LIN, 1-Wire, PWM and Manchester. Link decoded rows and waveform regions in both directions. Respect analog bandwidth, channel count and sample-rate limits. |
 | Generator | [Standalone function and arbitrary waveform generator](#generator-roadmap) with optional synchronized acquisition and frequency-response measurements. |
 | Reproducibility | Local session files, recording and playback, real-data demo, automation, CSV and binary data, PNG/SVG plots and measurement reports. Save reference data and processing settings, not just pixels. |
+
+## Trigger roadmap
+
+Today, one input triggers a capture of all enabled channels on a shared time axis. Keep this as the default for measuring delay and phase between channels.
+
+1. **Alternate triggering.** Give two unrelated signals independent trigger sources, levels and slopes. Label which source triggered each record. Never measure relative phase or delay between separately triggered records.
+2. **Pulse width and video.** Add pulse polarity, width and comparison controls, then video sync selection. [Hantek lists both modes and alternate triggering](https://www.hantek.com/products/detail/10164). Verify which conditions the 6204BD evaluates on the device before labeling them hardware triggers.
+3. **Logic conditions.** Combine channel thresholds and edges with AND or OR. For example, find a CH1 rising edge while CH2 is high, or a rising edge on either input. Show the threshold and polarity for each input.
+4. **Sequences.** Arm on event A and match event B within a configurable time window. For example, find a CH2 rising edge within 100 µs after a CH1 rising edge. Mark both events and show the measured interval. Test reversed order, timeout and exact window boundaries.
+5. **Signal faults.** Add window, runt and timeout conditions. Let users search saved captures with the same conditions they use during acquisition.
+
+Show a plain-language summary of the active condition and distinguish **hardware trigger**, **live software match** and **history search**. Start with software matching for logic and sequences unless device support is verified. Software can miss events between acquisitions. Never match across a gap or treat missing samples as evidence that a timeout elapsed.
 
 ## Generator roadmap
 
