@@ -3,14 +3,24 @@ import { burst, durationMs, type Generator, maxHz, minHz } from "./burst.ts";
 import {
 	adcMode,
 	captureLayout,
+	decode,
+	intervalUs,
 	maxSamples,
 	type Settings,
 	sampleDepths,
 	times,
 	timing,
+	validate,
 } from "./settings.ts";
+import {
+	measureSwitching,
+	type SwitchingResult,
+	type SwitchingSpec,
+	validateSwitching,
+} from "./switching.ts";
 
 export type SweepPlan = {
+	switching?: { spec: SwitchingSpec; duty: number; phase: number };
 	start: number;
 	end: number;
 	count: number;
@@ -40,6 +50,7 @@ export type SweepEvidence = Readonly<{
 }>;
 
 export type SweepPoint = {
+	switching?: SwitchingResult;
 	hz: number;
 	elapsedMs: number;
 	gainDb?: number;
@@ -78,6 +89,23 @@ export function frequencies(plan: SweepPlan): number[] {
 			reference === response)
 	)
 		throw new Error("Choose two different channels (CH1–CH4) or output only.");
+	if (plan.switching !== undefined) {
+		const s = plan.switching;
+		if (
+			!measured ||
+			!s ||
+			!Number.isInteger(s.duty) ||
+			s.duty < 1 ||
+			s.duty > 99 ||
+			!Number.isInteger(s.phase) ||
+			s.phase < 0 ||
+			s.phase > 359
+		)
+			throw Error(
+				"Switching requires two channels and valid square-wave settings.",
+			);
+		validateSwitching(s.spec);
+	}
 	const min = measured ? 32 : minHz;
 	const max = measured ? 12_000_000 : maxHz;
 	for (const hz of [start, end]) {
@@ -120,7 +148,31 @@ export function frequencies(plan: SweepPlan): number[] {
 			);
 		result.push(hz);
 	}
+	if (plan.switching)
+		for (const hz of result)
+			switchCapture(hz, minimumCycles, plan.switching.duty);
 	return result;
+}
+
+// Spend the dual-input RAM budget on edge resolution, not on extra cycles.
+export function switchCapture(hz: number, cycles: number, duty: number) {
+	const samples = maxSamples(2),
+		{ firstSample, endSample } = sweepWindow(samples, false);
+	let timeUs: number | undefined;
+	for (const us of times) {
+		const period = 1e9 / (timing(us).intervalNs * hz);
+		if (
+			(period * Math.min(duty, 100 - duty)) / 100 < 4 ||
+			(endSample - firstSample - 1) / period < cycles
+		)
+			continue;
+		if (timeUs === undefined || us < timeUs) timeUs = us;
+	}
+	if (timeUs === undefined)
+		throw Error(
+			`Cannot resolve ${cycles} cycles with at least four samples per square-wave state at ${hz} Hz.`,
+		);
+	return { samples, timeUs };
 }
 
 type Fit = { issue: string } | { peak: number; phase: number };
@@ -229,6 +281,7 @@ export function measureSweepPoint(
 	triggered: boolean,
 	hz: number,
 	minimumCycles = defaultMinimumCycles,
+	switching?: SwitchingSpec,
 ): Omit<SweepPoint, "hz" | "elapsedMs"> {
 	const { channels, samples, source, timeUs } = settings;
 	const response = channels.findIndex(
@@ -240,12 +293,15 @@ export function measureSweepPoint(
 
 	const { firstSample, endSample } = sweepWindow(samples, triggered);
 	const samplesPerCycle = 1e9 / (timing(timeUs).intervalNs * hz);
-	const n = Math.min(
-		endSample - firstSample,
-		Math.ceil(maxSweepCycles * samplesPerCycle) + 1,
-	);
+	const n = switching
+		? endSample - firstSample
+		: Math.min(
+				endSample - firstSample,
+				Math.ceil(maxSweepCycles * samplesPerCycle) + 1,
+			);
 	const resolved =
-		samplesPerCycle >= 12 && (n - 1) / samplesPerCycle + 1e-9 >= minimumCycles;
+		samplesPerCycle >= (switching ? 8 : 12) &&
+		(n - 1) / samplesPerCycle + 1e-9 >= minimumCycles;
 	const evidence: SweepEvidence = {
 		raw,
 		timeUs,
@@ -262,6 +318,31 @@ export function measureSweepPoint(
 			issue: `Capture does not resolve ${minimumCycles} measured cycles (at least 12 samples per cycle).`,
 		};
 
+	if (switching) {
+		for (let i = firstSample * 2; i < endSample * 2; i++) {
+			const code = raw.getUint8(i);
+			if (code <= 1 || code >= 254)
+				return {
+					evidence,
+					issue: "ADC clipping. Increase V/div or reduce the signal.",
+				};
+		}
+		const rows = decode(raw, settings, triggered);
+		const lane = source < response ? 0 : 1;
+		const result = measureSwitching(
+			rows[lane],
+			rows[1 - lane],
+			intervalUs(settings),
+			switching,
+			firstSample,
+			endSample,
+		);
+		return {
+			evidence,
+			switching: result,
+			issue: result.logic === "pass" ? undefined : result.reason,
+		};
+	}
 	// Both channels share the same packed frame and nominal sample clock.
 	const referenceLane = source < response ? 0 : 1;
 	const step = (2 * Math.PI) / samplesPerCycle;
@@ -379,9 +460,17 @@ export async function sweep(
 	outputState: (state: "Active" | "Off" | "Unknown") => void,
 ): Promise<void> {
 	const steps = frequencies(plan);
-	if (wave.shape !== "Sine")
+	const square = plan.switching;
+	if (square) {
+		if (
+			wave.shape !== "Square" ||
+			(wave.duty ?? 50) !== square.duty ||
+			(wave.phase ?? 0) !== square.phase
+		)
+			throw Error("Use the matching continuous square draft.");
+	} else if (wave.shape !== "Sine")
 		throw new Error("Sweeps require a continuous sine wave.");
-	durationMs({ ...wave, hz: steps[0] }, true);
+	durationMs({ ...wave, hz: Math.max(...steps) }, true);
 
 	const { reference, response, dwellMs, minimumCycles } = plan;
 	const capture =
@@ -397,15 +486,29 @@ export async function sweep(
 						enabled: i + 1 === reference || i + 1 === response,
 					})),
 					source: reference - 1,
-					level: 0,
+					level: square ? wave.offset : 0,
 					auto: true,
 					roll: false,
 					falling: false,
 				};
-	for (const hz of steps) {
+	if (square && capture?.channels.some((c) => c.enabled && c.ac))
+		throw Error(
+			"Use DC coupling on both switching inputs to check logic levels.",
+		);
+	const frames =
+		capture &&
+		steps.map((hz) => {
+			const timing = square
+				? switchCapture(hz, minimumCycles, square.duty)
+				: sweepCapture(hz, minimumCycles);
+			const frame = { ...capture, ...timing };
+			validate(frame);
+			return frame;
+		});
+	for (const [index, hz] of steps.entries()) {
 		signal.throwIfAborted();
 		const started = performance.now();
-		const frame = capture && { ...capture, ...sweepCapture(hz, minimumCycles) };
+		const frame = frames?.[index];
 		const step = new AbortController();
 		const activeSignal = AbortSignal.any([signal, step.signal]);
 		const active = Promise.withResolvers<void>();
@@ -458,6 +561,7 @@ export async function sweep(
 						received.triggered,
 						hz,
 						minimumCycles,
+						square?.spec,
 					)
 				: undefined;
 		progress({ hz, elapsedMs: performance.now() - started, ...measurement });

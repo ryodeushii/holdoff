@@ -11,10 +11,12 @@ import {
 	defaultMinimumCycles,
 	frequencies,
 	maxSweepPoints,
+	measureSweepPoint,
 	type SweepEvidence,
 	type SweepPlan,
 	type SweepPoint,
 	sweepWindow,
+	switchCapture,
 } from "./sweep.ts";
 
 export type SweepRecord = {
@@ -41,7 +43,9 @@ function encodePoint({ evidence, ...point }: SweepPoint) {
 
 export function saveSweep({ repeat, points, ...record }: SweepRecord) {
 	return JSON.stringify({
-		format: "open-hantek/sweep-2",
+		format: record.plan.switching
+			? "open-hantek/switching-1"
+			: "open-hantek/sweep-2",
 		...record,
 		points: points.map(encodePoint),
 		repeat: repeat && { ...repeat, point: encodePoint(repeat.point) },
@@ -53,8 +57,10 @@ export function loadSweep(text: string): SweepRecord {
 	if (text.length > maxSweepFileBytes) throw invalid;
 	const data = JSON.parse(text);
 	const legacy = data?.format === "open-hantek/sweep-1";
+	const square = data?.format === "open-hantek/switching-1";
 	if (
-		(!legacy && data?.format !== "open-hantek/sweep-2") ||
+		(!legacy && !square && data?.format !== "open-hantek/sweep-2") ||
+		square !== (data?.plan?.switching !== undefined) ||
 		typeof data.plan?.log !== "boolean"
 	)
 		throw invalid;
@@ -78,6 +84,7 @@ export function loadSweep(text: string): SweepRecord {
 			};
 		},
 		hz: number,
+		triggerLevel: number,
 	): SweepPoint {
 		if (p?.hz !== hz || !Number.isFinite(p.elapsedMs) || p.elapsedMs < 0)
 			throw invalid;
@@ -89,7 +96,9 @@ export function loadSweep(text: string): SweepRecord {
 				/^[\s]*[=+@-]|[\r\n]/.test(p.issue))
 		)
 			throw invalid;
-		const valid = plan.reference !== null && !p.issue;
+		if ((square && !p.evidence) || (!square && p.switching !== undefined))
+			throw invalid;
+		const valid = plan.reference !== null && !p.issue && !square;
 		for (const v of [p.referenceVpp, p.responseVpp]) {
 			if (v === undefined && !valid) continue;
 			if (plan.reference === null || !Number.isFinite(v) || !(v && v > 0))
@@ -125,7 +134,7 @@ export function loadSweep(text: string): SweepRecord {
 		const samples = packed.length / 2;
 		if (!sampleDepths.includes(samples) || samples > maxSamples(2))
 			throw invalid;
-		validate({
+		const settings = {
 			...defaults,
 			channels: defaults.channels.map((channel, i) =>
 				i + 1 === reference.channel
@@ -138,8 +147,35 @@ export function loadSweep(text: string): SweepRecord {
 			samples,
 			source: reference.channel - 1,
 			auto: true,
-			level: 0,
-		});
+			level: square ? triggerLevel : 0,
+		};
+		validate(settings);
+		if (plan.switching) {
+			const expected = switchCapture(
+				hz,
+				plan.minimumCycles,
+				plan.switching.duty,
+			);
+			if (
+				timeUs !== expected.timeUs ||
+				samples !== expected.samples ||
+				reference.ac ||
+				response.ac
+			)
+				throw invalid;
+			return {
+				hz,
+				elapsedMs: p.elapsedMs,
+				...measureSweepPoint(
+					new DataView(packed.buffer),
+					settings,
+					triggered,
+					hz,
+					plan.minimumCycles,
+					plan.switching.spec,
+				),
+			};
+		}
 		const window = sweepWindow(samples, triggered);
 		const cycles = ((fittedSamples - 1) * timing(timeUs).intervalNs * hz) / 1e9;
 		if (
@@ -162,7 +198,7 @@ export function loadSweep(text: string): SweepRecord {
 			},
 		};
 	}
-	const points = storedPoints.map((p, i) => point(p, steps[i]));
+	const points = storedPoints.map((p, i) => point(p, steps[i], offset));
 	const record: SweepRecord = { plan, points, vpp, offset };
 	if (!legacy && storedRepeat !== undefined) {
 		const hz = storedRepeat?.point?.hz;
@@ -170,7 +206,11 @@ export function loadSweep(text: string): SweepRecord {
 			throw invalid;
 		const { vpp, offset } = storedRepeat;
 		durationMs({ ...preset, vpp, offset, loopback: null }, true);
-		record.repeat = { vpp, offset, point: point(storedRepeat.point, hz) };
+		record.repeat = {
+			vpp,
+			offset,
+			point: point(storedRepeat.point, hz, offset),
+		};
 	}
 	return record;
 }

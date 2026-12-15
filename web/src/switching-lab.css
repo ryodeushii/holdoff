@@ -1,0 +1,42 @@
+.switching-lab .switching-lab-channels {
+	margin: 2px 0 8px;
+}
+.switching-lab .switching-lab-channels select {
+	min-width: 5ch;
+}
+.switching-lab :is(summary, select):focus-visible {
+	outline: 2px solid var(--c4);
+	outline-offset: 1px;
+}
+.switching-lab .switching-lab-status {
+	margin-top: 8px;
+}
+.switching-lab [data-switching-lab="logic"] {
+	margin-inline-end: 4px;
+	font-weight: 600;
+}
+.switching-lab [data-state="pass"] {
+	color: var(--c3);
+}
+.switching-lab [data-state="fail"],
+.switching-lab .lab-note.switching-lab-error {
+	color: #ff9288;
+}
+.switching-lab .lab-note.switching-lab-error:empty {
+	margin: 0;
+}
+.switching-lab [data-state="incomplete"] {
+	color: var(--c4);
+}
+.switching-lab .switching-lab-readings {
+	margin-top: 8px;
+}
+.switching-lab .switching-lab-help {
+	color: var(--muted);
+}
+@media (pointer: coarse) {
+	.switching-lab .switching-lab-channels select {
+		min-height: 44px;
+		font-size: 16px;
+	}
+}

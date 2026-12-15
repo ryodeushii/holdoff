@@ -21,6 +21,7 @@ import {
 import type { Frame } from "./record.ts";
 import "./lab.css";
 import { auditPanel } from "./audit-panel.ts";
+import { switchingLab } from "./switching-lab.ts";
 
 const method = [
 	"The gate includes A and excludes B. Times are relative to the record start. Only captured inputs are measured.",
@@ -186,6 +187,7 @@ export function lab(
 					`<div><dt>${title} <span>(${unit})</span></dt><dd data-reading="${key}">—</dd></div>`,
 			)
 			.join("")}</dl>
+		<details data-lab="switching"></details>
 		<details data-lab="statistics">
 			<summary>Frame statistics</summary>
 			<div class="lab-toolbar">
@@ -241,6 +243,7 @@ export function lab(
 	const reference = node<HTMLSelectElement>("reference");
 	const statistic = node<HTMLSelectElement>("metric");
 	const stats = new FrameStats();
+	const switching = switchingLab(node<HTMLDetailsElement>("switching"));
 	const statisticPanel = node<HTMLDetailsElement>("statistics");
 	const statsNote = node("stats-note");
 	const trend = node("trend");
@@ -446,6 +449,7 @@ export function lab(
 			audit.reset();
 		const current = measureLab(frame, start, end, channel, ref);
 		view = { frame, start, end, channel, reference: ref, readings: current };
+		if (!force) switching.update(frame, start, end);
 		const { setup, time } = captureContext(frame);
 		const scope = JSON.stringify([
 			setup,
@@ -581,6 +585,7 @@ export function lab(
 		},
 		reset() {
 			audit.reset();
+			switching.reset();
 			view = undefined;
 			stats.clear();
 			options([]);

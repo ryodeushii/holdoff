@@ -1,4 +1,5 @@
 import "./sweep-panel.css";
+import type { Generator } from "./burst.ts";
 import { frequencyScale, plotLeft, plotRight } from "./response.ts";
 import { responseControls, responseTemplate } from "./response-controls.ts";
 import { timing } from "./settings.ts";
@@ -17,6 +18,14 @@ import {
 	saveSweep,
 } from "./sweep-file.ts";
 import { drawSweepEvidence } from "./sweep-view.ts";
+import { switchingFields } from "./switching-fields.ts";
+import {
+	switchingCells,
+	switchingCsv,
+	switchingHeadings,
+	switchingPlots,
+	switchingTemplate,
+} from "./switching-plots.ts";
 
 const channels = `<option value="1">CH1</option><option value="2">CH2</option><option value="3">CH3</option><option value="4">CH4</option>`;
 const template = `<details class="sweep-panel">
@@ -29,17 +38,18 @@ const template = `<details class="sweep-panel">
 			<label>Points<input id="sweep-count" type="number" min="2" max="${maxSweepPoints}" step="1" value="21" required></label>
 			<label>Spacing<select id="sweep-spacing"><option value="linear">Linear</option><option value="log">Logarithmic</option></select></label>
 			<label>Settling dwell (ms)<input id="sweep-dwell" type="number" min="10" max="10000" step="any" value="100" required></label>
-			<label>Measurement<select id="sweep-measurement"><option value="output">Output only</option><option value="response">Gain and phase</option></select></label>
+			<label>Measurement<select id="sweep-measurement"><option value="output">Output only</option><option value="response">Gain and phase</option><option value="switching">Square switching</option></select></label>
 		</div>
 		<div class="sweep-fields" id="sweep-channels" hidden>
 			<label>Reference input<select id="sweep-reference">${channels}</select></label>
 			<label>Response input<select id="sweep-response">${channels}</select></label>
 			<label>Minimum measured cycles<input id="sweep-cycles" type="number" min="${defaultMinimumCycles}" max="${maxSweepCycles}" step="1" value="${defaultMinimumCycles}" required></label>
 		</div>
+		<div id="sweep-switching" hidden></div>
 	</fieldset>
 	<p id="sweep-limits"></p>
 	<p>Dwell is the wait after output starts. Measured cycles set the minimum span of the capture after dwell. Both exclude USB overhead. For a descending sweep, set Start above End.</p>
-	<p id="sweep-warning"><strong>Starting a sweep turns on output.</strong> It uses the sine draft’s Vpp and DC offset shown above. Actual peaks can exceed the draft. Check the connected device’s limits. Use <strong>Stop output</strong> in the app header to stop the sweep.</p>
+	<p id="sweep-warning"><strong>Starting a sweep turns on output.</strong> It uses the draft’s Vpp, offset, phase and, for square waves, duty. Actual peaks can exceed the draft. Check the connected device’s limits. Use <strong>Stop output</strong> in the app header to stop the sweep.</p>
 	<p id="sweep-validation" role="status"></p>
 	<p id="sweep-availability">Select a valid continuous sine draft while output is off and the scope is idle.</p>
 	<div class="sweep-actions">
@@ -58,12 +68,13 @@ const template = `<details class="sweep-panel">
 		<div class="sweep-chart"><strong>Gain (dB)</strong><canvas id="sweep-gain" role="img" aria-label="Gain in decibels versus frequency in Hz. Values are in the results table."></canvas></div>
 		<div class="sweep-chart"><strong>Phase (°)</strong><canvas id="sweep-phase" role="img" aria-label="Phase in degrees versus frequency in Hz. Values are in the results table."></canvas></div>
 	</figure>
+	${switchingTemplate}
 	<div class="sweep-results" hidden>
 		<div class="sweep-actions"><strong>Point results</strong><button type="button" id="sweep-save">Save sweep</button><button type="button" id="sweep-export">Export CSV</button></div>
 		<p id="sweep-inspect-hint" hidden>Select a frequency to inspect the two captured inputs.</p>
 		<div class="sweep-table" role="region" aria-label="Sweep point results" tabindex="0">
 			<table aria-label="Sweep point results in sweep order">
-				<thead><tr><th scope="col">Frequency (Hz)</th><th scope="col">Point time (ms)</th><th scope="col">Gain (dB)</th><th scope="col">Phase (°)</th><th scope="col">Reference (Vpp)</th><th scope="col">Response (Vpp)</th><th scope="col">Issue</th></tr></thead>
+				<thead><tr></tr></thead>
 				<tbody></tbody>
 			</table>
 		</div>
@@ -352,6 +363,12 @@ export function sweepPanel(
 	const traces = element<HTMLCanvasElement>("#sweep-traces");
 	const repeatButton = element<HTMLButtonElement>("#sweep-repeat");
 	const points: SweepPoint[] = [];
+	const switchRoot = element("#sweep-switching");
+	const thresholds = switchingFields(switchRoot, validate);
+	const switchingView = switchingPlots(element(".switch-plots"), (i) =>
+		rows.rows[i]?.querySelector("button")?.click(),
+	);
+	let wave: Generator | undefined;
 	let enabled = false;
 	let running = false;
 	let opening = false;
@@ -406,18 +423,35 @@ export function sweepPanel(
 	function syncControls() {
 		fields.disabled = running;
 		open.disabled = running || opening;
-		startButton.disabled = running || opening || !enabled || !draft;
+		const square = measurement.value === "switching";
+		const ready = enabled && wave?.shape === (square ? "Square" : "Sine");
+		startButton.disabled = running || opening || !ready || !draft;
 		repeatButton.hidden = offline;
 		repeatButton.disabled =
-			running || opening || offline || !enabled || !selected;
-		availability.hidden = enabled || running;
+			running ||
+			opening ||
+			offline ||
+			!enabled ||
+			!selected ||
+			wave?.shape !== (run?.switching ? "Square" : "Sine") ||
+			!!(
+				run?.switching &&
+				(wave?.duty !== run.switching.duty ||
+					wave?.phase !== run.switching.phase)
+			);
+		availability.hidden = ready || running;
+		availability.textContent = `Select a valid continuous ${square ? "square" : "sine"} draft while output is off and the scope is idle.`;
 	}
 	function validate() {
-		const measured = measurement.value === "response";
+		const measured = measurement.value !== "output";
+		const square = measurement.value === "switching";
+		switchRoot.hidden = !square;
 		channelFields.hidden = !measured;
-		limits.textContent = measured
-			? "32 Hz–12 MHz in whole Hz. Connect the drive signal to Reference and the return to Response. Capture uses the selected inputs’ ranges from Inputs & trigger."
-			: "1 Hz–25 MHz in whole Hz. No scope inputs are required.";
+		limits.textContent = square
+			? "Reference is the drive. Response is the output. Use DC coupling for logic levels. Each point uses 32,768 slots per input and the fastest timebase covering the requested cycles."
+			: measured
+				? "32 Hz–12 MHz in whole Hz. Connect the drive signal to Reference and the return to Response. Capture uses the selected inputs’ ranges from Inputs & trigger."
+				: "1 Hz–25 MHz in whole Hz. No scope inputs are required.";
 		const plan: SweepPlan = {
 			start: startHz.valueAsNumber,
 			end: endHz.valueAsNumber,
@@ -433,6 +467,12 @@ export function sweepPanel(
 		try {
 			if (plan.count < 2)
 				throw new Error(`Use 2–${maxSweepPoints} whole points.`);
+			if (square)
+				plan.switching = {
+					spec: thresholds.read(),
+					duty: wave?.duty ?? 50,
+					phase: wave?.phase ?? 0,
+				};
 			frequencies(plan);
 			draft = plan;
 			validation.textContent = "";
@@ -462,6 +502,10 @@ export function sweepPanel(
 		repaint,
 	);
 	function repaint() {
+		if (run?.switching) {
+			if (points.length) switchingView.update();
+			return;
+		}
 		if (!run || charts.hidden) return;
 		const markers = responseView.markers();
 		draw(gain, shown, run, "gainDb", markers);
@@ -493,6 +537,14 @@ export function sweepPanel(
 			`${stimulus.vpp} Vpp · ${stimulus.offset} V DC requested`,
 			`${run.dwellMs} ms dwell · ${run.minimumCycles} cycles minimum`,
 		];
+		if (point.switching) {
+			const r = point.switching;
+			metrics.push(
+				`${r.logic} · ${r.pairs} pairs`,
+				`Drive ${r.driveMid ?? "—"} V · output ${r.outputMid ?? "—"} V`,
+				`Delay ${r.delayUs === undefined ? "—" : compact(r.delayUs)} µs · opposite ${r.oppositeDelayUs === undefined ? "—" : compact(r.oppositeDelayUs)} µs`,
+			);
+		}
 		if (finite(point.gainDb)) metrics.push(`${compact(point.gainDb)} dB`);
 		if (finite(point.phaseDeg)) metrics.push(`${compact(point.phaseDeg)}°`);
 		if (finite(point.referenceVpp))
@@ -514,11 +566,13 @@ export function sweepPanel(
 			? `${fittedSamples.toLocaleString("en-US")} samples fitted · ${compact(cycles)} nominal cycles`
 			: "Not fitted";
 		fitWindow.disabled = !fittedSamples;
+		if (fitWindow.parentElement)
+			fitWindow.parentElement.hidden = !!run.switching;
 		const tail =
 			fittedSamples && fittedSamples < endSample - firstSample
 				? " Unfitted samples are shaded in the full capture."
 				: "";
-		evidenceWindow.textContent = `${(endSample - firstSample).toLocaleString("en-US")} usable samples · ${fit} · ${intervalNs} ns nominal spacing · ${triggered ? "Triggered" : "Auto, no trigger"}.${tail}`;
+		evidenceWindow.textContent = `${(endSample - firstSample).toLocaleString("en-US")} usable samples · ${run.switching ? `${compact(cycles)} nominal cycles` : fit} · ${intervalNs} ns nominal spacing · ${triggered ? "Triggered" : "Auto, no trigger"}.${tail}`;
 		for (const [label, input, role] of [
 			[evidenceReference, evidence.reference, "Reference"],
 			[evidenceResponse, evidence.response, "Response"],
@@ -541,18 +595,25 @@ export function sweepPanel(
 		const { hz } = selected.point;
 		start({ ...run, start: hz, end: hz, count: 1 }, true);
 	};
-	fields.oninput = validate;
+	fields.oninput = (event) => {
+		if (!switchRoot.contains(event.target as Node)) validate();
+	};
 	startButton.onclick = () => {
 		if (!startButton.disabled && draft) start(draft);
 	};
-	element<HTMLButtonElement>("#sweep-export").onclick = () =>
-		exportCsv(shown, points);
+	element<HTMLButtonElement>("#sweep-export").onclick = () => {
+		if (run?.switching) download(switchingCsv(points, run), "csv", "text/csv");
+		else exportCsv(shown, points);
+	};
 	validate();
 
 	const panel = {
-		update(available: boolean) {
+		update(available: boolean, next: Generator) {
 			enabled = available;
-			syncControls();
+			const changed = wave !== next;
+			wave = next;
+			if (changed && measurement.value === "switching") validate();
+			else syncControls();
 		},
 		begin(
 			{ vpp, offset }: { vpp: number; offset: number },
@@ -569,8 +630,25 @@ export function sweepPanel(
 				points.length = 0;
 				responseView.reset();
 				shown = points;
-				element("thead th:nth-child(3)").textContent = "Gain (dB)";
-				element("thead th:nth-child(4)").textContent = "Phase (°)";
+				switchingView.begin(plan, points);
+				const headings = plan.switching
+					? switchingHeadings
+					: [
+							"Point time (ms)",
+							"Gain (dB)",
+							"Phase (°)",
+							"Reference (Vpp)",
+							"Response (Vpp)",
+							"Issue",
+						];
+				element("thead tr").replaceChildren(
+					...["Frequency (Hz)", ...headings].map((title) => {
+						const th = document.createElement("th");
+						th.scope = "col";
+						th.textContent = title;
+						return th;
+					}),
+				);
 				selected = undefined;
 				lastRepeat = undefined;
 				showingRepeat = false;
@@ -616,6 +694,7 @@ export function sweepPanel(
 					selected?.button.setAttribute("aria-pressed", "false");
 					button.setAttribute("aria-pressed", "true");
 					selected = { point, button };
+					if (run?.switching) switchingView.mark(row.sectionRowIndex);
 					showingRepeat = false;
 					fitWindow.checked = true;
 					inspect();
@@ -624,11 +703,18 @@ export function sweepPanel(
 				};
 				frequencyCell.append(button);
 			} else frequencyCell.textContent = hz;
-			for (const value of values(point))
-				row.insertCell().textContent = finite(value) ? compact(value) : "—";
-			row.insertCell().textContent = point.issue ?? "—";
+			const cells = run?.switching
+				? switchingCells(point)
+				: [...values(point), point.issue];
+			for (const value of cells)
+				row.insertCell().textContent =
+					typeof value === "string"
+						? value
+						: finite(value)
+							? compact(value)
+							: "—";
 			results.hidden = false;
-			charts.hidden = !run || run.reference === null;
+			charts.hidden = !run || run.reference === null || !!run.switching;
 			if (!opening) repaint();
 		},
 		finish(error?: string, replay = false) {
@@ -652,7 +738,8 @@ export function sweepPanel(
 				return;
 			}
 			offline = replay;
-			if (run) responseView.show({ plan: run, points, ...levels });
+			if (run && !run.switching)
+				responseView.show({ plan: run, points, ...levels });
 			const summary = `${points.length} of ${progress.max} points${issues ? `, ${issues} with issues` : ""}.`;
 			status.textContent = error
 				? `${error} (${summary})`

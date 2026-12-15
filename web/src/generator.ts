@@ -223,7 +223,7 @@ export function generator(
 		if (
 			repeat &&
 			!window.confirm(
-				`Turn on sine output at ${plan.start.toLocaleString("en-US")} Hz for one point?\n\n` +
+				`Turn on ${wave.shape.toLowerCase()} output at ${plan.start.toLocaleString("en-US")} Hz for one point?\n\n` +
 					`${wave.vpp} Vpp · ${wave.offset} V DC requested. Uses the current input ranges, CH${plan.reference} as reference and CH${plan.response} as response, with ${plan.dwellMs} ms dwell and at least ${plan.minimumCycles} measured cycles.\n\n` +
 					"Actual peaks can exceed the requested levels. Check the connected device’s limits. Use Stop output to cancel.",
 			)
@@ -242,7 +242,7 @@ export function generator(
 			available &&
 			continuous &&
 			valid &&
-			draft.shape === "Sine" &&
+			(draft.shape === "Sine" || draft.shape === "Square") &&
 			output === "Off" &&
 			!busy
 		);
@@ -319,7 +319,7 @@ export function generator(
 	}
 
 	function syncActions() {
-		sweeps.update(sweepReady());
+		sweeps.update(sweepReady(), draft);
 		const applied = output === "Active" ? active : undefined;
 		const changed = applied !== undefined && !sameWaveform(draft, applied);
 		if (continuous) action.textContent = applied ? "Apply" : "Start output";

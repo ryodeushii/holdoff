@@ -94,6 +94,18 @@ Normalize the source explicitly. The app linearly resamples to 4,096 points, inc
 
 **Local waveform presets** stores up to 16 named drafts in this browser. Presets save the resulting table, not a link to a recording or a running output. Loading one clears the loopback input and wiring confirmation.
 
+### Switching measurements and square sweeps
+
+Open **Switching measurements** in the measurement tools. Choose the drive and output channels. Drag a selection to measure just that interval, or clear it for the visible range. The default thresholds suit the [3.3 V PC817 test](docs/hardware.md#pc817-switching-with-a-47-kω-pull-up), not every circuit.
+
+- Set each input’s thresholds in volts or as percentages of its measured swing. Use volts to check a receiver with fixed limits. Relative thresholds can follow a shrinking signal even when the receiver can no longer detect it.
+- Select the drive and output edges independently. Delay uses interpolated midpoint crossings; opposite delay reverses both edges. The readout shows medians and the selected pair count. Output rise and fall use the low and high thresholds. A missing crossing leaves a gap, not a zero delay.
+- Choose logic polarity separately. Each complete drive state must reach the expected output level (at most VIL or at least VIH) before the next edge. This checks whether the output reached the limit, not how long it held it. Use DC coupling. Check probe settings and clipping before trusting a pass.
+
+For a sweep, choose **Continuous → Square**, set levels and duty, then **Stepped frequency sweep → Square switching**. Connect Reference to the drive and Response to the circuit output. Set both channels to DC and choose suitable ranges in **Inputs & trigger**. Check the draft and wiring before starting: **Start sweep turns on output**. Use **Stop output** to cancel. Output stops between points. As with sine sweeps, unplug USB power if shutdown is uncertain.
+
+Each point uses 32,768 slots per input at the fastest supported quad-mode rate that covers the requested minimum cycles. Both nominal pulse states need at least four samples. That does not guarantee a resolved edge. Select a plotted point or frequency to inspect simultaneous ADC data. **Save sweep** preserves the thresholds and raw data; **Open sweep** recalculates results offline. CSV includes thresholds, logic results and timing. Automated square sweeps still need a live bench check.
+
 ### Stepped sine sweeps
 
 In the Generator tab, choose Continuous and Sine, set amplitude and offset, and stop acquisition and output. Select linear or logarithmic spacing and enter start and end frequencies in either order. Unlike a repeated chirp, a stepped sweep switches output off between frequencies. Dwell is the wait after each start, not a guarantee of total duration. USB commands, capture and browser scheduling add time.

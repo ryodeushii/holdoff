@@ -121,7 +121,8 @@ export function responseControls(
 				throw Error("Sweep exceeds the evidence size limit.");
 			const data = loadSweep(await source.text());
 			if (token !== generation) return;
-			if (!data.plan.reference) throw Error("Choose a two-input sweep.");
+			if (!data.plan.reference || data.plan.switching)
+				throw Error("Choose a two-input sine sweep.");
 			baseline = data;
 			name = source.name;
 			match();

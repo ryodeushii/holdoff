@@ -1,0 +1,64 @@
+.switching-fields {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+}
+.switching-fields
+	:is(.switching-threshold-groups, .switching-thresholds, .switching-options) {
+	display: grid;
+	gap: 6px 8px;
+	align-items: end;
+}
+.switching-fields .switching-threshold-groups {
+	grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+}
+.switching-fields .switching-thresholds {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	min-width: 0;
+	margin: 0;
+	padding: 4px 8px 8px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+}
+.switching-fields legend {
+	padding-inline: 4px;
+	font-weight: 600;
+}
+.switching-fields .switching-mode {
+	grid-column: 1 / -1;
+}
+.switching-fields .switching-options {
+	grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr));
+}
+.switching-fields :is(.switching-thresholds, .switching-options) label {
+	display: grid;
+	gap: 3px;
+	min-width: 0;
+	font-size: 12px;
+}
+.switching-fields :is(input[type="number"], select) {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	min-height: 30px;
+	padding: 3px 6px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+	color: inherit;
+	font: inherit;
+}
+.switching-fields input[type="number"] {
+	font-family: var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+.switching-fields :is(input, select):focus-visible {
+	outline: 2px solid var(--c4);
+	outline-offset: 1px;
+}
+@media (pointer: coarse) {
+	.switching-fields :is(input[type="number"], select) {
+		min-height: 44px;
+		font-size: 16px;
+	}
+}

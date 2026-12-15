@@ -13,6 +13,7 @@ import { continuousOutput } from "../src/output.ts";
 import { probe } from "../src/probe.ts";
 import { defaults } from "../src/settings.ts";
 import { sweep } from "../src/sweep.ts";
+import { defaultSwitching } from "../src/switching.ts";
 
 const loopback = { ...preset, loopback: 3 };
 const off = [0x30, 0, 1, 0];
@@ -231,6 +232,73 @@ test("two-channel sweep disarms after capture failures and never advances to the
 	assert.equal(states.filter((s) => s === "Active").length, 1);
 	assert.equal(states.at(-1), "Off");
 	assert.equal(f.commands.filter((c) => c[0] === 5).length, 1);
+});
+test("square sweep completes measurement only after shutdown, including cancellation and read errors", async () => {
+	const plan = {
+		...sweepPlan,
+		start: 1000,
+		end: 2000,
+		reference: 3,
+		response: 4,
+		switching: { spec: defaultSwitching, phase: 0, duty: 50 },
+	};
+	const wave = { ...preset, shape: "Square", offset: 1.5, vpp: 3 };
+	const settings = {
+		...defaults,
+		channels: defaults.channels.map((c) => ({ ...c, volts: 1 })),
+	};
+	for (const scenario of ["success", "cancel", "read", "stop", "invalid"]) {
+		const f = fixture({
+			activeReadFails: scenario === "read",
+			stopFails: scenario === "stop",
+		});
+		const abort = new AbortController(),
+			points = [],
+			states = [];
+		const job = sweep(
+			f.device,
+			offset,
+			gain,
+			plan,
+			scenario === "invalid" ? preset : wave,
+			settings,
+			abort.signal,
+			(p) => {
+				assert.equal(f.output, false);
+				points.push(p);
+			},
+			(state) => {
+				states.push(state);
+				if (state === "Active" && scenario === "cancel") abort.abort();
+			},
+		);
+		if (scenario === "success") {
+			await job;
+			assert.deepEqual(
+				points.map((p) => p.hz),
+				[1000, 2000],
+			);
+			assert.ok(
+				points.every(
+					(p) =>
+						p.evidence.raw.byteLength === 65536 && p.switching.logic !== "pass",
+				),
+			);
+		} else {
+			await assert.rejects(job);
+			assert.equal(points.length, 0);
+			assert.equal(
+				states.filter((s) => s === "Active").length,
+				scenario === "invalid" ? 0 : 1,
+			);
+		}
+		if (scenario === "invalid") assert.equal(f.commands.length, 0);
+		else if (scenario === "stop") assert.equal(states.at(-1), "Unknown");
+		else {
+			assert.equal(f.output, false);
+			assert.equal(states.at(-1), "Off");
+		}
+	}
 });
 test("failed output-off aborts the sweep and reports unknown state", async () => {
 	const f = fixture({ stopFails: true }),

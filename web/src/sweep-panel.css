@@ -74,6 +74,21 @@
 	width: min(100%, 12rem);
 	accent-color: var(--c3);
 }
+.switch-plots {
+	margin: 14px 0;
+}
+.switch-plots figcaption {
+	margin-bottom: 8px;
+	line-height: 1.5;
+}
+.switch-plots > div {
+	display: grid;
+	grid-template-columns: repeat(
+			auto-fit,
+			minmax(min(100%, max(320px, 48%)), 1fr)
+		);
+	gap: 8px;
+}
 .sweep-charts {
 	margin: 14px 0 0;
 }
@@ -110,6 +125,13 @@
 	display: block;
 	width: 100%;
 	height: 118px;
+}
+.switch-plots .sweep-chart {
+	min-width: 0;
+	margin: 0;
+}
+.switch-plots .sweep-chart canvas {
+	cursor: pointer;
 }
 .response-controls {
 	border-top: 1px solid var(--edge);
