@@ -106,6 +106,14 @@ For each feature, distinguish requested settings from measured output. Document 
 
 Bench is the default. Timeline adds a record navigator; Compare overlays traces and links the time view to XY. Analyze links spectrum and software decoding to the waveform. The [workstation views](README.md#workstation-controls) share the record, cursor, selection and measurement definitions for live capture and replay.
 
+### Live versus recorded comparison
+
+Load a known-good session or CSV as a reference without replacing the current capture, stopping acquisition or applying the file's settings. Keep the reference across runs until explicitly cleared. Choose the measured and reference channels independently.
+
+- Overlay a dashed reference, compare synchronized plots side by side or plot measured minus reference. Share zoom, pan, cursor and selection. Use physical time and volts, not pixel coordinates.
+- Align by nominal trigger, corresponding edge or manual offset. Show the applied shift and any interpolation. Edge alignment can hide timing faults. Never extrapolate, interpolate across gaps or infer synchronization from unrelated captures.
+- Draw an adjustable voltage tolerance band and mark excursions. Check every acquired frame before display throttling. On request, stop acquisition at the first failing frame and retain it for inspection. Missing samples cannot pass, and time between acquisitions remains unobserved.
+
 ### Positioning and channel math
 
 - Drag a channel's zero marker vertically, or drag its trace in positioning mode. Double-click to reset. Allow independent scale, automatic stacking, overlay and linked movement. Keep display transforms separate from hardware offset and probe scaling. Moving a trace must not change its samples, trigger, measurements or math.
