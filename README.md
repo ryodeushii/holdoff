@@ -87,7 +87,7 @@ Choose **Arbitrary**. Treat the source as **one repeating period**. The frequenc
 
 - **Formula:** `sin(2*pi*x) + 0.25*sin(6*pi*x)` uses the period fraction `0 ≤ x < 1`. Use explicit multiplication, `+ - * / ^`, parentheses, `sin`, `cos`, `sqrt`, `abs` or `exp`.
 - **CSV or capture:** use one number per line or an exported scope CSV. For a capture, stop acquisition and select a region in Bench first. Without a selection the entire record repeats. Choose the source channel. Omit a duplicate endpoint. Gaps and constant signals cannot form a normalized table.
-- **Noise and multitone:** a seed reproduces the same noise period. Enter one `cycles,amplitude,phaseDegrees` row per tone. Amplitudes set relative weights, not individual output voltages.
+- **Noise and multitone:** a seed reproduces the same noise period. The [CH3 loopback test](docs/hardware.md#periodic-waveform-spectra) found substantial energy above the table’s nominal Nyquist frequency. Do not treat this as band-limited noise. Enter one `cycles,amplitude,phaseDegrees` row per tone. Amplitudes set relative weights, not individual output voltages.
 - **AM, FM and chirp:** use cycles per period for carrier, modulation frequency, FM deviation and sweep endpoints. AM depth is a percentage. A chirp can rise or fall, linearly or logarithmically. Check the join before repeating it.
 
 Normalize the source explicitly. The app linearly resamples to 4,096 points, including the interval back to the start, then maps the resulting low and high to the requested offset ± half the Vpp. This replaces the original DC level and scale. The table can miss short spikes or alias high frequencies. Inspect the preview, set the repetition rate, voltage and offset, then start separately. The app limits the repetition rate so each table entry has at least one DAC interval. A burst overlay fits a circular shift, not an absolute delay or a frequency reading.
@@ -146,7 +146,9 @@ The channel selector in the transport bar shows volts per division at the probe 
 
 **Alternate source** switches between two edge conditions on successive acquisitions. Every record still contains all enabled channels. Use a single record to measure phase or delay. Normal waits for the current source, so a missing edge can stall alternation.
 
-**Pre-trigger** sets the share of the record before T. **Pulse width** compares high (positive) or low (negative) time, rounded to the nearest 64 ns on V1.00/E005. Equality uses a ±5% window. **Video sync** selects a line or field for PAL/SECAM or NTSC and remains unverified. Leave hardware zero at 128 and pre-trigger at 50% for the original settings.
+**Pre-trigger** sets the share of the record before T. **Pulse width** compares high (positive) or low (negative) time. Check the hardware setting in the dialog: V1.00/E005 rounds the requested width to 64 ns ticks. The app rounds the ±5% equality bounds down to whole ticks, so the programmed window can be asymmetric. The tick size is not a minimum detectable pulse width. **Video sync** selects a line or field for PAL/SECAM or NTSC and remains unverified. Leave hardware zero at 128 and pre-trigger at 50% for the original settings.
+
+Open **Measurements → Signal quality** to check the selected interval or visible range before display processing. Each input shows missing samples and, when available, the count near either ADC rail and estimated millivolts per code at the probe. A flat trace with only one code cannot establish the step size. Near-rail samples suggest possible clipping; zero hits do not prove accuracy. Plot exports include this information for raw captures.
 
 **Events** searches captured samples. Choose a condition, then use Previous or Next to search history, or run until a software match. Live search uses Auto or untriggered Roll. It can miss events between acquisitions. A sequence must fit within one record; missing data never counts toward a timeout.
 

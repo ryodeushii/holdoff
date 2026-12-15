@@ -237,6 +237,15 @@ body.no-readings[data-mode="bench"] .work {
 		flex-basis: 100%;
 	}
 }
+@media (max-width: 430px) {
+	#record:not(.show-options) .bar #metadata {
+		flex-basis: calc(100% - 66px);
+		order: -2;
+	}
+	#record:not(.show-options) .bar #trace-options {
+		order: -1;
+	}
+}
 @media (max-width: 680px) {
 	#dock {
 		max-height: 55dvh;

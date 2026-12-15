@@ -235,7 +235,17 @@
       </section>
       <section class="xy"><div class="title"><strong>XY plot</strong><div id="pair"><label>X <select id="xy-x"></select></label><label>Y <select id="xy-y"></select></label></div></div><div class="graph"><canvas id="phase" aria-label="XY plot"></canvas></div></section>
       <div id="analysis"></div>
-      <aside><div class="title"><strong>Measurements</strong><span id="extent">Visible range</span></div><div id="metrics"></div><div class="readout"><span>Time cursor</span><output id="cursor"></output></div></aside>
+      <aside>
+        <div class="title"><strong>Measurements</strong><span id="extent">Visible range</span></div>
+        <details id="capture-quality">
+          <summary>Signal quality</summary>
+          <div id="quality-rows"></div>
+          <p id="quality-scale"></p>
+          <p id="quality-note">ADC codes 0–1 or 254–255 suggest clipping. Increase V/div if needed. Step size is not accuracy.</p>
+        </details>
+        <div id="metrics"></div>
+        <div class="readout"><span>Time cursor</span><output id="cursor"></output></div>
+      </aside>
     </div>
     <div class="history">
       <strong id="name"></strong><button id="play">Play</button>

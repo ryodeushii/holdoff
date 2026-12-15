@@ -388,6 +388,28 @@ main:not(.selected) .boundaries,
 	max-width: 11ch;
 	font: inherit;
 }
+#capture-quality {
+	padding: 0 16px;
+	border-bottom: 1px solid var(--edge);
+	font-size: 12px;
+	max-height: 14rem;
+	overflow: auto;
+	flex: none;
+}
+#capture-quality summary {
+	cursor: pointer;
+	padding: 8px 0;
+	font-weight: 600;
+}
+#quality-rows {
+	white-space: pre-line;
+	font: 11px / 1.6 var(--mono);
+}
+:where(#capture-quality) p {
+	margin: 6px 0 9px;
+	line-height: 1.4;
+	color: var(--muted);
+}
 #metrics {
 	min-height: 0;
 	display: grid;
@@ -1631,8 +1653,25 @@ dialog :is(#level, #alternate-level),
 }
 @media (pointer: coarse) {
 	button,
-	dialog select {
+	dialog select,
+	#capture-quality summary {
 		min-height: 40px;
+	}
+	#capture-quality summary {
+		padding-block: 12px;
+	}
+}
+@media (min-width: 821px) {
+	body:not([data-mode="bench"])
+		#record
+		.work:has(#capture-quality[open], #edge-info:not([hidden])) {
+		min-height: fit-content;
+		grid-template-rows: minmax(410px, 1fr) auto;
+	}
+	body:not([data-mode="bench"])
+		main:has(#capture-quality[open], #edge-info:not([hidden])) {
+		height: auto;
+		min-height: calc(100dvh - 60px);
 	}
 }
 @media (min-width: 1031px) and (max-height: 880px) {

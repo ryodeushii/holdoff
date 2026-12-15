@@ -2,6 +2,22 @@ import profile from "./profile.json" with { type: "json" };
 
 // V1.00/E005: verified against 125, 375 and 500 µs pulses, unlike the 6254BC.
 const pulseTickNs = 64;
+function pulseCounts(widthNs: number) {
+	const count = Math.round(widthNs / pulseTickNs);
+	return {
+		count,
+		upper: Math.floor(count * 1.05),
+		lower: Math.floor(count * 0.95),
+	};
+}
+export function pulseResolution(mode: Extract<TriggerMode, { kind: "pulse" }>) {
+	const { count, lower, upper } = pulseCounts(mode.widthNs);
+	const window =
+		mode.relation === "equal" || mode.relation === "not equal"
+			? ` Equality window: ${lower * pulseTickNs}–${upper * pulseTickNs} ns.`
+			: "";
+	return `Hardware setting: ${count * pulseTickNs} ns (${count} × ${pulseTickNs} ns).${window}`;
+}
 export const pulseRelations = [
 	"equal",
 	"not equal",
@@ -79,11 +95,11 @@ export function triggerPackets(
 		const payload = new DataView(new ArrayBuffer(16));
 		// The E005 slope bit selects the trailing edge, not the leading edge.
 		select[3] = falling ? 0 : 1;
-		const count = Math.round(mode.widthNs / pulseTickNs);
+		const { count, upper, lower } = pulseCounts(mode.widthNs);
 		payload.setUint8(0, 0x13);
 		payload.setUint32(2, count, true);
-		payload.setUint32(6, Math.floor(count * 1.05), true);
-		payload.setUint32(10, Math.floor(count * 0.95), true);
+		payload.setUint32(6, upper, true);
+		payload.setUint32(10, lower, true);
 		payload.setUint8(14, pulseRelations.indexOf(mode.relation) << 1);
 		return [select, new Uint8Array(payload.buffer)];
 	}

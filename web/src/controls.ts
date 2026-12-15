@@ -16,7 +16,12 @@ import {
 	times,
 	validate,
 } from "./settings.ts";
-import { describeMode, pulseRelations, videoSync } from "./trigger.ts";
+import {
+	describeMode,
+	pulseRelations,
+	pulseResolution,
+	videoSync,
+} from "./trigger.ts";
 
 function triggerSummary(s: Settings) {
 	if (s.roll) return "Roll · No trigger";
@@ -289,7 +294,7 @@ export function editor(apply: (s: Settings) => void) {
 			}: Pick<Settings, "source" | "falling" | "level">) =>
 				`CH${source + 1} ${falling ? "falls below" : "rises above"} ${level} V`;
 			if (settings.mode) {
-				condition.textContent = `Request ${triggerSummary(settings)}. ${pulse ? "Width rounds to 64 ns ticks; equality uses ±5%." : "Video sync is not bench-verified."} ${settings.auto ? "Auto can return an untriggered frame." : "Normal waits until a match or Stop."}`;
+				condition.textContent = `Request ${triggerSummary(settings)}. ${settings.mode.kind === "pulse" ? pulseResolution(settings.mode) : "Video sync is not bench-verified."} ${settings.auto ? "Auto can return an untriggered frame." : "Normal waits until a match or Stop."}`;
 				return;
 			}
 			const alternate = settings.alternate;

@@ -3,6 +3,7 @@ import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { createAnalysis } from "./analysis.ts";
 import { annotations } from "./annotations.ts";
+import { qualitySummary } from "./capture-quality.ts";
 import { shiftGroup, timeGate } from "./cursor-tools.ts";
 import { node } from "./dom.ts";
 import { edgeTiming, timingLabel } from "./edge-timing.ts";
@@ -89,6 +90,14 @@ const advanced = lab(labRoot, selectInterval, (point) => openEvidence(point));
 export const bindAudit = advanced.bindAudit;
 const notes = annotations(selectInterval, draw);
 const table = readings(node("#metrics"));
+const quality = node<HTMLDetailsElement>("#capture-quality");
+let qualityGate:
+	| { frame: Frame; start: number; end: number; selected: boolean }
+	| undefined;
+quality.ontoggle = () => {
+	if (quality.open) draw();
+	else qualityGate = undefined;
+};
 const snap = node<HTMLSelectElement>("#snap");
 const snapChannel = node<HTMLSelectElement>("#snap-channel");
 const track = node<HTMLButtonElement>("#crosshair");
@@ -725,6 +734,24 @@ function draw() {
 	const end = region?.end ?? first + span;
 	const count = end - start;
 	clearButton.disabled = zoomRegion.disabled = !region;
+	if (
+		current &&
+		quality.open &&
+		(qualityGate?.frame !== current ||
+			qualityGate.start !== start ||
+			qualityGate.end !== end ||
+			qualityGate.selected !== !!region)
+	) {
+		qualityGate = { frame: current, start, end, selected: !!region };
+		node("#quality-rows").textContent = qualitySummary(
+			current,
+			start,
+			end,
+		).join("\n");
+		node("#quality-scale").textContent =
+			`${region ? "Selection" : "Visible range"} · ${count} samples/input before display processing. ${current.acquisition?.profile ?? (current.raw ? "Unverified voltage scale" : "No raw ADC codes.")}`;
+		node("#quality-note").hidden = !current.raw;
+	}
 	lock.disabled = !region;
 	if (!region) lock.setAttribute("aria-pressed", "false");
 	main.classList.toggle("selected", !!region);

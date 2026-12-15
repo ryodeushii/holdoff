@@ -1,3 +1,4 @@
+import { qualitySummary } from "./capture-quality.ts";
 import { edgeTiming, timingLabel } from "./edge-timing.ts";
 import type { Frame, View } from "./record.ts";
 import { describeMode } from "./trigger.ts";
@@ -65,6 +66,18 @@ export function plotMetadata(
 			);
 	} else if (frame.triggered === false) details.push("Auto · untriggered");
 	if (frame.setup) details.push(frame.setup);
+	if (frame.raw) {
+		details.push(
+			`Recorded inputs · ${view.region ? "selection" : "visible range"} · ${frame.acquisition?.profile ?? "Unverified voltage scale"} · ADC step is not accuracy`,
+		);
+		details.push(
+			...qualitySummary(
+				frame,
+				view.region?.start ?? view.first,
+				view.region?.end ?? view.first + view.span,
+			),
+		);
+	}
 	if (readout.processing) details.push(`Display: ${readout.processing}`);
 	if (readout.math) details.push(`Math: ${readout.math}`);
 	if (readout.overlays) details.push(readout.overlays);

@@ -90,6 +90,10 @@ At the slowest setting, some two-input records had adjacent false transitions at
 
 The 6254BC pulse settings did not transfer to this FPGA. CH4's 500 µs pulse matched a count of 7,812 at 1, 20 and 200 µs/div, not 62,500. With a 2 kHz square at 25% duty on CH3, slope bit 1 matched the 125 µs high interval and bit 0 matched the 375 µs low interval. The web app uses 64 ns per count and the terminating slope. These tests do not establish the shortest detectable pulse.
 
+CH3 loopback at 1 GS/s, 0.2 V/div, ×1 DC and a 0 V threshold used a 1 MHz, 1 Vpp square with zero offset. At 1% duty the median observed high span was nine samples. Four Auto captures triggered on positive pulses shorter than 64 ns. The inverse tests (longer than 64 and 128 ns) returned untriggered. At 5% duty the 50 ns pulse matched shorter than 64 ns; at 8% the 80 ns pulse did not, but matched shorter than 128 ns. At 13% the 130 ns pulse did not match shorter than 128 ns. These are capture-level observations on a repeating train, not a guarantee of detecting every isolated pulse. The editor refused a 5 ns request at 2 MHz and 1% duty.
+
+With CH3 and CH4 at full two-input depth, **Signal quality** counted four missing tail samples per input. The CH4 compensation signal produced 16,391 near-rail samples at 0.2 V/div and none at 0.5 V/div. The estimated conversion steps were 8.282 and 20.7 mV/code respectively.
+
 The CH3 limiter test used a 1 Vpp sine at 0 V offset, 250 MS/s, 4,096 samples. With the limiter off, on and off again, the AC RMS × 2√2 estimates were 1.048, 1.047 and 1.048 Vpp at 1 MHz and 0.784, 0.540 and 0.785 Vpp at 25 MHz. This verifies attenuation, not the exact cutoff. On CH4 at 1 GS/s and 0.5 V/div, zero positions 112, 128 and 144 shifted the low plateau to about 123, 128 and 132 raw codes. Decoded low levels were −22, +8 and +17 mV respectively.
 
 CH4's 0.5 V rising threshold preceded nominal T by 224–230 ns at 250 ns/div through 2 µs/div, but by 340–600 ns at 5–50 µs/div in 4,096-point records. A fixed time shift would misalign other modes. Use edge snapping to locate a crossing. No lane correction is applied: the interleaving error depends on input level and configuration.
@@ -128,6 +132,8 @@ For the CH4 test, CH4 replaced CH3 in single-input captures. The 6254BC driver e
 At 1 MHz the fitted CH3 amplitudes using the common scale were 1.045–1.066 Vpp. A residual lane bias remains: at 500 MS/s the means of the four sample-index classes modulo four on the CH4 high plateau differed by up to 40 mV. CH4 first crossed 1 V about 188–204 ns before the nominal center marker at a 0.5 V rising threshold. Do not treat T as a measured crossing.
 
 Four fresh CH4 captures with the corrected build all triggered. In table order, the measured steps were 2.132, 2.149, 2.166 and 2.131 V. After output stopped, CH3 measured 17 mVpp and CH4 measured 1 kHz at 50% duty with the default settings. These checks do not establish absolute timebase accuracy, input bandwidth, interleaving skew or voltage calibration across all ranges and inputs. Use independent instruments for those checks.
+
+A CH3 loopback check used a 100 kHz square at 0.2 V/div with 0.4 and 1 Vpp requests. For samples on the same side of zero as both neighbors 500 samples away, low/high plateau spreads between the four index classes at 500 MS/s were 4/6 and 9/6 mV respectively. At 250 MS/s and 1 GS/s all four spreads were at most 3 mV. Do not transfer a CH4 plateau correction to CH3.
 
 ## Generator waveform checks
 
@@ -176,6 +182,16 @@ A logarithmic sine sweep with 100 ms dwell returned these CH3 fits at the reques
 CH4 had no matching return. The app flagged all five points and withheld gain and phase. A descending linear sweep stopped after one completed point out of four. A separate 4,096-sample Auto capture at 0.2 V/div showed 17 mVpp on CH3 with no resolved frequency. USB was released. This does not establish gain, phase, channel skew or exact dwell timing.
 
 With generator OUT on CH3 and the independent calibration square on CH4, a linear sweep (1 Vpp sine, zero offset, 100 ms settling, eight cycles minimum) measured 1.023, 1.022 and 1.022 Vpp on CH3 at 2, 4 and 6 kHz respectively. All three points withheld gain and phase. At 4 kHz the original and repeat both fit 4,096 samples at 800 ns nominal spacing (13.1 cycles). Saving, opening and re-exporting preserved every parsed field, including ADC data. Cancelling a fresh run before its first completed point left CH3 at 17 mVpp and CH4 at 1 kHz. This checks rejection of an unrelated signal, not the accuracy of transfer measurements.
+
+### Periodic waveform spectra
+
+CH3 loopback captured the five default recipes at 1, 5 and 10 kHz table repetition, each at 1 Vpp and zero offset. All 15 records triggered. The 65,536-sample records used 12.5, 50 and 125 MS/s respectively. The strongest repeat correlation within 16 samples of the nominal period was 2–3 samples early. Over four measured periods:
+
+- The multitone third-to-first amplitude ratio was 0.301–0.303 (requested 0.300).
+- With 12 carrier cycles and two modulation cycles per table, the first sidebands were 0.254–0.255 of the carrier for 50% AM and 0.573–0.577 for FM with two cycles peak deviation.
+- Over one period the linear 2–24 cycle chirp and seed-1 noise matched the source magnitude patterns with cosine similarity above 0.998 in bins 1–30 and 1–90 respectively. This tests low bins only.
+
+A Hann-windowed full-record FFT of the noise returns measured 114, 106 and 83 mV RMS respectively between 2,048 and 4,096 times the repetition rate. This band is above the 4,096-point table’s nominal Nyquist frequency. Loopback alone cannot separate generator images from acquisition aliasing or characterize out-of-band rejection.
 
 ### Shared source on CH3 and CH4
 

@@ -23,7 +23,7 @@ function reading(value: number, key: string) {
 	if (!Number.isFinite(value)) return "—";
 	if (key === "slope") value *= 1000;
 	if (value !== 0 && (Math.abs(value) < 0.0005 || Math.abs(value) >= 10000))
-		return value.toExponential(1);
+		return value.toExponential(3);
 	return value.toFixed(key === "frequency" || key === "duty" ? 1 : 3);
 }
 export function readings(root: HTMLElement) {
