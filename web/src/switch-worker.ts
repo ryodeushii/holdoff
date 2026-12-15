@@ -1,11 +1,17 @@
 import { type Sweep, score } from "./switch-score.ts";
 
-import { type TuneJob, tune } from "./switch-tune.ts";
+import { shortestWindows, type TuneJob, tune } from "./switch-tune.ts";
 
-self.onmessage = async ({ data }: MessageEvent<Sweep | TuneJob>) => {
+self.onmessage = async ({
+	data,
+}: MessageEvent<Sweep | (TuneJob & { windows?: boolean })>) => {
 	if ("reference" in data) {
 		try {
-			self.postMessage({ tuning: await tune(data) });
+			self.postMessage(
+				data.windows
+					? { windows: await shortestWindows(data) }
+					: { tuning: await tune(data) },
+			);
 		} catch (error) {
 			self.postMessage({ failure: String(error) });
 		}

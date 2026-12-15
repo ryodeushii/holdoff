@@ -1,7 +1,7 @@
 import { type SimInput, simulate } from "./debounce.ts";
 import { node } from "./dom.ts";
 import { candidates, fastest, type Score, type Sweep } from "./switch-score.ts";
-import type { Dataset, Pair, Tuning } from "./switch-tune.ts";
+import type { Dataset, Pair, Tuning, Windows } from "./switch-tune.ts";
 import type { Policy, Step } from "./switch-types.ts";
 
 type InputName =
@@ -115,9 +115,12 @@ export function switchReplay(
 		sl("cancel").hidden = true;
 		sl("score").disabled = false;
 	}
+	const showTests = sl("show-tests");
 	function clear() {
 		stop();
 		resetPreview();
+		showTests.hidden = true;
+		showTests.onclick = null;
 		scores.length = 0;
 		table.replaceChildren();
 		sl("results").hidden = true;
@@ -135,6 +138,7 @@ export function switchReplay(
 	sl("sweep").onchange = () => {
 		clear();
 		sl("guide").hidden = sl("axis").value !== "thresholds";
+		sl("window-guide").hidden = sl("axis").value !== "windows";
 	};
 	function steps(trial?: SimInput) {
 		const steps: Step[] = [];
@@ -153,14 +157,20 @@ export function switchReplay(
 		}
 		return steps;
 	}
-	function render(result: Score, pair?: Pair) {
+	const policyNames = new Map(
+		Array.from(sl("kind").options, (o) => [o.value, o.text]),
+	);
+	function render(result: Score, pair?: Pair, windows = false) {
 		const { slot, policy: p, evidence } = result;
 		const row = table.insertRow();
 		const open = document.createElement("button");
 		open.textContent = `${slot ? "B" : "A"} · ${evidence ? `#${evidence.index + 1} φ${evidence.phase}` : "View"}`;
 		open.title = evidence?.reason ?? "Inspect this configuration";
-		if (pair) open.textContent += ` · ${volts(pair)}`;
+		if (windows) open.textContent += ` · ${policyNames.get(p.kind)}`;
+		else if (pair) open.textContent += ` · ${volts(pair)}`;
 		open.onclick = () => {
+			sl("kind").value = p.kind;
+			units(false);
 			sl("hz").value = String(p.hz);
 			sl("press").value = String(p.press);
 			sl("release").value = String(p.release);
@@ -180,7 +190,9 @@ export function switchReplay(
 		cells(
 			row,
 			p.hz,
-			`${p.press} / ${p.release}`,
+			windows
+				? `${+p.press.toPrecision(6)} / ${+p.release.toPrecision(6)} ${p.kind === "consecutive" || p.kind === "integrator" ? "scans" : "ms"}`
+				: `${p.press} / ${p.release}`,
 			`${result.errors} / ${result.total - result.unresolved}`,
 			result.unresolved,
 			`${result.missedPress} / ${result.missedRelease}`,
@@ -191,6 +203,70 @@ export function switchReplay(
 	}
 	function volts(pair: Pair) {
 		return `${+pair.low.toPrecision(5)} / ${+pair.high.toPrecision(5)} V`;
+	}
+	function saveStudy(
+		name: string,
+		budget: number,
+		study: { windows: Windows } | { tuning: Tuning },
+	) {
+		const output = {
+			version: 1,
+			phases: phases(),
+			budget,
+			conditions: report(),
+			...study,
+		};
+		sl("save-results").disabled = false;
+		sl("save-results").onclick = () =>
+			download(
+				new Blob([JSON.stringify(output)], { type: "application/json" }),
+				`switchlab-${name}.json`,
+			);
+	}
+	function showWindows(windows: Windows, budget: number) {
+		stop();
+		const { searches, blocked } = windows;
+		const winners = searches.filter((s) => s.winner);
+		const passed = winners.filter(
+			({ validation: v }) => v && !v.unresolved && v.errors <= budget,
+		);
+		const missing = searches
+			.filter((s) => !s.winner)
+			.map((s) => policyNames.get(s.kind));
+		const validation =
+			blocked ??
+			(!winners.length
+				? "B not evaluated."
+				: winners.some((s) => s.validation)
+					? `B · ${passed.length} of ${winners.length} settings within budget and fully resolved.`
+					: "No B run. Tuning only.");
+		verdict.textContent = `A · ${winners.length} of ${searches.length} policies within budget.${missing.length ? ` No qualifying window: ${missing.join(", ")}.` : ""} ${validation} Select a row to inspect the tap and phase.`;
+		let all = !winners.length;
+		function display() {
+			table.replaceChildren();
+			for (const { tested, winner, validation } of searches) {
+				for (const s of tested) {
+					if (!all && s !== winner) continue;
+					render(s, s.pair, true);
+					if (s === winner)
+						table.rows[table.rows.length - 1].className = "best";
+				}
+				if (validation) render(validation, validation.pair, true);
+			}
+			showTests.textContent = all
+				? "Show winners only"
+				: `Show all tested windows (${searches.reduce((n, s) => n + s.tested.length, 0)})`;
+		}
+		sl("results").hidden = false;
+		showTests.hidden =
+			!winners.length ||
+			searches.every((s) => s.tested.length === 1 && s.winner);
+		showTests.onclick = () => {
+			all = !all;
+			display();
+		};
+		display();
+		saveStudy("windows", budget, { windows });
 	}
 	function showTuning(t: Tuning, budget: number) {
 		stop();
@@ -209,18 +285,7 @@ export function switchReplay(
 			render(s, s.pair);
 			if (s === best) table.rows[table.rows.length - 1].className = "best";
 		}
-		const output = {
-			version: 1,
-			phases: phases(),
-			budget,
-			conditions: report(),
-			tuning: t,
-		};
-		sl("save-results").onclick = () =>
-			download(
-				new Blob([JSON.stringify(output)], { type: "application/json" }),
-				"switchlab-thresholds.json",
-			);
+		saveStudy("thresholds", budget, { tuning: t });
 	}
 	sl("score").onclick = () => {
 		clear();
@@ -228,7 +293,8 @@ export function switchReplay(
 			"#sl-parameters input, #sl-budget",
 		))
 			if (!control.reportValidity()) return;
-		const tuning = sl("axis").value === "thresholds";
+		const windows = sl("axis").value === "windows";
+		const tuning = windows || sl("axis").value === "thresholds";
 		const a = tuning ? reviewed(0) : undefined;
 		if (tuning && !a?.taps.length) {
 			verdict.textContent = "Label at least one tap in A before tuning.";
@@ -263,6 +329,10 @@ export function switchReplay(
 			if (data.failure) {
 				clear();
 				verdict.textContent = data.failure;
+				return;
+			}
+			if (data.windows) {
+				showWindows(data.windows, budget);
 				return;
 			}
 			if (data.tuning) {
@@ -314,6 +384,7 @@ export function switchReplay(
 				? {
 						a,
 						b: reviewed(1),
+						windows,
 						policy: policy(),
 						phases: phases(),
 						budget,

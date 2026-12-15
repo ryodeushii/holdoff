@@ -117,12 +117,7 @@ export function replayTap(
 		release: { start: label.release },
 	};
 }
-function measure(
-	run: Dataset,
-	slot: number,
-	pair: Pair,
-	{ policy, phases }: TuneJob,
-): Measurement {
+function prepare(run: Dataset, slot: number, pair: Pair, phases: number) {
 	const trials: Sweep["runs"][number]["trials"] = [];
 	let missing: Score["evidence"];
 	for (const tap of run.taps) {
@@ -131,30 +126,40 @@ function measure(
 			missing ??= { index: tap.index, phase: 0, reason: input };
 		else trials.push({ index: tap.index, input });
 	}
-	const result = score({ slot, trials }, policy, phases);
 	const unresolved = (run.taps.length - trials.length) * phases;
-	return {
-		...result,
-		pair,
-		total: result.total + unresolved,
-		unresolved: result.unresolved + unresolved,
-		evidence: missing ?? result.evidence,
+	return (policy: Policy): Measurement => {
+		const result = score({ slot, trials }, policy, phases);
+		return {
+			...result,
+			pair,
+			total: result.total + unresolved,
+			unresolved: result.unresolved + unresolved,
+			evidence: missing ?? result.evidence,
+		};
 	};
+}
+
+function checked(run: Dataset): Dataset {
+	return {
+		...run,
+		taps: run.taps.map((tap) =>
+			tap.label && !tap.trace.values.every(Number.isFinite)
+				? { ...tap, label: undefined }
+				: tap,
+		),
+	};
+}
+async function holdout(a: Dataset, b: Dataset, pair: Pair, phases: number) {
+	if (!b.taps.length) throw Error("No reviewed taps in B.");
+	if (a.activeLow !== b.activeLow)
+		throw Error("Polarity differs between A and B.");
+	await assertDistinct(a, b);
+	return prepare(checked(b), 1, pair, phases);
 }
 
 export async function tune(job: TuneJob) {
 	const { a, b, reference, budget } = job;
 	if (!a.taps.length) throw Error("Label at least one tap in A.");
-	function checked(run: Dataset): Dataset {
-		return {
-			...run,
-			taps: run.taps.map((tap) =>
-				tap.label && !tap.trace.values.every(Number.isFinite)
-					? { ...tap, label: undefined }
-					: tap,
-			),
-		};
-	}
 	const training = checked(a);
 	const rails = suggestRails(a.taps.map((t) => t.trace));
 	if (!rails) throw Error("No reliable quiet rails in reviewed A taps.");
@@ -171,17 +176,16 @@ export async function tune(job: TuneJob) {
 			)
 				pairs.push({ low, high });
 		}
-	const results = pairs.map((pair) => measure(training, 0, pair, job));
+	const results = pairs.map((pair) =>
+		prepare(training, 0, pair, job.phases)(job.policy),
+	);
 	const best = fastest(results, budget);
 	const winner = best ? results.indexOf(best) : -1;
 	let validation: Measurement | undefined, blocked: string | undefined;
 	if (winner >= 0 && b) {
 		try {
-			if (!b.taps.length) throw Error("No reviewed taps in B.");
-			if (a.activeLow !== b.activeLow)
-				throw Error("Polarity differs between A and B.");
-			await assertDistinct(a, b);
-			validation = measure(checked(b), 1, results[winner].pair, job);
+			const evaluate = await holdout(a, b, results[winner].pair, job.phases);
+			validation = evaluate(job.policy);
 		} catch (error) {
 			blocked = String(error);
 		}
@@ -189,3 +193,80 @@ export async function tune(job: TuneJob) {
 	return { rails, results, winner, validation, blocked };
 }
 export type Tuning = Awaited<ReturnType<typeof tune>>;
+
+const kinds: Policy["kind"][] = [
+	"lockout",
+	"deferred",
+	"asymmetric",
+	"consecutive",
+	"integrator",
+];
+const limit = 16;
+type Search = {
+	kind: Policy["kind"];
+	tested: Measurement[];
+	winner?: Measurement;
+	validation?: Measurement;
+};
+
+export async function shortestWindows({
+	a,
+	b,
+	reference,
+	phases,
+	budget,
+	policy: { hz },
+}: TuneJob) {
+	if (!a.taps.length) throw Error("Label at least one tap in A.");
+	const evaluate = prepare(checked(a), 0, reference, phases);
+	const period = 1000 / hz;
+	const scans = a.taps.reduce(
+		(sum, { trace }) =>
+			sum + Math.ceil((trace.values.length * trace.us * hz) / 1e6) * phases,
+		0,
+	);
+	let work = 0;
+	const searches: Search[] = [];
+	for (const kind of kinds) {
+		const counts = kind === "consecutive" || kind === "integrator";
+		const max = counts ? limit : Math.min(limit, Math.floor(hz));
+		const setting = (n: number) => (counts ? n + 1 : n * period);
+		const search: Search = { kind, tested: [] };
+		searches.push(search);
+		// Exhaust every split at a given cost. A longer lockout can hide a short tap,
+		// so a binary search or independent one-direction sweeps would be unsound.
+		for (let sum = 0; sum <= 2 * max; sum++) {
+			const tier: Measurement[] = [];
+			for (let p = Math.max(0, sum - max); p <= Math.min(sum, max); p++) {
+				if (kind === "asymmetric" && p !== 0) continue;
+				work += scans;
+				if (work > 250_000_000)
+					throw Error(
+						"Window search exceeds 250 million scan steps. Reduce phases or run size.",
+					);
+				const result = evaluate({
+					kind,
+					hz,
+					press: setting(p),
+					release: setting(sum - p),
+				});
+				tier.push(result);
+				search.tested.push(result);
+			}
+			search.winner = fastest(tier, budget);
+			if (search.winner) break;
+		}
+	}
+	let blocked: string | undefined;
+	if (b && searches.some((s) => s.winner)) {
+		try {
+			const validate = await holdout(a, b, reference, phases);
+			for (const s of searches)
+				if (s.winner) s.validation = validate(s.winner.policy);
+		} catch (error) {
+			blocked = String(error);
+		}
+	}
+	return { searches, blocked, limit };
+}
+export type Windows = Awaited<ReturnType<typeof shortestWindows>>;

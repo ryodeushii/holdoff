@@ -1,7 +1,66 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dataset, parseLabels, tune } from "../src/switch-tune.ts";
+import {
+	dataset,
+	parseLabels,
+	shortestWindows,
+	tune,
+} from "../src/switch-tune.ts";
 
+test("separate windows minimize total intervals, count policies include the first scan", async () => {
+	const noisy = tap("press", 0);
+	noisy.trace.values[21] = 3;
+	const b = tap("late", 0);
+	b.trace.values.fill(3, 22, 24);
+	const { searches } = await shortestWindows({
+		...job,
+		a: run(noisy),
+		b: run(b),
+	});
+	assert.deepEqual(
+		searches.map((s) => [
+			s.kind,
+			s.winner.policy.press,
+			s.winner.policy.release,
+		]),
+		[
+			["lockout", 2, 0],
+			["deferred", 0, 1],
+			["asymmetric", 0, 1],
+			["consecutive", 1, 2],
+			["integrator", 1, 2],
+		],
+	);
+	for (const { winner, validation, tested } of searches) {
+		assert.equal(winner.errors, 0);
+		assert.deepEqual(validation.policy, winner.policy);
+		assert.ok(tested[0].errors > 0);
+	}
+	assert.equal(searches[0].validation.errors, 4);
+	assert.equal(searches[1].validation.errors, 4);
+});
+test("release-only chatter, budget and incomplete references retain the full cohort", async () => {
+	const noisy = tap("release", 0);
+	noisy.trace.values[51] = 0;
+	const options = { ...job, a: run(noisy) };
+	const strict = await shortestWindows(options);
+	assert.equal(strict.searches[0].winner.policy.release, 2);
+	assert.equal(strict.searches[0].winner.policy.press, 0);
+	const permissive = await shortestWindows({
+		...options,
+		budget: 4,
+		b: run(noisy),
+	});
+	assert.match(permissive.blocked, /share voltage/);
+	assert.equal(permissive.searches[0].winner.policy.release, 0);
+	noisy.label = undefined;
+	const incomplete = await shortestWindows(options);
+	assert.ok(
+		incomplete.searches.every(
+			(s) => !s.winner && s.tested.every((r) => r.unresolved === 4),
+		),
+	);
+});
 const reference = { low: 0.6, high: 1.6 };
 function tap(id = "a", level = 0.8) {
 	const values = new Float64Array(80).fill(3);

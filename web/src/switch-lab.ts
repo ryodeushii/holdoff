@@ -127,7 +127,7 @@ function create(visit: VisitHistory) {
 						...conditions(e.run),
 						...thresholds(e.run),
 						bandV: band(),
-						...(sl("axis").value === "thresholds"
+						...(["thresholds", "windows"].includes(sl("axis").value)
 							? {
 									referenceSource: e.labels.size ? "file" : "detector",
 									labels: referenceLabels(i),

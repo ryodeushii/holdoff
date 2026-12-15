@@ -198,7 +198,9 @@ With acquisition and output stopped, open **SwitchLab** from the welcome screen,
 
 **Tune thresholds on A** under Compare tests the current voltage pair and a grid based only on reviewed A taps. Keep the debounce policy fixed. Open a separate run in B to evaluate only A’s winning setting, with the same absolute failed-case budget. Inspect a row to preview its thresholds without moving the reference edges. Save results for exact voltages, references and per-direction scores.
 
-For independently measured onsets, use **Reference edges → Save label template** on each reviewed run, edit the zero-based press and release sample indices, then **Load labels**. These files affect threshold tuning only. Changing review labels resets that run to detected edges. Keep the files separately from `.switchlab`. See [holdout rules](docs/switchlab.md#threshold-tuning).
+**Shortest windows by policy** tests all five debounce algorithms at the selected thresholds and scan rate. It minimizes the combined press and release settings on A, then tests each winner on B. **Show all tested windows** exposes rejected pairs. Select a row to inspect the first failure or unresolved phase. Compare actual latency rather than treating a lockout as a delay before reporting.
+
+For independently measured onsets, use **Reference edges → Save label template** on each reviewed run, edit the zero-based press and release sample indices, then **Load labels**. These files affect the threshold and window searches only. Changing review labels resets that run to detected edges. Keep the files separately from `.switchlab`. See [holdout rules](docs/switchlab.md#threshold-tuning).
 
 #### Protocol events
 

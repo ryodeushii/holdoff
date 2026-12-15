@@ -48,7 +48,25 @@ Only the A winner is evaluated on B. Incompatible polarity or identical voltage 
 
 **Nuphy Pink replay check.** Split the [50 CH4 records](hardware.md#nuphy-pink-switch) in tap order: 1–35 for tuning, 36–50 for evaluation. Active low, detected references at 0.6 / 1.6 V with 5 ms stability, 1 kHz scan, 16 phases, immediate lockout 5 ms each way, zero allowed failures. Of 17 pairs, the reference pair won. Tuning: 0 failures or unresolved cases in 560, P95 press/release 953 / 980.53 µs. Evaluation: 0 failures or unresolved cases in 240, P95 949 / 994.15 µs. These are simulated latencies, not USB timing. The records come from one previously studied switch; this is a replay check, not a blind experiment.
 
-Remaining validation: independent switch specimens, external timing equipment and upstream firmware parity. Generic simulations are not firmware predictions.
+### Shortest windows by policy
+
+With thresholds and scan rate fixed, test each policy separately. Search increasing combined press and release intervals, evaluating every split at the first qualifying total. Timers use 0–16 whole scan intervals (at most 1 s); count policies use 1–17 observations, including the first scan. Immediate / deferred always presses immediately. For equal totals prefer the lower worst-direction P95, then fewer errors, then the lower press setting. A larger lockout can suppress an intended short tap. Passing one setting says nothing about untested longer windows.
+
+The search uses the same fixed labels, eligibility rules, absolute error budget and B overlap checks as threshold tuning. The worker stops without ranking partial results if estimated A work exceeds 250 million scan steps. Export includes every tested A pair and only the selected configurations on B.
+
+**Pink window check.** Using the same 35/15 split, reference thresholds, 16 phases and zero-error budget, every selected setting passed all 560 A and 240 B cases at 1, 2, 4 and 8 kHz. At 1 kHz, the unfiltered scan passed. At 8 kHz it produced extra press/release pairs in 28 of 560 A cases, first at tap 2, phase 2/16. The following are the shortest qualifying pairs by combined setting, not a guarantee of reliability.
+
+| Policy at 8 kHz | Press / release | B press / release P95 (µs) |
+| --- | --- | --- |
+| Immediate lockout | 1.5 / 0.75 ms | 124.69 / 317.37 |
+| Deferred stability | 0.125 / 0.125 ms | 249.70 / 442.37 |
+| Immediate / deferred | 0 / 0.25 ms | 124.69 / 567.37 |
+| Consecutive | 2 / 2 scans | 249.70 / 442.37 |
+| Integrator | 2 / 2 scans | 249.70 / 442.37 |
+
+Immediate lockout reports first, then ignores changes. These taps do not establish its shortest detectable intentional press or repeat interval. Scan phases on one tap are not independent physical trials. For Yellow, collect a separate labeled series under matched conditions and repeat the split within Yellow. Do not use the reported bounce duration as data. A cross-switch transfer check can then use Pink as A and Yellow as B without retuning on Yellow.
+
+Remaining validation: Yellow captures, independent switch specimens, external timing equipment and upstream firmware parity. Generic simulations are not firmware predictions.
 
 ## 3. Comparison site
 
