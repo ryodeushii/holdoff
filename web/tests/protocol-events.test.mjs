@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { matches, validateCondition } from "../src/events.ts";
+import {
+	decodedCsv,
+	decodeI2c,
+	decodeUart,
+	matchesDecoded,
+} from "../src/decode.ts";
+import {
+	describeCondition,
+	matches,
+	validateCondition,
+} from "../src/events.ts";
 
 const frame = (...signals) => ({
 	channels: signals.map(([channel]) => channel),
@@ -130,4 +140,133 @@ test("I²C separates data from the address and does not join bytes across gaps",
 		span(61, 78),
 	]);
 	assert.deepEqual(matches(input, { ...i2c, byte: 0xa0 }), []);
+});
+
+test("I²C fault search distinguishes 7-bit and 10-bit address NACKs, write data NACKs, and read termination", () => {
+	const clock = [3];
+	const data = [3];
+	function set(scl, sda) {
+		clock.push(scl);
+		data.push(sda);
+	}
+	function start() {
+		set(0, 3);
+		set(3, 3);
+		set(3, 0);
+	}
+	function stop() {
+		set(0, 0);
+		set(3, 0);
+		set(3, 3);
+	}
+	function byte(value, nack = false) {
+		const start = clock.length + 1;
+		for (let bit = 7; bit >= -1; bit--) {
+			const v = Number(bit < 0 ? nack : (value >> bit) & 1) * 3;
+			set(0, v);
+			set(3, v);
+		}
+		return span(start, clock.length);
+	}
+	start();
+	const readAddressNack = byte(0xa1, true);
+	start();
+	const tenBitHeaderNack = byte(0xf4, true);
+	start();
+	byte(0xf4);
+	const tenBitLowNack = byte(0x2a, true);
+	stop();
+	start();
+	byte(0xa0);
+	const writeNack = byte(0x37, true);
+	start();
+	byte(0xf4);
+	byte(0x2a);
+	start();
+	byte(0xf5);
+	const readNack = byte(0x37, true);
+	stop();
+	start();
+	byte(0xa1);
+	const damaged = byte(0x37, true);
+	data[damaged.end - 1] = NaN;
+	stop();
+	const input = frame([3, clock], [4, data]);
+	const i2c = {
+		kind: "protocol",
+		protocol: "i2c",
+		scl: 3,
+		sda: 4,
+		threshold: 1,
+	};
+	const addressFault = { ...i2c, fault: "address-nack" };
+	const dataFault = { ...i2c, fault: "data-nack" };
+	assert.doesNotThrow(() => validateCondition(addressFault, input.channels));
+	assert.match(describeCondition(dataFault), /I²C data NACK/);
+	assert.deepEqual(matches(input, addressFault, 1), [
+		{ ...readAddressNack, detail: "0x50 R · Address NACK" },
+	]);
+	assert.deepEqual(matches(input, addressFault), [
+		{ ...readAddressNack, detail: "0x50 R · Address NACK" },
+		{ ...tenBitHeaderNack, detail: "0xF4 W · Address NACK" },
+		{ ...tenBitLowNack, detail: "0x2A · Address NACK" },
+	]);
+	assert.deepEqual(matches(input, dataFault), [
+		{ ...writeNack, detail: "0x37 · Data NACK" },
+	]);
+	assert.deepEqual(matches(input, { ...i2c, byte: 0x37, field: "data" }), [
+		writeNack,
+		readNack,
+	]);
+	const [scl, sda] = input.values;
+	const rows = decodeI2c(scl, sda, 0, scl.length, 1);
+	assert.deepEqual(
+		rows
+			.filter((row) => matchesDecoded(row, 1, "read end"))
+			.map(({ start, end }) => span(start, end)),
+		[readNack],
+	);
+	assert.match(decodedCsv(rows, 1), /0x37 · Data NACK/);
+});
+
+test("UART break requires more than one 8N1 frame of continuous observed low", () => {
+	const rx = [0, ...Array(52).fill(0), 3];
+	rx.push(...uartByte(0, 0), 3); // Exactly ten bits: framing error, not break.
+	const interrupted = Array(52).fill(0);
+	interrupted[37] = 3; // Brief high between bit decisions.
+	rx.push(...interrupted, 3);
+	rx.push(...Array(41).fill(0), NaN, ...Array(45).fill(0), 3);
+	const first = rx.length;
+	rx.push(...Array(52).fill(0), 3, ...uartByte(0xa5));
+	const last = rx.length;
+	rx.push(...Array(45).fill(0)); // Enough observed low even without the return edge.
+	const input = frame([3, rx]);
+	const uartBreak = {
+		kind: "protocol",
+		protocol: "uart",
+		rx: 3,
+		baud: 250_000,
+		threshold: 1,
+		fault: "break",
+	};
+	assert.doesNotThrow(() => validateCondition(uartBreak, input.channels));
+	assert.deepEqual(matches(input, uartBreak, 1), [
+		{ ...span(first, first + 52), detail: "UART break · Low for 13 bit times" },
+	]);
+	assert.deepEqual(matches(input, uartBreak), [
+		{ ...span(first, first + 52), detail: "UART break · Low for 13 bit times" },
+		{
+			...span(last, rx.length),
+			detail: "UART break · Low for at least 11 bit times",
+		},
+	]);
+	assert.deepEqual(matches(input, uart), [span(first + 53, last)]);
+	assert.deepEqual(matches(input, { ...uartBreak, baud: 260_000 }), []);
+	const rows = decodeUart(input.values[0], 0, rx.length, 1, 4);
+	assert.deepEqual(
+		rows
+			.filter((row) => matchesDecoded(row, 1, "uart break"))
+			.map(({ start, end }) => span(start, end)),
+		[span(first, first + 52), span(last, rx.length)],
+	);
 });

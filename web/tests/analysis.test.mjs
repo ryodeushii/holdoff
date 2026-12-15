@@ -149,7 +149,7 @@ test("I²C reads address direction, ACK/NACK, repeated START, and STOP", () => {
 			["Address", "0x50 W · ACK"],
 			["Repeated START", ""],
 			["Address", "0x50 R · ACK"],
-			["Data", "0x37 · NACK"],
+			["Data", "0x37 · NACK (read end)"],
 			["STOP", ""],
 		],
 	);

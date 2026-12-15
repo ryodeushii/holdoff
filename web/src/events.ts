@@ -29,7 +29,7 @@ export type Condition =
 	| ProtocolCondition;
 
 /** A half-open interval of sample indices in a single frame. */
-export type Match = { start: number; end: number };
+export type Match = { start: number; end: number; detail?: string };
 
 export function validateCondition(
 	c: Condition,

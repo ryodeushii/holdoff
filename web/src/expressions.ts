@@ -12,6 +12,7 @@ const functions = [
 	"lowpass",
 	"highpass",
 	"delay",
+	"rms",
 ] as const;
 export const expressionNames: readonly string[] = [...channels, ...functions];
 
@@ -183,18 +184,20 @@ function operation(op: Operation, input: Node, argument?: Node): Node {
 	let parameter = 0;
 	if (op === "diff" || op === "integrate")
 		unit = combine(unit, seconds, op === "diff" ? -1 : 1);
-	if (op === "lowpass" || op === "highpass" || op === "delay") {
-		const delay = op === "delay";
+	if (op === "lowpass" || op === "highpass" || op === "delay" || op === "rms") {
+		const time = op === "delay" || op === "rms";
 		if (
 			argument?.kind !== "constant" ||
-			!same(argument.unit, delay ? seconds : hz) ||
+			!same(argument.unit, time ? seconds : hz) ||
 			!Number.isFinite(argument.value) ||
-			(!delay && argument.value <= 0)
+			(op !== "delay" && argument.value <= 0)
 		) {
 			fail(
-				delay
+				op === "delay"
 					? "Delay needs a constant time, such as 20ns."
-					: "Filter cutoff needs a positive constant frequency, such as 10kHz.",
+					: op === "rms"
+						? "RMS window needs a positive constant time, such as 100us."
+						: "Filter cutoff needs a positive constant frequency, such as 10kHz.",
 			);
 		}
 		parameter = argument.value;
@@ -405,6 +408,144 @@ function sample(signal: Signal, i: number) {
 	return typeof signal === "number" ? signal : (signal.values[i] ?? NaN);
 }
 
+function sampleOffset(time: number, dt: number) {
+	const offset = time / dt;
+	const nearest = Math.round(offset);
+	const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(offset), 1);
+	return Math.abs(offset - nearest) <= tolerance ? nearest : offset;
+}
+
+function delay(input: Signal, size: number, shift: number): Signal {
+	if (shift === 0) return input;
+	if (Math.abs(shift) >= size) return NaN;
+	const offset = Math.ceil(shift);
+	const fraction = offset - shift;
+	const first = Math.max(0, offset);
+	const end = Math.min(size, size + offset - (fraction === 0 ? 0 : 1));
+	const values =
+		typeof input !== "number" && input.writable
+			? input.values
+			: new Float64Array(size);
+	// Read source samples before overwriting them when the input is a draft buffer.
+	const start = shift > 0 ? end - 1 : first;
+	const stop = shift > 0 ? first - 1 : end;
+	const step = shift > 0 ? -1 : 1;
+	if (fraction === 0) {
+		for (let i = start; i !== stop; i += step)
+			values[i] = finite(sample(input, i - offset));
+	} else {
+		for (let i = start; i !== stop; i += step) {
+			const a = sample(input, i - offset);
+			const b = sample(input, i - offset + 1);
+			values[i] = finite(a === b ? a : (1 - fraction) * a + fraction * b);
+		}
+	}
+	values.fill(NaN, 0, first);
+	values.fill(NaN, end);
+	return { values, writable: true };
+}
+
+// Keep squares relative to the largest magnitude so finite samples can be
+// squared and averaged even at the ends of the Float64 range.
+class ScaledSquares {
+	scale = 0;
+	sum = 0;
+
+	reset() {
+		this.scale = 0;
+		this.sum = 0;
+	}
+
+	add(sample: number) {
+		const magnitude = Math.abs(sample);
+		if (magnitude > this.scale) {
+			const ratio = this.scale / magnitude;
+			this.sum = 1 + this.sum * ratio * ratio;
+			this.scale = magnitude;
+		} else if (magnitude !== 0) {
+			const ratio = magnitude / this.scale;
+			this.sum += ratio * ratio;
+		}
+	}
+
+	rms(width: number, otherScale = 0, otherSum = 0) {
+		const scale = Math.max(this.scale, otherScale);
+		if (scale === 0) return 0;
+		const meanSquare =
+			(this.sum * (this.scale / scale) ** 2 +
+				otherSum * (otherScale / scale) ** 2) /
+			width;
+		return scale * Math.sqrt(Math.min(1, meanSquare));
+	}
+}
+
+function slidingRms(input: Signal, size: number, width: number): Signal {
+	if (typeof input === "number") {
+		if (!Number.isFinite(input)) return NaN;
+		if (width === 1) return Math.abs(input);
+		const values = new Float64Array(size);
+		values.fill(NaN, 0, width - 1);
+		values.fill(Math.abs(input), width - 1);
+		return { values, writable: true };
+	}
+	if (width === 1) {
+		const values = input.writable ? input.values : new Float64Array(size);
+		for (let i = 0; i < size; i++)
+			values[i] = finite(Math.abs(sample(input, i)));
+		return { values, writable: true };
+	}
+	const values = new Float64Array(size).fill(NaN);
+
+	const source = input.values;
+	const end = Math.min(source.length, size);
+	const squares = new ScaledSquares();
+	let prefixScales: Float64Array | undefined;
+	for (let start = 0; start < end; ) {
+		if (!Number.isFinite(source[start])) {
+			start++;
+			continue;
+		}
+		let stop = start + 1;
+		while (stop < end && Number.isFinite(source[stop])) stop++;
+		if (stop - start >= width) {
+			// A full window is either one block or the suffix and prefix of two
+			// adjacent blocks. Adding each part avoids subtracting stale peaks.
+			for (let block = start; block < stop; block += width) {
+				const blockEnd = Math.min(stop, block + width);
+				const overlap =
+					block === start ? 0 : Math.min(width - 1, blockEnd - block);
+				if (overlap && !prefixScales)
+					prefixScales = new Float64Array(Math.min(width - 1, end - width));
+				squares.reset();
+				for (let i = block; i < blockEnd; i++) {
+					squares.add(source[i]);
+					const j = i - block;
+					if (prefixScales && j < overlap) {
+						prefixScales[j] = squares.scale;
+						values[i] = squares.sum;
+					} else if (j === width - 1) {
+						values[i] = squares.rms(width);
+					}
+				}
+				if (prefixScales && overlap) {
+					squares.reset();
+					for (let j = width - 2; j >= 0; j--) {
+						squares.add(source[block - width + 1 + j]);
+						if (j < overlap)
+							values[block + j] = squares.rms(
+								width,
+								prefixScales[j],
+								values[block + j],
+							);
+					}
+				}
+			}
+		}
+		start = stop;
+	}
+	return { values, writable: true };
+}
+
 interface Result {
 	values: Float64Array;
 	unit: string;
@@ -470,27 +611,12 @@ export function previewExpression(
 				}
 				if (!Number.isFinite(dt) || dt <= 0)
 					fail("The record has no valid sample interval.");
-				if (op === "delay") {
-					const shift = parameter / dt;
-					if (Math.abs(shift) >= size) return NaN;
-					const whole = Math.floor(shift);
-					const fraction = shift - whole;
-					const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(shift), 1);
-					const values = new Float64Array(size);
-					for (let i = 0; i < size; i++) {
-						const upper = i - whole;
-						const a = upper >= 0 && upper < size ? sample(input, upper) : NaN;
-						const b =
-							upper > 0 && upper <= size ? sample(input, upper - 1) : NaN;
-						values[i] = finite(
-							fraction <= tolerance
-								? a
-								: 1 - fraction <= tolerance
-									? b
-									: (1 - fraction) * a + fraction * b,
-						);
-					}
-					return { values, writable: true };
+				if (op === "delay")
+					return delay(input, size, sampleOffset(parameter, dt));
+				if (op === "rms") {
+					const width = Math.max(1, Math.ceil(sampleOffset(parameter, dt)));
+					if (width > size) fail("RMS window is longer than this record.");
+					return slidingRms(input, size, width);
 				}
 				const filter = op === "lowpass" || op === "highpass";
 				if (filter && parameter * dt >= 0.5)

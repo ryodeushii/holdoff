@@ -210,8 +210,24 @@
 	display: flex;
 	gap: 4px 14px;
 	flex-wrap: wrap;
+}
+
+.signal-frequency-readings,
+.signal-band-power,
+.signal-spectrum-diagnostics {
 	font: 11px / 1.4 var(--mono);
 	font-variant-numeric: tabular-nums;
+}
+
+.signal-band-power,
+.signal-spectrum-diagnostics {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.signal-spectrum-diagnostics {
+	flex: none;
+	color: var(--muted);
 }
 
 .signal-frequency-readings span:empty {

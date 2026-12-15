@@ -1,8 +1,11 @@
+export type I2cFault = "address-nack" | "data-nack";
+
 export interface Decoded {
 	start: number;
 	end: number;
 	kind: string;
 	detail: string;
+	fault?: I2cFault | "break";
 }
 
 export function matchesDecoded(row: Decoded, us: number, query: string) {
@@ -57,6 +60,8 @@ export function decodeUart(
 ): Decoded[] {
 	const rows: Decoded[] = [];
 	if (samplesPerBit < 4 || !Number.isFinite(samplesPerBit)) return rows;
+	const frameSamples = 10 * samplesPerBit;
+	const frameLength = Math.round(frameSamples);
 	end = Math.min(end, rx.length);
 	let previous = level(rx, start, threshold);
 	for (let i = start + 1; i < end && rows.length < maxRows; ++i) {
@@ -68,7 +73,7 @@ export function decodeUart(
 			level(rx, i + Math.floor(samplesPerBit / 2), threshold) !== 0
 		)
 			continue;
-		const frameEnd = i + Math.round(10 * samplesPerBit);
+		const frameEnd = i + frameLength;
 		if (frameEnd > end) break;
 		let gap = i + 1;
 		while (gap < frameEnd && Number.isFinite(rx[gap])) ++gap;
@@ -83,6 +88,29 @@ export function decodeUart(
 				level(rx, i + Math.floor((b + 1.5) * samplesPerBit), threshold) << b;
 		}
 		const stop = level(rx, i + Math.floor(9.5 * samplesPerBit), threshold);
+		if (!stop && !value) {
+			// A zero byte with a missing stop is a break only if RX stays
+			// continuously low for longer than a full 8N1 frame.
+			let release = i + 1;
+			while (release < end && level(rx, release, threshold) === 0) ++release;
+			const complete = release < end && level(rx, release, threshold) === 1;
+			// A gap or capture boundary only proves the low level through the
+			// last observed sample, not through the next sample's time.
+			const lowSamples = release - i - (complete ? 0 : 1);
+			if (lowSamples > frameSamples) {
+				const duration = Number((lowSamples / samplesPerBit).toPrecision(5));
+				rows.push({
+					start: i,
+					end: release,
+					kind: "UART break",
+					detail: `Low for ${complete ? "" : "at least "}${duration} bit times`,
+					fault: "break",
+				});
+				i = release - 1;
+				previous = 0;
+				continue;
+			}
+		}
 		rows.push({
 			start: i,
 			end: frameEnd,
@@ -110,8 +138,8 @@ export function decodeI2c(
 	let prevClock = level(scl, start, threshold);
 	let prevData = level(sda, start, threshold);
 	let active = false;
-	let address = true;
-	let tenBitLow = false;
+	let phase: "address" | "address-low" | "read" | "write" | "await-boundary" =
+		"address";
 	let bits = 0;
 	let value = 0;
 	let byteStart = 0;
@@ -129,42 +157,59 @@ export function decodeI2c(
 					detail: "",
 				});
 				active = true;
-				address = true;
-				tenBitLow = false;
+				phase = "address";
 				bits = 0;
 				value = 0;
 			} else if (active) {
 				rows.push({ start: i, end: i + 1, kind: "STOP", detail: "" });
 				active = false;
 			}
-		} else if (active && clock === 1 && prevClock === 0) {
+		} else if (
+			active &&
+			phase !== "await-boundary" &&
+			clock === 1 &&
+			prevClock === 0
+		) {
 			if (data !== prevData) {
 				// The order of two transitions between the same samples is unknown.
 				active = false;
 			} else if (bits === 8) {
 				let kind = "Data";
 				let detail = hex(value);
-				if (address) {
-					const direction = value & 1 ? "R" : "W";
-					if ((value & 0xf8) === 0xf0) {
-						kind = "10-bit header";
-						detail = `${hex(value)} ${direction}`;
-						tenBitLow = !(value & 1);
-					} else {
-						kind = "Address";
-						detail = `${hex(value >> 1)} ${direction}`;
-					}
-					address = false;
-				} else if (tenBitLow) {
+				let response = "ACK";
+				let fault: I2cFault | undefined;
+				if (phase === "address") {
+					const reading = Boolean(value & 1);
+					const tenBit = (value & 0xf8) === 0xf0;
+					kind = tenBit ? "10-bit header" : "Address";
+					detail = `${tenBit ? hex(value) : hex(value >> 1)} ${reading ? "R" : "W"}`;
+					phase = reading ? "read" : tenBit ? "address-low" : "write";
+				} else if (phase === "address-low") {
 					kind = "Address low byte";
-					tenBitLow = false;
+					phase = "write";
 				}
-				rows.push({
+				if (data) {
+					if (kind !== "Data") {
+						response = "Address NACK";
+						fault = "address-nack";
+						phase = "await-boundary";
+					} else if (phase === "read") {
+						// The controller NACKs the last byte it reads.
+						response = "NACK (read end)";
+						phase = "await-boundary";
+					} else {
+						response = "Data NACK";
+						fault = "data-nack";
+					}
+				}
+				const row: Decoded = {
 					start: byteStart,
 					end: i + 1,
 					kind,
-					detail: `${detail} · ${data ? "NACK" : "ACK"}`,
-				});
+					detail: `${detail} · ${response}`,
+				};
+				if (fault) row.fault = fault;
+				rows.push(row);
 				bits = 0;
 				value = 0;
 			} else {

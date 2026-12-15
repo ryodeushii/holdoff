@@ -87,7 +87,7 @@ export function eventSearch(
 			c.kind === "protocol"
 				? `${time(match.start)}–${time(match.end)} µs`
 				: `${time(match.start)} µs${delay}`;
-		result.textContent = `${label} · ${source.name} · ${location}`;
+		result.textContent = `${label} · ${source.name} · ${location}${match.detail ? ` · ${match.detail}` : ""}`;
 		selectInterval(match.start, match.end);
 	}
 	async function search(backwards: boolean) {

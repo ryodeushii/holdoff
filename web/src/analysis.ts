@@ -24,6 +24,7 @@ import {
 	fftWindows,
 	type Spectrum,
 	spectrum,
+	spectrumBandPower,
 } from "./spectrum.ts";
 import {
 	harmonicCsv,
@@ -198,6 +199,7 @@ export function createAnalysis(
 			</div>
 		</div>
  		<div class="signal-summary"></div>
+ 		<p class="signal-spectrum-diagnostics" hidden></p>
  		<div class="signal-spectrum-plot" hidden>
  			<canvas class="signal-spectrum" role="img" aria-label="Signal amplitude in dBV versus frequency"></canvas>
  			<div class="signal-frequency-guides" aria-hidden="true" hidden>
@@ -214,6 +216,7 @@ export function createAnalysis(
  			<div class="signal-frequency-readings" aria-label="Marker readings">
  				<span></span><span></span><span></span>
  			</div>
+ 			<p class="signal-band-power" title="Window-power corrected. Includes both snapped marker bins and excludes DC. Leakage outside the band is not counted."></p>
  		</section>
  		<details class="signal-inspection signal-harmonics" hidden>
  			<summary>Harmonics</summary>
@@ -432,6 +435,8 @@ export function createAnalysis(
 	const markerHz = element<HTMLInputElement>(".signal-frequency input");
 	const clearMarkers = element<HTMLButtonElement>(".signal-frequency button");
 	const markerReadings = element(".signal-frequency-readings").children;
+	const bandPower = element(".signal-band-power");
+	const diagnostics = element(".signal-spectrum-diagnostics");
 	const markers: [number?, number?] = [];
 	const harmonicsPanel = element<HTMLDetailsElement>(".signal-harmonics");
 	const harmonicQuality = element(".signal-harmonics p");
@@ -468,13 +473,14 @@ export function createAnalysis(
 	const activeMarker = () => (markerKey.value === "1" ? 1 : 0);
 	const nyquistHz = (result: Spectrum) =>
 		result.binHz * (result.volts.length - 1);
+	function syncMarkerInput() {
+		markerHz.value = String(markers[activeMarker()] ?? "");
+	}
 	function refreshMarkers(updateInput = false) {
 		if (!chart?.peak || !fftGate) return;
 		const max = nyquistHz(chart);
-		const active = activeMarker();
 		markerHz.max = String(max);
-		if (updateInput || document.activeElement !== markerHz)
-			markerHz.value = String(markers[active] ?? "");
+		if (updateInput || document.activeElement !== markerHz) syncMarkerInput();
 		clearMarkers.disabled =
 			markers[0] === undefined && markers[1] === undefined;
 		const first = spectrumBinAt(chart, markers[0]);
@@ -492,12 +498,29 @@ export function createAnalysis(
 		}
 		markerReadings[2].textContent =
 			first && second ? `Δf ${hz(Math.abs(second.hz - first.hz))}` : "";
+
+		if (!first || !second) {
+			bandPower.textContent =
+				"Band power and RMS: set M1 and M2 within the FFT range.";
+			return;
+		}
+		const power = spectrumBandPower(
+			chart,
+			Math.round(first.hz / chart.binHz),
+			Math.round(second.hz / chart.binHz),
+		);
+		const { unit } = fftGate;
+		const powerUnit = unit.length === 1 ? `${unit}²` : `(${unit})²`;
+		bandPower.textContent =
+			power === undefined
+				? "Band power and RMS: choose two different bins."
+				: `Band power ≈ ${number(power)} ${powerUnit} · Band RMS ≈ ${number(Math.sqrt(power))} ${unit} RMS · both bins included, DC removed`;
 	}
 	function setMarker(value: number | undefined) {
 		markers[activeMarker()] = value;
 		refreshMarkers(true);
 	}
-	markerKey.onchange = () => refreshMarkers(true);
+	markerKey.onchange = syncMarkerInput;
 	markerHz.onchange = () => {
 		if (markerHz.validity.badInput || !markerHz.validity.valid) {
 			markerHz.reportValidity();
@@ -738,6 +761,7 @@ export function createAnalysis(
 		summary.classList.toggle("signal-fft-summary", kind === "fft");
 		if (kind !== "fft") {
 			chart = fftGate = fftSignal = undefined;
+			diagnostics.hidden = true;
 			plot.hidden =
 				guides.hidden =
 				frequency.hidden =
@@ -802,13 +826,17 @@ export function createAnalysis(
 				guides.hidden =
 				frequency.hidden =
 				harmonicsPanel.hidden =
+				diagnostics.hidden =
 					!chart?.peak;
 			if (!chart) {
+				const sampleHz = 1e6 / us;
 				status(
 					`${gate} · ${fftWindows[window]} · DC removed`,
-					signal
-						? "FFT needs at least 16 contiguous samples in the gate."
-						: "Choose a captured input channel.",
+					!signal
+						? "Choose a captured input channel."
+						: Number.isFinite(sampleHz) && sampleHz > 0
+							? "FFT needs at least 16 contiguous samples in the gate."
+							: "The capture has no valid sample interval.",
 				);
 				return;
 			}
@@ -829,6 +857,15 @@ export function createAnalysis(
 			status(
 				`Peak ${hz(peak.hz)} · ${number(peak.volts)} ${unit} peak · ${distortion} · ${dbUnit} (peak) · ${limits}`,
 			);
+			const lobe = chart.peakLobe;
+			if (lobe) {
+				const ratioDb = dbv(lobe.rms) - dbv(lobe.outsideRms);
+				const ratio = ratioDb === Infinity ? "∞" : `≈ ${number(ratioDb)}`;
+				diagnostics.textContent = `Outside peak lobe (±${hz(chart.mainLobeHalfWidthHz)}) ≈ ${number(lobe.outsideRms)} ${unit} RMS · Lobe/outside ${ratio} dB · outside includes distortion and leakage`;
+			} else {
+				diagnostics.textContent =
+					"Peak-lobe diagnostics unavailable: the lobe reaches DC or Nyquist.";
+			}
 			color = channel === "CH4" ? "--c4" : "--c3";
 			refreshMarkers();
 			renderHarmonics();

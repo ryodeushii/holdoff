@@ -17,9 +17,11 @@ export interface Spectrum {
 	end: number;
 	binHz: number;
 	volts: Float64Array;
+	enbwBins: number;
 	resolutionHz: number;
 	mainLobeHalfWidthHz: number;
 	peak?: { hz: number; volts: number };
+	peakLobe?: { rms: number; outsideRms: number };
 	thd?: number;
 	harmonics?: number;
 	harmonicAmplitudes?: number[];
@@ -71,6 +73,7 @@ export function fftPlan(count: number, taper: FftWindow) {
 	const imag = new Float64Array(n);
 	const weights = new Float64Array(count);
 	let weightSum = 0;
+	let squaredWeightSum = 0;
 	for (let i = 0; i < count; ++i) {
 		const phase = (TAU * i) / count;
 		const c = Math.cos(phase);
@@ -84,9 +87,12 @@ export function fftPlan(count: number, taper: FftWindow) {
 						: 1;
 		weights[i] = weight;
 		weightSum += weight;
+		squaredWeightSum += weight * weight;
 	}
 	return {
 		n,
+		// In displayed bins, including the effect of zero padding.
+		enbwBins: (n * squaredWeightSum) / (weightSum * weightSum),
 		mainLobe: taper === "blackman" ? 3 : taper === "rectangular" ? 1 : 2,
 		transform(samples: Float64Array, start: number) {
 			const anchor = samples[start];
@@ -135,6 +141,40 @@ export function fftPlan(count: number, taper: FftWindow) {
 	};
 }
 
+function sumBinPower(
+	{ volts, enbwBins }: Spectrum,
+	first: number,
+	last: number,
+) {
+	const nyquist = volts.length - 1;
+	let sum = 0;
+	// Undo peak scaling before applying the window's power normalization.
+	// Nyquist is not doubled by the amplitude transform; DC was removed.
+	for (let bin = Math.max(1, first); bin <= last; ++bin)
+		sum += volts[bin] ** 2 * (bin === nyquist ? 1 : 0.5);
+	return sum / enbwBins;
+}
+
+export function spectrumBandPower(
+	result: Spectrum,
+	firstBin: number,
+	secondBin: number,
+) {
+	const first = Math.min(firstBin, secondBin);
+	const last = Math.max(firstBin, secondBin);
+	if (
+		!Number.isInteger(first) ||
+		!Number.isInteger(last) ||
+		first < 0 ||
+		first === last ||
+		last >= result.volts.length
+	)
+		return;
+	// Sum only the selected bins so weak bands need not be recovered by
+	// subtracting nearly equal cumulative powers from stronger bands.
+	return sumBinPower(result, first, last);
+}
+
 export function spectrum(
 	samples: Float64Array,
 	start: number,
@@ -142,7 +182,8 @@ export function spectrum(
 	us: number,
 	taper: FftWindow = "hann",
 ): Spectrum | undefined {
-	if (!Number.isFinite(us) || us <= 0) return;
+	const sampleHz = 1e6 / us;
+	if (!Number.isFinite(sampleHz) || sampleHz <= 0) return;
 	let first = start;
 	let count = 0;
 	let run = start;
@@ -159,7 +200,7 @@ export function spectrum(
 	}
 	if (count < MIN_SAMPLES) return;
 	const plan = fftPlan(count, taper);
-	const { n, mainLobe } = plan;
+	const { n, mainLobe, enbwBins } = plan;
 	const { mean, volts } = plan.transform(samples, first);
 	const nyquist = n / 2;
 	// Detect peaks on the raw magnitude curve, then rank them by one-sided
@@ -175,7 +216,6 @@ export function spectrum(
 			peakBin = bin;
 		}
 	}
-	const sampleHz = 1e6 / us;
 	const binHz = sampleHz / n;
 	const resolutionHz = sampleHz / count;
 	const result: Spectrum = {
@@ -183,6 +223,7 @@ export function spectrum(
 		end: first + count,
 		binHz,
 		volts,
+		enbwBins,
 		resolutionHz,
 		mainLobeHalfWidthHz: mainLobe * resolutionHz,
 	};
@@ -204,9 +245,23 @@ export function spectrum(
 		const delta = (0.5 * (left - right)) / (left - 2 * center + right);
 		if (Number.isFinite(delta)) offset = Math.max(-0.5, Math.min(0.5, delta));
 	}
-	const normalizedHz = (peakBin + offset) / n;
+	const peakAt = peakBin + offset;
+	const normalizedHz = peakAt / n;
 	const peakVolts = plan.amplitude(samples, first, mean, normalizedHz);
-	result.peak = { hz: (peakBin + offset) * binHz, volts: peakVolts };
+	result.peak = { hz: peakAt * binHz, volts: peakVolts };
+
+	const lobeHalfWidth = (mainLobe * n) / count;
+	if (peakAt - lobeHalfWidth > 0 && peakAt + lobeHalfWidth < nyquist) {
+		const left = Math.ceil(peakAt - lobeHalfWidth);
+		const right = Math.floor(peakAt + lobeHalfWidth);
+		result.peakLobe = {
+			rms: Math.sqrt(sumBinPower(result, left, right)),
+			outsideRms: Math.sqrt(
+				sumBinPower(result, 1, left - 1) +
+					sumBinPower(result, right + 1, nyquist),
+			),
+		};
+	}
 	const amplitudes = [peakVolts];
 	result.harmonicAmplitudes = amplitudes;
 

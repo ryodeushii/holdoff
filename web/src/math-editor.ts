@@ -30,6 +30,8 @@ const examples = [
 	["Low-pass filter", "lowpass(CH1, 10kHz)"],
 	["High-pass filter", "highpass(CH1, 10kHz)"],
 	["Delay", "delay(CH2, 20ns)"],
+	["Compare after deskew", "CH3 - delay(CH4, -2us)"],
+	["Sliding RMS", "rms(CH3, 100us)"],
 ];
 let editorCount = 0;
 
@@ -137,10 +139,11 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 		<label for="${id}">Expression</label>
 		<div class="math-source">
 			<pre aria-hidden="true"></pre>
-			<textarea id="${id}" rows="2" maxlength="${expressionLimit}" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="${id}-help ${id}-status" placeholder="CH1 - CH2"></textarea>
+			<textarea id="${id}" rows="2" maxlength="${expressionLimit}" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="${id}-help ${id}-time-help ${id}-status" placeholder="CH1 - CH2"></textarea>
 		</div>
 		<div class="math-completions" role="group" aria-label="Expression completions" hidden></div>
 		<p class="math-help" id="${id}-help">CH1–CH4 are inputs; REF1–REF4 use the pinned reference. Tab inserts the first suggestion. Enter values like <code>500 mV</code>, <code>4k7Ω</code> or <code>0.1[V/A]</code>.</p>
+		<p class="math-help" id="${id}-time-help">In <code>delay(CH4, -2us)</code>, a negative time advances the trace. <code>rms(CH3, 100us)</code> rounds the trailing window up to whole samples and waits for a full window without gaps.</p>
 		<div class="math-preview">
 			<div class="math-preview-heading">
 				<strong>Draft preview · full record</strong>
@@ -264,7 +267,7 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 			const range = drawPreview(chart, result.values, result.unit, frame.us);
 			chart.hidden = range === undefined;
 			const interpolation = /\bdelay\s*\(/i.test(draft)
-				? " · Delay uses linear interpolation"
+				? " · Fractional delay uses linear interpolation"
 				: "";
 			summary.textContent = range ? range + interpolation : "No valid samples";
 		} else {

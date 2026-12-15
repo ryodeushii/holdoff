@@ -9,7 +9,7 @@
 			<option value="window">Window</option>
 			<option value="runt">Runt</option>
 			<option value="timeout">Timeout</option>
-			<option value="protocol">Protocol byte</option>
+			<option value="protocol">Protocol byte or fault</option>
 		</select>
 	</label>
 	<label data-event-for="logic" hidden>
@@ -125,7 +125,22 @@
 			<option value="i2c">I²C</option>
 		</select>
 	</label>
-	<label data-event-for="protocol" hidden>
+	<label data-event-for="uart" hidden>
+		Match
+		<select id="event-protocol-uart-match">
+			<option value="byte">Exact byte</option>
+			<option value="break">Break</option>
+		</select>
+	</label>
+	<label data-event-for="i2c" hidden>
+		Match
+		<select id="event-protocol-i2c-match">
+			<option value="byte">Exact byte</option>
+			<option value="address-nack">Address NACK</option>
+			<option value="data-nack">Data NACK (write)</option>
+		</select>
+	</label>
+	<label data-event-for="protocol-byte" hidden>
 		Exact byte (hex)
 		<input id="event-protocol-byte" type="text" value="A5" spellcheck="false" autocomplete="off" />
 	</label>
@@ -179,7 +194,7 @@
 			<option value="high">Active high</option>
 		</select>
 	</label>
-	<label data-event-for="i2c" hidden>
+	<label data-event-for="i2c-byte" hidden>
 		Byte field
 		<select id="event-protocol-i2c-field">
 			<option value="data">Data</option>
@@ -195,8 +210,17 @@
 	<p class="event-editor-hint" data-event-for="spi" hidden>
 		Assign CS to establish byte alignment. Without CS, decoding starts at the first qualifying clock edge after a gap or record boundary.
 	</p>
-	<p class="event-editor-hint" data-event-for="i2c" hidden>
+	<p class="event-editor-hint" data-event-for="i2c-byte" hidden>
 		For an address match, enter the 7-bit address shifted left, plus the R/W bit.
 		For example, enter A1 to read from address 50 (hex).
+	</p>
+	<p class="event-editor-hint" data-event-for="address-nack" hidden>
+		Matches a rejected address byte, including either byte of a 10-bit address.
+	</p>
+	<p class="event-editor-hint" data-event-for="data-nack" hidden>
+		The controller's NACK on the final read byte is normal and does not match.
+	</p>
+	<p class="event-editor-hint" data-event-for="break" hidden>
+		A break starts with a falling edge and stays low for longer than one 8N1 frame (10 bit times).
 	</p>
 </div>

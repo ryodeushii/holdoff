@@ -1,24 +1,36 @@
-import { type Decoded, decodeI2c, decodeSpi, decodeUart } from "./decode.ts";
+import {
+	type Decoded,
+	decodeI2c,
+	decodeSpi,
+	decodeUart,
+	type I2cFault,
+} from "./decode.ts";
 import type { Match } from "./events.ts";
 import type { Frame } from "./record.ts";
 
 type Channel = 1 | 2 | 3 | 4;
-type ByteCondition = { kind: "protocol"; byte: number; threshold: number };
-export type ProtocolCondition = ByteCondition &
-	(
-		| { protocol: "uart"; rx: Channel; baud: number }
-		| {
-				protocol: "spi";
-				sclk: Channel;
-				line: Channel;
-				role: "MOSI" | "MISO";
-				cs?: Channel;
-				csActiveHigh: boolean;
-				mode: number;
-				lsb: boolean;
-		  }
-		| { protocol: "i2c"; scl: Channel; sda: Channel; field: "data" | "address" }
-	);
+type ByteMatch = { byte: number; fault?: never };
+
+export type ProtocolCondition = { kind: "protocol"; threshold: number } & (
+	| ({ protocol: "uart"; rx: Channel; baud: number } & (
+			| ByteMatch
+			| { fault: "break" }
+	  ))
+	| ({
+			protocol: "spi";
+			sclk: Channel;
+			line: Channel;
+			role: "MOSI" | "MISO";
+			cs?: Channel;
+			csActiveHigh: boolean;
+			mode: number;
+			lsb: boolean;
+	  } & ByteMatch)
+	| ({ protocol: "i2c"; scl: Channel; sda: Channel } & (
+			| (ByteMatch & { field: "data" | "address" })
+			| { fault: I2cFault }
+	  ))
+);
 
 export const physicalChannels = [1, 2, 3, 4] as const;
 const hex = (byte: number) =>
@@ -29,7 +41,7 @@ export function validateProtocolCondition(
 	c: ProtocolCondition,
 	channel: (id: number) => void,
 ) {
-	if (!Number.isInteger(c.byte) || c.byte < 0 || c.byte > 255)
+	if (!c.fault && (!Number.isInteger(c.byte) || c.byte < 0 || c.byte > 255))
 		throw new Error("Enter one hexadecimal byte from 00 to FF.");
 	if (!Number.isFinite(c.threshold))
 		throw new Error("Enter a finite voltage threshold.");
@@ -51,22 +63,32 @@ export function validateProtocolCondition(
 		(!Number.isInteger(c.mode) || c.mode < 0 || c.mode > 3)
 	)
 		throw new Error("Select SPI mode 0, 1, 2, or 3.");
-	if (c.protocol === "i2c" && c.field === "address" && (c.byte & 0xf8) === 0xf0)
+	if (
+		c.protocol === "i2c" &&
+		!c.fault &&
+		c.field === "address" &&
+		(c.byte & 0xf8) === 0xf0
+	)
 		throw new Error(
 			"That byte is a 10-bit address header. Select a 7-bit address byte.",
 		);
 }
 
 export function describeProtocol(c: ProtocolCondition) {
-	const target = hex(c.byte);
 	const threshold = ` at ${c.threshold} V`;
 	switch (c.protocol) {
 		case "uart":
-			return `UART ${target} · CH${c.rx} RX${threshold} · ${c.baud} baud, 8N1`;
+			return `UART ${c.fault ? "break" : hex(c.byte)} · CH${c.rx} RX${threshold} · ${c.baud} baud, 8N1`;
 		case "spi":
-			return `SPI ${c.role} ${target} · CH${c.line} data, CH${c.sclk} clock${threshold} · Mode ${c.mode}, ${c.lsb ? "LSB" : "MSB"} first${c.cs === undefined ? " · No CS" : ` · CH${c.cs} CS active ${c.csActiveHigh ? "high" : "low"}`}`;
-		case "i2c":
-			return `I²C ${c.field} ${target} · CH${c.scl} SCL, CH${c.sda} SDA${threshold}`;
+			return `SPI ${c.role} ${hex(c.byte)} · CH${c.line} data, CH${c.sclk} clock${threshold} · Mode ${c.mode}, ${c.lsb ? "LSB" : "MSB"} first${c.cs === undefined ? " · No CS" : ` · CH${c.cs} CS active ${c.csActiveHigh ? "high" : "low"}`}`;
+		case "i2c": {
+			const target = c.fault
+				? c.fault === "address-nack"
+					? "address NACK"
+					: "data NACK"
+				: `${c.field} ${hex(c.byte)}`;
+			return `I²C ${target} · CH${c.scl} SCL, CH${c.sda} SDA${threshold}`;
+		}
 	}
 }
 
@@ -86,11 +108,9 @@ export function protocolMatches(
 			? values[channels.indexOf(channel)]
 			: undefined;
 	}
-	const target = hex(c.byte);
 	let rows: Decoded[];
-	let kind: string;
-	let detail: string;
-	let ack = false;
+	let byteKind: string | undefined;
+	let byteDetail = "";
 	// The decoders reset at gaps. Decode one bounded capture at a time without
 	// a row cap: preceding nonmatches can outnumber the requested matches.
 	switch (c.protocol) {
@@ -98,8 +118,10 @@ export function protocolMatches(
 			const rx = physical(c.rx);
 			if (!rx || uartUndersampled(c, us)) return [];
 			rows = decodeUart(rx, 0, rx.length, c.threshold, bitSamples(c.baud, us));
-			kind = "UART";
-			detail = target;
+			if (!c.fault) {
+				byteKind = "UART";
+				byteDetail = hex(c.byte);
+			}
 			break;
 		}
 		case "spi": {
@@ -123,8 +145,8 @@ export function protocolMatches(
 				mode: c.mode,
 				lsb: c.lsb,
 			});
-			kind = "SPI";
-			detail = `${c.role} ${target}`;
+			byteKind = "SPI";
+			byteDetail = `${c.role} ${hex(c.byte)}`;
 			break;
 		}
 		case "i2c": {
@@ -132,28 +154,38 @@ export function protocolMatches(
 			const sda = physical(c.sda);
 			if (!scl || !sda || scl === sda) return [];
 			rows = decodeI2c(scl, sda, 0, scl.length, c.threshold);
-			kind = c.field === "address" ? "Address" : "Data";
-			detail =
-				c.field === "address"
-					? `${hex(c.byte >> 1)} ${c.byte & 1 ? "R" : "W"}`
-					: target;
-			ack = true;
+			if (!c.fault) {
+				byteKind = c.field === "address" ? "Address" : "Data";
+				const value =
+					c.field === "address"
+						? `${hex(c.byte >> 1)} ${c.byte & 1 ? "R" : "W"}`
+						: hex(c.byte);
+				byteDetail = `${value} · `;
+			}
 			break;
 		}
 	}
 
-	// Compare full decoder fields. In particular, a UART framing error with
-	// the same byte value is not a match.
 	const result: Match[] = [];
-	const acknowledged = ack ? `${detail} · ACK` : detail;
-	const notAcknowledged = ack ? `${detail} · NACK` : detail;
-	for (const row of rows) {
-		if (
-			row.kind !== kind ||
-			(row.detail !== acknowledged && row.detail !== notAcknowledged)
-		)
-			continue;
-		result.push({ start: row.start, end: row.end });
+	for (const { start, end, kind, detail, fault } of rows) {
+		if (c.fault) {
+			if (fault !== c.fault) continue;
+			result.push({
+				start,
+				end,
+				detail: fault === "break" ? `${kind} · ${detail}` : detail,
+			});
+		} else {
+			// I²C byte searches ignore acknowledgement. UART rejects framing errors.
+			if (
+				kind !== byteKind ||
+				!(c.protocol === "i2c"
+					? detail.startsWith(byteDetail)
+					: detail === byteDetail)
+			)
+				continue;
+			result.push({ start, end });
+		}
 		if (result.length >= limit) break;
 	}
 	return result;

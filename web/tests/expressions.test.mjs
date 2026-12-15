@@ -120,6 +120,97 @@ test("fractional delay interpolates only between adjacent valid samples", () => 
 	check("delay(CH2, 20ns)", frame, "V", [NaN, 3, NaN, NaN, 9]);
 	check("delay(CH2, -40ns)", frame, "V", [4, NaN, 8, 10, NaN]);
 	check("delay(CH2, -20ns)", frame, "V", [3, NaN, NaN, 9, NaN]);
+	check("delay(CH2 * 2, 20ns)", frame, "V", [NaN, 6, NaN, NaN, 18]);
+	check("delay(CH2 * 2, -20ns)", frame, "V", [6, NaN, NaN, 18, NaN]);
+});
+
+test("deskew can align a delayed channel without extrapolating or filling gaps", () => {
+	const frame = record(
+		[1, 2],
+		[
+			[2, 4, 6, 8, 10],
+			[0, 2, 4, NaN, 8],
+		],
+		0.04,
+	);
+	check("CH1 - delay(CH2, -40ns)", frame, "V", [0, 0, NaN, 0, NaN]);
+	check("delay(CH2, 40ns)", frame, "V", [NaN, 0, 2, 4, NaN]);
+	check("delay(CH2, 0s)", frame, "V", [0, 2, 4, NaN, 8]);
+	assert.deepEqual([...frame.values[1]], [0, 2, 4, NaN, 8]);
+});
+
+test("RMS uses complete trailing windows and retains the input unit", () => {
+	const frame = record([1], [[-3, 4, 0, Infinity, -6, 8, 0, 0]]);
+	check("rms(CH1 / 1Ω, 2us)", frame, "A", [
+		NaN,
+		Math.sqrt(12.5),
+		Math.sqrt(8),
+		NaN,
+		NaN,
+		Math.sqrt(50),
+		Math.sqrt(32),
+		0,
+	]);
+	check("RMS(CH1, 2.5us)", frame, "V", [
+		NaN,
+		NaN,
+		Math.sqrt(25 / 3),
+		NaN,
+		NaN,
+		NaN,
+		Math.sqrt(100 / 3),
+		Math.sqrt(64 / 3),
+	]);
+	check("rms(CH1, 500ns)", frame, "V", [3, 4, 0, NaN, 6, 8, 0, 0]);
+	assert.deepEqual([...frame.values[0]], [-3, 4, 0, Infinity, -6, 8, 0, 0]);
+});
+
+test("RMS handles large and tiny finite samples without letting old peaks leak", () => {
+	const max = Number.MAX_VALUE;
+	const min = Number.MIN_VALUE;
+	const frame = record([1], [[max, max, 3, 4, min, min]]);
+	const { values } = evaluate("rms(CH1, 2us)", frame);
+	assert.ok(Number.isNaN(values[0]));
+	assert.equal(values[1], max);
+	assert.ok(Math.abs(values[2] / max - Math.SQRT1_2) < 1e-15);
+	assert.ok(Math.abs(values[3] - Math.sqrt(12.5)) < 1e-15);
+	assert.ok(Math.abs(values[4] - Math.sqrt(8)) < 1e-15);
+	assert.equal(values[5], min);
+});
+
+test("RMS rejects invalid windows and respects shorter references", () => {
+	const frame = record([1], [[0, 0, 0, 0]], 0.04);
+	for (const text of [
+		"rms(CH1)",
+		"rms(CH1, CH1 * 1[s/V])",
+		"rms(CH1, 2)",
+		"rms(CH1, 2Hz)",
+		"rms(CH1, 0s)",
+		"rms(CH1, -40ns)",
+		"rms(CH1, 161ns)",
+	]) {
+		const result = previewExpression(text, frame);
+		assert.match(result.error ?? "", /RMS window/, text);
+		assert.ok(result.values.every(Number.isNaN), text);
+	}
+	check("rms(CH1, 160ns)", frame, "V", [NaN, NaN, NaN, 0]);
+	check(
+		"rms(REF1, 80ns)",
+		frame,
+		"V",
+		[NaN, 3, Math.sqrt(17), NaN],
+		[Float64Array.of(3, -3, 5)],
+	);
+	const missing = previewExpression("rms(CH2, 80ns)", frame);
+	assert.equal(missing.missing, "CH2");
+	assert.ok(missing.values.every(Number.isNaN));
+
+	const invalidTiming = previewExpression("rms(CH1, 80ns)", {
+		...frame,
+		us: 0,
+	});
+	assert.match(invalidTiming.error ?? "", /sample interval/);
+	assert.ok(invalidTiming.values.every(Number.isNaN));
 });
 
 test("invalid formulas fail closed and do not poison other evaluations", () => {

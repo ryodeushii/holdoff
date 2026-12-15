@@ -23,6 +23,8 @@ export function eventEditor(
 	const otherChannel = field<HTMLSelectElement>("other-channel");
 	const channelLabel = field<HTMLSpanElement>("channel-label");
 	const protocol = field<HTMLSelectElement>("protocol");
+	const uartMatch = field<HTMLSelectElement>("protocol-uart-match");
+	const i2cMatch = field<HTMLSelectElement>("protocol-i2c-match");
 	const protocolFirst = field<HTMLSelectElement>("protocol-first");
 	const protocolSecond = field<HTMLSelectElement>("protocol-second");
 	const protocolCs = field<HTMLSelectElement>("protocol-cs");
@@ -45,9 +47,21 @@ export function eventEditor(
 			detail = logic.value === "and" ? "qualifying-level" : "either-edge";
 		if (mode === "pulse")
 			detail = comparison.value === "range" ? "width-range" : "single-width";
-		if (mode === "protocol") detail = protocol.value;
+		const visible = [mode];
+		if (mode === "protocol") {
+			detail = protocol.value;
+			const match =
+				detail === "uart"
+					? uartMatch.value
+					: detail === "i2c"
+						? i2cMatch.value
+						: "byte";
+			if (match === "byte") visible.push("protocol-byte", `${detail}-byte`);
+			else visible.push(match);
+		}
+		visible.push(detail);
 		for (const { label, modes } of groups)
-			label.hidden = !modes.includes(mode) && !modes.includes(detail);
+			label.hidden = !modes.some((item) => visible.includes(item));
 		channelLabel.textContent =
 			mode === "logic" || mode === "sequence" ? "First input" : "Input";
 		firstRole.textContent =
@@ -151,29 +165,35 @@ export function eventEditor(
 					durationUs: number("timeout-us"),
 				};
 			case "protocol": {
-				const text = field<HTMLInputElement>("protocol-byte").value.trim();
-				const byte = /^(?:0x)?[0-9a-f]{1,2}$/i.test(text)
-					? Number.parseInt(text, 16)
-					: NaN;
+				function byte() {
+					const text = field<HTMLInputElement>("protocol-byte").value.trim();
+					return /^(?:0x)?[0-9a-f]{1,2}$/i.test(text)
+						? Number.parseInt(text, 16)
+						: NaN;
+				}
 				const first = Number(protocolFirst.value) as Channel;
 				const second = Number(protocolSecond.value) as Channel;
 				const common = {
 					kind: "protocol" as const,
-					byte,
 					threshold: number("protocol-threshold"),
 				};
 				switch (choice<"uart" | "spi" | "i2c">("protocol")) {
-					case "uart":
-						return {
+					case "uart": {
+						const wiring = {
 							...common,
-							protocol: "uart",
+							protocol: "uart" as const,
 							rx: first,
 							baud: number("protocol-baud"),
 						};
+						return uartMatch.value === "break"
+							? { ...wiring, fault: "break" }
+							: { ...wiring, byte: byte() };
+					}
 					case "spi":
 						return {
 							...common,
 							protocol: "spi",
+							byte: byte(),
 							sclk: first,
 							line: second,
 							role: choice("protocol-spi-role"),
@@ -184,14 +204,22 @@ export function eventEditor(
 							mode: Number(choice("protocol-spi-mode")),
 							lsb: choice("protocol-spi-order") === "lsb",
 						};
-					case "i2c":
-						return {
+					case "i2c": {
+						const wiring = {
 							...common,
-							protocol: "i2c",
+							protocol: "i2c" as const,
 							scl: first,
 							sda: second,
-							field: choice("protocol-i2c-field"),
 						};
+						const match = i2cMatch.value;
+						return match === "address-nack" || match === "data-nack"
+							? { ...wiring, fault: match }
+							: {
+									...wiring,
+									byte: byte(),
+									field: choice("protocol-i2c-field"),
+								};
+					}
 				}
 			}
 		}
@@ -240,6 +268,8 @@ export function eventEditor(
 			event.target === logic ||
 			event.target === comparison ||
 			event.target === protocol ||
+			event.target === uartMatch ||
+			event.target === i2cMatch ||
 			event.target === protocolCs
 		)
 			refresh();

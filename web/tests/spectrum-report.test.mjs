@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { spectrum } from "../src/spectrum.ts";
+import { spectrum, spectrumBandPower } from "../src/spectrum.ts";
 import {
 	harmonicCsv,
 	harmonicRows,
@@ -26,6 +26,75 @@ test("markers read the nearest FFT bin, including Nyquist, without clamping an i
 	near(spectrumBinAt(result, 250000).amplitude, 1, 1e-10);
 	assert.equal(spectrumBinAt(result, 250001), undefined);
 	assert.equal(spectrumBinAt(result, -1), undefined);
+});
+
+test("band power includes both marker bins, removes DC and counts Nyquist once", () => {
+	const samples = Float64Array.from({ length: 256 }, (_, i) => {
+		const phase = (2 * Math.PI * i) / 256;
+		return (
+			12 +
+			3 * Math.cos(16 * phase) +
+			2 * Math.cos(32 * phase) +
+			(i % 2 ? -4 : 4)
+		);
+	});
+	const result = spectrum(samples, 0, samples.length, 2, "rectangular");
+	near(spectrumBandPower(result, 16, 32), 6.5, 1e-10);
+	near(spectrumBandPower(result, 32, 16), 6.5, 1e-10);
+	near(spectrumBandPower(result, 0, 128), 22.5, 1e-10);
+	near(spectrumBandPower(result, 127, 128), 16, 1e-10);
+	assert.equal(spectrumBandPower(result, 16, 16), undefined);
+	assert.equal(spectrumBandPower(result, -1, 16), undefined);
+	assert.equal(spectrumBandPower(result, 16, 129), undefined);
+});
+
+test("band power recovers an off-bin tone with each window on a zero-padded contiguous gate", () => {
+	const samples = new Float64Array(1200).fill(NaN);
+	samples.fill(500, 0, 80);
+	for (let i = 0; i < 1000; ++i)
+		samples[100 + i] = 4 + 2 * Math.sin((2 * Math.PI * 131.35 * i) / 1000);
+	samples.fill(-500, 1120);
+	for (const window of ["rectangular", "hann", "hamming", "blackman"]) {
+		const result = spectrum(samples, 0, samples.length, 1, window);
+		assert.deepEqual([result.start, result.end], [100, 1100]);
+		near(spectrumBandPower(result, 90, 180), 2, 0.02);
+		near(spectrumBandPower(result, 0, 512), 2, 0.02);
+	}
+});
+
+test("a narrow weak band survives a much stronger out-of-band tone", () => {
+	const samples = Float64Array.from(
+		{ length: 256 },
+		(_, i) => Math.cos((2 * Math.PI * i) / 16) + (i % 2 ? -1e-9 : 1e-9),
+	);
+	const result = spectrum(samples, 0, samples.length, 1, "rectangular");
+	near(spectrumBandPower(result, 127, 128), 1e-18, 1e-23);
+});
+
+test("peak-lobe diagnostics separate the dominant tone from other spectral content", () => {
+	const samples = Float64Array.from({ length: 256 }, (_, i) => {
+		const phase = (2 * Math.PI * i) / 256;
+		return 17 + 3 * Math.cos(24 * phase) + 0.3 * Math.sin(48 * phase);
+	});
+	const result = spectrum(samples, 0, samples.length, 1, "hann");
+	near(result.peakLobe.rms, 3 / Math.SQRT2, 1e-10);
+	near(result.peakLobe.outsideRms, 0.3 / Math.SQRT2, 1e-10);
+});
+
+test("peak-lobe diagnostics are unavailable near DC and Nyquist, but band power is supported", () => {
+	for (const signal of [
+		(i) => Math.sin((2 * Math.PI * i) / 256),
+		(i) => (i % 2 ? -1 : 1),
+	]) {
+		const samples = Float64Array.from({ length: 256 }, (_, i) => signal(i));
+		const result = spectrum(samples, 0, samples.length, 1, "hann");
+		assert.ok(result.peak);
+		assert.equal(result.peakLobe, undefined);
+		assert.ok(spectrumBandPower(result, 0, 128) > 0);
+	}
+	const constant = spectrum(new Float64Array(256).fill(2), 0, 256, 1);
+	assert.equal(spectrumBandPower(constant, 0, 128), 0);
+	assert.equal(constant.peakLobe, undefined);
 });
 
 test("harmonic rows and export describe the same contiguous gate and THD terms", () => {

@@ -79,7 +79,7 @@ export function inspectUart(
 	threshold: number,
 	samplesPerBit: number,
 ): BitInspection | undefined {
-	if (!coversRange(rx, row.start, row.end)) return;
+	if (row.fault === "break" || !coversRange(rx, row.start, row.end)) return;
 	const signals: BitSignal[] = [["RX", rx]];
 	const bits = Array.from({ length: 10 }, (_, i) =>
 		bitDecision(
