@@ -18,6 +18,10 @@ export const expressionNames: readonly string[] = [...channels, ...functions];
 type Operation = (typeof functions)[number] | "negate";
 type Operator = "+" | "-" | "*" | "/";
 type Unit = readonly [volts: number, amps: number, seconds: number];
+interface Quantity {
+	unit: Unit;
+	exponent: number;
+}
 const scalar: Unit = [0, 0, 0];
 const volts: Unit = [1, 0, 0];
 const amps: Unit = [0, 1, 0];
@@ -25,6 +29,8 @@ const seconds: Unit = [0, 0, 1];
 const hz: Unit = [0, 0, -1];
 const ohms: Unit = [1, -1, 0];
 const watts: Unit = [1, 1, 0];
+const farads: Unit = [-1, 1, 1];
+const henries: Unit = [1, -1, 1];
 const units: Record<string, Unit> = {
 	V: volts,
 	A: amps,
@@ -35,34 +41,39 @@ const units: Record<string, Unit> = {
 	ohm: ohms,
 	Ohm: ohms,
 	W: watts,
+	F: farads,
+	H: henries,
 };
 const prefixes: Record<string, number> = {
-	p: 1e-12,
-	n: 1e-9,
-	u: 1e-6,
-	µ: 1e-6,
-	μ: 1e-6,
-	m: 1e-3,
-	k: 1e3,
-	M: 1e6,
-	G: 1e9,
+	a: -18,
+	f: -15,
+	p: -12,
+	n: -9,
+	u: -6,
+	µ: -6,
+	μ: -6,
+	m: -3,
+	k: 3,
+	M: 6,
+	G: 9,
+	T: 12,
 };
 
-function quantity(name: string) {
-	if (Object.hasOwn(units, name)) return { unit: units[name], scale: 1 };
-	const prefix = name[0];
-	const unit = name.slice(1);
-	if (Object.hasOwn(prefixes, prefix) && Object.hasOwn(units, unit)) {
-		return { unit: units[unit], scale: prefixes[prefix] };
-	}
+function quantity(name: string): Quantity | undefined {
+	const bare = Object.hasOwn(units, name);
+	const symbol = bare ? name : name.slice(1);
+	if (!Object.hasOwn(units, symbol)) return undefined;
+	if (bare) return { unit: units[symbol], exponent: 0 };
+	if (Object.hasOwn(prefixes, name[0]))
+		return { unit: units[symbol], exponent: prefixes[name[0]] };
 }
 
 function same(a: Unit, b: Unit) {
 	return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 }
 
-function combine(a: Unit, b: Unit, sign: 1 | -1): Unit {
-	return [a[0] + sign * b[0], a[1] + sign * b[1], a[2] + sign * b[2]];
+function combine(a: Unit, b: Unit, power: number): Unit {
+	return [a[0] + power * b[0], a[1] + power * b[1], a[2] + power * b[2]];
 }
 
 function unitLabel(unit: Unit) {
@@ -70,6 +81,8 @@ function unitLabel(unit: Unit) {
 	if (same(unit, watts)) return "W";
 	if (same(unit, ohms)) return "Ω";
 	if (same(unit, hz)) return "Hz";
+	if (same(unit, farads)) return "F";
+	if (same(unit, henries)) return "H";
 	const positive: string[] = [];
 	const negative: string[] = [];
 	for (const [i, symbol] of ["V", "A", "s"].entries()) {
@@ -84,18 +97,24 @@ function unitLabel(unit: Unit) {
 	return `${numerator || "1"}/${negative.length === 1 ? negative[0] : `(${negative.join("·")})`}`;
 }
 
+const prefixSymbols = Object.keys(prefixes).join("");
+const embeddedPrefix = new RegExp(`^(\\d*)([R${prefixSymbols}])(\\d+)$`);
+const tokenPattern = new RegExp(
+	`\\s+|\\d*R\\d+|\\d+[${prefixSymbols}]\\d+|` +
+		`(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?|[A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9]*|.`,
+	"gu",
+);
+
 export function* expressionTokens(text: string) {
-	for (const match of text.matchAll(
-		/\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9]*|./gu,
-	)) {
+	for (const match of text.matchAll(tokenPattern)) {
 		const [value] = match;
 		const kind = /^\s/.test(value)
 			? "space"
-			: /^[\d.]/.test(value) && value !== "."
+			: (/^[\d.]/.test(value) && value !== ".") || /^R\d/.test(value)
 				? "number"
 				: /^[A-Za-zΩΩµμ]/.test(value)
 					? "name"
-					: "()+*/,-".includes(value)
+					: "()[]^²³+*·/,-".includes(value)
 						? "operator"
 						: "invalid";
 		yield { value, kind, start: match.index };
@@ -206,34 +225,100 @@ function parse(text: string) {
 		cursor++;
 		return true;
 	};
-	const close = () => {
-		if (!take(")"))
+	const expect = (value: string) => {
+		if (!take(value))
 			fail(
-				`Expected “)” at column ${(tokens[cursor]?.start ?? text.length) + 1}.`,
+				`Expected “${value}” at column ${(tokens[cursor]?.start ?? text.length) + 1}.`,
 			);
 	};
+	function unitFactor(): Quantity {
+		if (take("(")) {
+			const group = unitProduct();
+			expect(")");
+			return group;
+		}
+		if (take("1")) return { unit: scalar, exponent: 0 };
+		const token = tokens[cursor++];
+		const suffix = quantity(token?.value ?? "");
+		if (!suffix)
+			fail(`Expected a unit at column ${(token?.start ?? text.length) + 1}.`);
+		return suffix;
+	}
+	function unitProduct() {
+		let unit = scalar;
+		let exponent = 0;
+		let sign = 1;
+		for (;;) {
+			const factor = unitFactor();
+			let power = 1;
+			if (take("^")) {
+				const negative = take("-");
+				if (!negative) take("+");
+				const value = tokens[cursor++]?.value ?? "";
+				if (!/^\d{1,2}$/.test(value) || Number(value) > 12)
+					fail("Unit powers must be integers between -12 and 12.");
+				power = negative ? -Number(value) : Number(value);
+			} else if (take("²")) power = 2;
+			else if (take("³")) power = 3;
+			unit = combine(unit, factor.unit, sign * power);
+			exponent += sign * power * factor.exponent;
+			if (
+				unit.some((dimension) => Math.abs(dimension) > tokenLimit) ||
+				Math.abs(exponent) > 18 * tokenLimit
+			)
+				fail("Compound unit is too complex.");
+			if (take("*") || take("·")) sign = 1;
+			else if (take("/")) sign = -1;
+			else break;
+		}
+		return { unit, exponent };
+	}
 	function atom(): Node {
 		if (take("-")) return operation("negate", atom());
 		if (take("+")) return atom();
 		if (take("(")) {
 			const input = sum();
-			close();
+			expect(")");
 			return input;
 		}
 		const token = tokens[cursor++];
 		if (!token) fail("Expected a channel, number or function.");
 		const { value, kind, start } = token;
 		if (kind === "number") {
-			const suffix = quantity(tokens[cursor]?.value ?? "");
-			if (suffix) cursor++;
-			const valueInSI = Number(value) * (suffix?.scale ?? 1);
-			if (!Number.isFinite(valueInSI))
+			const embedded = value.match(embeddedPrefix);
+			let suffix: Quantity | undefined;
+			if (take("[")) {
+				suffix = unitProduct();
+				expect("]");
+			} else {
+				suffix = quantity(tokens[cursor]?.value ?? "");
+				if (suffix) {
+					cursor++;
+					if (embedded && suffix.exponent)
+						fail("Use only one prefix in an engineering literal.");
+				}
+			}
+			let unit = suffix?.unit ?? scalar;
+			let exponent = suffix?.exponent ?? 0;
+			let [digits, power = "0"] = value.split(/[eE]/);
+			if (embedded) {
+				const [, whole, prefix, fraction] = embedded;
+				digits = `${whole}.${fraction}`;
+				if (prefix === "R") {
+					if (suffix) fail("R notation already specifies ohms.");
+					unit = ohms;
+				} else {
+					exponent += prefixes[prefix];
+				}
+			}
+			// Shift the decimal exponent before converting, so the literal rounds only once.
+			const nonzero = /[1-9]/.test(digits);
+			const valueInSI = nonzero
+				? Number(`${digits}e${Number(power) + exponent}`)
+				: 0;
+			if (!Number.isFinite(valueInSI) || (nonzero && valueInSI === 0))
 				fail(`Number out of range at column ${start + 1}.`);
-			return {
-				kind: "constant",
-				unit: suffix?.unit ?? scalar,
-				value: valueInSI,
-			};
+			return { kind: "constant", unit, value: valueInSI };
 		}
 		const name = value.toUpperCase();
 		if (channels.includes(name)) {
@@ -250,7 +335,7 @@ function parse(text: string) {
 			if (!take("(")) fail(`Expected “(” after ${op}.`);
 			const input = sum();
 			const argument = take(",") ? sum() : undefined;
-			close();
+			expect(")");
 			return operation(op, input, argument);
 		}
 		return fail(`Unexpected “${value}” at column ${start + 1}.`);
@@ -307,6 +392,11 @@ function plan(text: string): Plan {
 	}
 	plans.set(text, result);
 	return result;
+}
+
+export function inspectExpression(text: string) {
+	const parsed = plan(text);
+	return "error" in parsed ? { error: parsed.error } : { unit: parsed.unit };
 }
 
 type Signal = number | { values: Float64Array; writable: boolean };

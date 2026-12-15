@@ -19,10 +19,10 @@ import { continuousOutput, type OutputState } from "./output.ts";
 import { decodeFrame, playback } from "./playback.ts";
 import { filter, probe } from "./probe.ts";
 import { demo, type Frame, load, type View } from "./record.ts";
-import { defaults, type Settings } from "./settings.ts";
+import { defaults, ranges, type Settings, validate } from "./settings.ts";
 import { type SweepPlan, type SweepPoint, sweep } from "./sweep.ts";
 import { describeMode } from "./trigger.ts";
-import { baseline, snapshot } from "./workspace.ts";
+import { baseline, setThreshold, snapshot } from "./workspace.ts";
 
 const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
 const run = button("run"),
@@ -58,6 +58,7 @@ const storage = library(
 	async (info) => {
 		if (await deck.open(info)) {
 			offline = true;
+			updateThreshold();
 			node("#stats").textContent = "";
 			report(
 				`${info.complete ? "Saved" : "Unfinished"} recording · ${info.count} separate frames · No USB commands.`,
@@ -87,11 +88,49 @@ function settingsBar() {
 	const descriptions = describeInputs(settings);
 	for (const [i, c] of settings.channels.entries())
 		if (c.enabled) {
-			const tag = document.createElement("span");
+			const tag = document.createElement("select");
 			tag.dataset.ch = String(i + 1);
-			tag.textContent = descriptions[index++];
+			tag.setAttribute("aria-label", `CH${i + 1} acquisition range at BNC`);
+			const description = descriptions[index++];
+			for (const range of ranges)
+				tag.add(
+					new Option(
+						range === c.volts ? description : `CH${i + 1} · ${range} V/div`,
+						String(range),
+					),
+				);
+			tag.value = String(c.volts);
+			tag.title =
+				"Input range at BNC. Changing this during Run rearms acquisition.";
+			tag.onchange = () => {
+				const next = structuredClone(settings);
+				next.channels[i].volts = Number(tag.value);
+				tag.value = String(c.volts);
+				quickApply(next);
+			};
 			channels.append(tag);
 		}
+}
+function quickApply(next: Settings) {
+	if (setup.disabled) return;
+	try {
+		validate(next);
+	} catch (error) {
+		failure(error);
+		return;
+	}
+	configure(next);
+}
+function updateThreshold() {
+	const enabled =
+		!offline &&
+		!setup.disabled &&
+		!settings.roll &&
+		!settings.alternate &&
+		!settings.mode;
+	setThreshold(enabled ? settings.source : -1, settings.level, (level) =>
+		quickApply({ ...settings, level }),
+	);
 }
 async function chooseScope() {
 	if (!selected) {
@@ -235,6 +274,11 @@ function controls() {
 	button("library").disabled = busy;
 	button("trigger").disabled = setup.disabled =
 		switchingOutput() || (busy && (!running || recording || searching));
+	for (const input of document.querySelectorAll<HTMLSelectElement>(
+		"#channels select",
+	))
+		input.disabled = setup.disabled;
+	updateThreshold();
 	undo.disabled = !previous.length || setup.disabled;
 	save.disabled = !displayed || busy;
 	deck.controls(busy);
@@ -326,9 +370,11 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 	let autosetFrame: Frame | undefined;
 	function paintLatest() {
 		pending = 0;
-		deck.latest(offline, matchedFrame);
-		matchedFrame = undefined;
+		const reset = offline;
 		offline = false;
+		deck.latest(reset, matchedFrame);
+		matchedFrame = undefined;
+		if (reset) updateThreshold();
 	}
 	function flush() {
 		if (!pending) return;

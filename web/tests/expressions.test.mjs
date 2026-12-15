@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluate } from "../src/expressions.ts";
+import { evaluate, previewExpression } from "../src/expressions.ts";
 
 function record(channels, samples, us = 1) {
 	return {
@@ -45,6 +45,53 @@ test("channel identifiers are independent of frame order and units cancel algebr
 	check("CH1 * CH2 / 2Ω", twoChannels, "W", [2, 0, NaN, 8]);
 });
 
+test("engineering literals round once after scaling to SI", () => {
+	const frame = record([1], [[0]]);
+	for (const [text, unit, expected] of [
+		["1.1nV", "V", 1.1e-9],
+		["4k7Ω", "Ω", 4700],
+		["4R7", "Ω", 4.7],
+		["R47", "Ω", 0.47],
+		["2n2 F", "F", 2.2e-9],
+		["1e309 mV", "V", 1e306],
+		["1e-325 TV", "V", 1e-313],
+		["5e-324 V", "V", Number.MIN_VALUE],
+	]) {
+		const result = evaluate(text, frame);
+		assert.equal(result.unit, unit, text);
+		assert.equal(result.values[0], expected, text);
+	}
+});
+
+test("explicit compound units propagate dimensions without filling gaps", () => {
+	check("CH1 / 500[mV/A]", twoChannels, "A", [8, -4, 12, 16]);
+	check("CH1 * CH2 + 1[V^2]", twoChannels, "V²", [5, 1, NaN, 17]);
+	check("1[V²/(A·s)]", twoChannels, "V²/(A·s)", [1, 1, 1, 1]);
+	check("lowpass(CH1, 100[1/s])", record([1], [[0, 4, NaN, 3]], 1000), "V", [
+		0,
+		1.866047635635587,
+		NaN,
+		3,
+	]);
+});
+
+test("malformed units and unrepresentable engineering literals fail closed", () => {
+	for (const text of [
+		"1e500 mV",
+		"1e-500 TV",
+		"CH1 / 1[__proto__]",
+		"CH1 / 1[V^999]",
+		"CH1 / 1[V^2.5]",
+		"CH1 / 1[V/]",
+		"CH1 / 1[((V^12)^12)^12]",
+		"CH1 / 4k7mΩ",
+	]) {
+		const result = previewExpression(text, twoChannels);
+		assert.ok(result.error, text);
+		assert.ok(result.values.every(Number.isNaN), text);
+	}
+});
+
 test("reference subtraction preserves gaps and uses channel identity", () => {
 	const reference = [
 		Float64Array.of(10, 20, 30, 40),
@@ -80,6 +127,7 @@ test("invalid formulas fail closed and do not poison other evaluations", () => {
 		"CH1 + 1s",
 		"CH1 +",
 		"CH1 CH2",
+		"CH1#",
 		"CH5",
 		"lowpass(CH1, CH2)",
 		"lowpass(CH1, 0Hz)",

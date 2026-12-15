@@ -202,7 +202,12 @@
     <div class="work">
       <section class="scope">
         <div class="title"><strong id="trace-title">Voltage vs time</strong><span id="interval"></span></div>
-        <div class="graph"><canvas id="trace" tabindex="0" aria-label="Voltage against time. Drag a channel label to position it, or drag a range to measure it. Arrow keys move the cursor."></canvas></div>
+        <button id="bench-divider" aria-label="Resize readings" title="Drag to resize readings. Double-click to reset."></button>
+        <div class="graph">
+          <canvas id="trace" tabindex="0" aria-label="Voltage against time. Drag a channel label to position it, or drag a range to measure it. Arrow keys move the cursor."></canvas>
+          <div id="threshold-guide" hidden></div>
+          <button id="threshold" hidden aria-label="Adjust trigger level">T</button>
+        </div>
       </section>
       <section class="xy"><div class="title"><strong>XY plot</strong><span id="pair"></span></div><div class="graph"><canvas id="phase" aria-label="Second input voltage against first input voltage"></canvas></div></section>
       <div id="analysis"></div>
@@ -254,7 +259,7 @@
         <label>Sweep<select id="sweep"><option>Normal</option><option>Auto</option><option>Roll</option></select></label>
         <label>Source<select id="source"></select></label>
         <label><span id="edge-label">Edge</span><select id="edge"><option value="rise">Rising ↑</option><option value="fall">Falling ↓</option></select></label>
-        <label>Probe level (V)<input id="level" type="number" step="any" required></label>
+        <label>Probe level (V)<input id="level" type="text" placeholder="500 mV" required></label>
       </div>
       <div class="timing" id="pulse-options" hidden>
         <label>Width is<select id="pulse-relation"></select></label>

@@ -123,6 +123,48 @@ body.no-readings[data-mode="bench"] .work {
 	min-height: 240px;
 	flex-basis: 240px;
 }
+#bench-divider {
+	display: none;
+}
+@media (min-width: 821px) {
+	body[data-mode="bench"]:not(.no-readings) #record .work {
+		grid-template-columns: minmax(0, 1fr) min(
+				46vw,
+				var(--readings-width, 330px)
+			);
+	}
+	body[data-mode="bench"]:not(.no-readings)
+		#record
+		.work:has(th:nth-child(5):not([hidden])) {
+		grid-template-columns: minmax(0, 1fr) min(
+				46vw,
+				var(--readings-width, 435px)
+			);
+	}
+	.scope {
+		position: relative;
+	}
+	body[data-mode="bench"]:not(.no-readings) #bench-divider {
+		display: block;
+		position: absolute;
+		right: -5px;
+		top: 0;
+		width: 9px;
+		height: 100%;
+		padding: 0;
+		z-index: 1;
+		background: transparent;
+		border: 0;
+		cursor: col-resize;
+		touch-action: none;
+	}
+	#bench-divider:is(:hover, :focus-visible, :active)::after {
+		content: "";
+		position: absolute;
+		inset: 0 3px;
+		background: var(--c3);
+	}
+}
 #record .tools {
 	flex-wrap: wrap;
 	gap: 6px;

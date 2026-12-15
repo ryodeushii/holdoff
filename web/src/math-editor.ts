@@ -3,9 +3,17 @@ import {
 	expressionLimit,
 	expressionNames,
 	expressionTokens,
+	inspectExpression,
 	previewExpression,
 	tokenTone,
 } from "./expressions.ts";
+import {
+	decodeFormulaPresets,
+	type FormulaPreset,
+	presetNameLimit,
+	presetStorageKey,
+	withFormulaPreset,
+} from "./formula-presets.ts";
 import type { Frame } from "./record.ts";
 
 const examples = [
@@ -23,25 +31,11 @@ const examples = [
 	["High-pass filter", "highpass(CH1, 10kHz)"],
 	["Delay", "delay(CH2, 20ns)"],
 ];
-const storageKey = "hantek-math-formulas";
-const savedLimit = 12;
 let editorCount = 0;
 
-function loadFormulas(): string[] {
+function loadFormulas() {
 	try {
-		const stored: unknown = JSON.parse(
-			localStorage.getItem(storageKey) ?? "null",
-		);
-		return Array.isArray(stored)
-			? stored
-					.filter(
-						(item): item is string =>
-							typeof item === "string" &&
-							item.length > 0 &&
-							item.length <= expressionLimit,
-					)
-					.slice(0, savedLimit)
-			: [];
+		return decodeFormulaPresets(localStorage.getItem(presetStorageKey));
 	} catch {
 		return [];
 	}
@@ -132,18 +126,26 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 		<div class="math-library">
 			<label for="${id}-library">Formula library</label>
 			<select id="${id}-library" data-math-library></select>
-			<button type="button" data-math-save>Save formula</button>
-			<button type="button" data-math-forget hidden>Forget saved formula</button>
 		</div>
+		<div class="math-library math-preset">
+			<label for="${id}-preset">Preset name</label>
+			<input id="${id}-preset" type="text" maxlength="${presetNameLimit}" autocomplete="off" spellcheck="false" aria-describedby="${id}-library-status">
+			<button type="button" data-math-save>Save preset</button>
+			<button type="button" data-math-forget hidden>Delete preset</button>
+		</div>
+		<p class="math-status" id="${id}-library-status" data-math-library-status role="status"></p>
 		<label for="${id}">Expression</label>
 		<div class="math-source">
 			<pre aria-hidden="true"></pre>
 			<textarea id="${id}" rows="2" maxlength="${expressionLimit}" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="${id}-help ${id}-status" placeholder="CH1 - CH2"></textarea>
 		</div>
 		<div class="math-completions" role="group" aria-label="Expression completions" hidden></div>
-		<p class="math-help" id="${id}-help">CH1–CH4 are inputs. REF1–REF4 use the pinned reference. Tab inserts the first suggestion.</p>
+		<p class="math-help" id="${id}-help">CH1–CH4 are inputs; REF1–REF4 use the pinned reference. Tab inserts the first suggestion. Enter values like <code>500 mV</code>, <code>4k7Ω</code> or <code>0.1[V/A]</code>.</p>
 		<div class="math-preview">
-			<strong>Draft preview · full record</strong>
+			<div class="math-preview-heading">
+				<strong>Draft preview · full record</strong>
+				<span class="math-unit" hidden></span>
+			</div>
 			<canvas width="360" height="64" aria-hidden="true" hidden></canvas>
 			<p data-math-summary></p>
 		</div>
@@ -161,14 +163,20 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 	const highlight = node("pre");
 	const completion = node(".math-completions");
 	const library = node<HTMLSelectElement>("[data-math-library]");
+	const presetName = node<HTMLInputElement>(".math-preset input");
+	const libraryStatus = node("[data-math-library-status]");
 	const save = node<HTMLButtonElement>("[data-math-save]");
 	const forget = node<HTMLButtonElement>("[data-math-forget]");
 	const apply = node<HTMLButtonElement>("[data-math-apply]");
 	const remove = node<HTMLButtonElement>("[data-math-remove]");
 	const summary = node("[data-math-summary]");
-	const status = node(".math-status");
+	const status = node(`#${id}-status`);
+	const unit = node(".math-unit");
 	const chart = node<HTMLCanvasElement>("canvas");
 	let saved = loadFormulas();
+	let presetIndex: number | undefined;
+	let draft = "";
+	let inspection = inspectExpression(draft);
 	let applied = "";
 	let frame: Frame | undefined;
 	let reference: Float64Array[] | undefined;
@@ -179,53 +187,73 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 	function fillLibrary() {
 		const list = document.createElement("optgroup");
 		list.label = "Examples";
-		for (const [label, formula] of examples)
-			list.append(new Option(`${label}: ${formula}`, formula));
-		library.replaceChildren(new Option("Choose a formula…", ""), list);
+		for (const [index, [label, formula]] of examples.entries())
+			list.append(new Option(`${label}: ${formula}`, `example:${index}`));
+		library.replaceChildren(new Option("No preset · save as new", ""), list);
 		if (saved.length) {
 			const own = document.createElement("optgroup");
-			own.label = "Saved on this device";
-			for (const formula of saved) own.append(new Option(formula, formula));
+			own.label = "Saved in this browser";
+			for (const [index, { name }] of saved.entries())
+				own.append(new Option(name, `preset:${index}`));
 			library.append(own);
 		}
-		library.value = field.value.trim();
-		if (library.selectedIndex < 0) library.selectedIndex = 0;
+		library.value = presetIndex === undefined ? "" : `preset:${presetIndex}`;
 	}
 
-	function saveLibrary(next: string[], success: string) {
+	function presetMessage(message: string, error = false) {
+		libraryStatus.textContent = message;
+		libraryStatus.toggleAttribute("data-error", error);
+	}
+
+	function syncPresetActions() {
+		const current = presetIndex === undefined ? undefined : saved[presetIndex];
+		const name = presetName.value.trim();
+		save.textContent = current ? "Update preset" : "Save preset";
+		save.disabled =
+			!draft ||
+			!!inspection.error ||
+			!name ||
+			(current?.name === name && current.expression === draft);
+		forget.hidden = !current;
+	}
+
+	function saveLibrary(
+		next: FormulaPreset[],
+		index: number | undefined,
+		success: string,
+	) {
 		try {
-			localStorage.setItem(storageKey, JSON.stringify(next));
-			saved = next;
-			notice = success;
-			fillLibrary();
+			localStorage.setItem(presetStorageKey, JSON.stringify(next));
 		} catch {
-			notice = "Formula library storage is unavailable.";
+			presetMessage("Formula library storage is unavailable.", true);
+			return false;
 		}
-		refresh();
+		saved = next;
+		presetIndex = index;
+		presetName.value = index === undefined ? "" : saved[index].name;
+		fillLibrary();
+		syncPresetActions();
+		presetMessage(success);
+		return true;
 	}
 
 	function refresh() {
-		const text = field.value.trim();
 		const result =
-			text && frame ? previewExpression(text, frame, reference) : undefined;
-		const error = result?.error;
+			draft && !inspection.error && frame
+				? previewExpression(draft, frame, reference)
+				: undefined;
+		const error = draft ? (inspection.error ?? result?.error) : undefined;
 		const missing = result?.missing;
 		const valid = !!result && !error;
-		const known =
-			saved.includes(text) || examples.some(([, formula]) => formula === text);
-		apply.disabled = !valid || text === applied;
+		apply.disabled = !valid || draft === applied;
 		remove.disabled = !applied;
-		save.disabled = !valid || known || saved.length >= savedLimit;
-		save.title =
-			saved.length >= savedLimit ? `Limit of ${savedLimit} saved formulas` : "";
-		forget.hidden = !saved.includes(text);
 		field.setAttribute("aria-invalid", String(!!error));
 		status.toggleAttribute("data-error", !!error);
 		const message =
 			error ??
 			(notice || (missing ? `${missing} is unavailable in this record.` : ""));
 		const state = applied
-			? text === applied
+			? draft === applied
 				? "Trace M applied."
 				: "Trace M uses the applied formula."
 			: "";
@@ -235,12 +263,12 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 		if (result && !error && frame) {
 			const range = drawPreview(chart, result.values, result.unit, frame.us);
 			chart.hidden = range === undefined;
-			const interpolation = /\bdelay\s*\(/i.test(text)
+			const interpolation = /\bdelay\s*\(/i.test(draft)
 				? " · Delay uses linear interpolation"
 				: "";
 			summary.textContent = range ? range + interpolation : "No valid samples";
 		} else {
-			summary.textContent = !text
+			summary.textContent = !draft
 				? "Enter an expression or choose a formula."
 				: error
 					? "Preview unavailable."
@@ -306,10 +334,13 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 	}
 
 	function offerCompletions(show: boolean) {
-		const prefix =
+		const beforeCaret =
 			show && field.selectionStart === field.selectionEnd
-				? field.value
-						.slice(0, field.selectionStart)
+				? field.value.slice(0, field.selectionStart)
+				: "";
+		const prefix =
+			beforeCaret.lastIndexOf("[") <= beforeCaret.lastIndexOf("]")
+				? beforeCaret
 						.match(/(?:^|[\s(,+*/-])([A-Za-z][A-Za-z0-9]*)$/)?.[1]
 						?.toLowerCase()
 				: undefined;
@@ -334,17 +365,22 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 
 	function edit(offer: boolean) {
 		notice = "";
-		library.value = field.value.trim();
-		if (library.selectedIndex < 0) library.selectedIndex = 0;
+		presetMessage("");
+		draft = field.value.trim();
+		inspection = inspectExpression(draft);
+		unit.hidden = !!inspection.error;
+		unit.textContent = inspection.error
+			? ""
+			: `Result unit: ${inspection.unit || "unitless"}`;
+		syncPresetActions();
 		paintSource();
 		offerCompletions(offer);
 		schedulePreview();
 	}
 
 	function applyDraft() {
-		const text = field.value.trim();
-		if (text === applied || !refresh()) return;
-		applied = text;
+		if (draft === applied || !refresh()) return;
+		applied = draft;
 		notice = "";
 		changed();
 		schedulePreview();
@@ -391,22 +427,50 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 		offerCompletions(false);
 	});
 	library.onchange = () => {
-		if (!library.value) return;
-		field.value = library.value;
+		const [kind, position] = library.value.split(":");
+		const index = Number(position);
+		presetIndex = kind === "preset" ? index : undefined;
+		presetName.value = kind === "preset" ? saved[index].name : "";
+		if (kind === "preset") field.value = saved[index].expression;
+		else if (kind === "example") field.value = examples[index][1];
 		edit(false);
 	};
+	presetName.oninput = () => {
+		presetMessage("");
+		syncPresetActions();
+	};
 	save.onclick = () => {
-		const text = field.value.trim();
-		if (!refresh() || save.disabled) return;
-		saveLibrary([...saved, text], "Formula saved on this device.");
+		const result = withFormulaPreset(
+			saved,
+			presetName.value,
+			draft,
+			presetIndex,
+		);
+		if ("error" in result) {
+			presetMessage(result.error, true);
+			return;
+		}
+		if (
+			saveLibrary(
+				result.presets,
+				presetIndex ?? saved.length,
+				presetIndex === undefined
+					? "Preset saved in this browser."
+					: "Preset updated.",
+			)
+		)
+			library.focus();
 	};
 	forget.onclick = () => {
-		const text = field.value.trim();
-		saveLibrary(
-			saved.filter((formula) => formula !== text),
-			"Formula removed from the library.",
-		);
-		save.focus();
+		if (presetIndex === undefined) return;
+		if (
+			saveLibrary(
+				saved.filter((_, index) => index !== presetIndex),
+				undefined,
+				"Preset deleted. The draft is unchanged.",
+			)
+		)
+			library.focus();
 	};
 	apply.onclick = applyDraft;
 	remove.onclick = () => {
@@ -417,17 +481,21 @@ export function mathEditor(root: HTMLElement, changed: () => void) {
 		schedulePreview();
 	};
 	fillLibrary();
+	syncPresetActions();
 	refresh();
 	new ResizeObserver(schedulePreview).observe(root);
 	return {
 		update(nextFrame: Frame, nextReference: Float64Array[] | undefined) {
 			frame = nextFrame;
 			reference = nextReference;
-			if (field.value.trim()) schedulePreview();
+			if (draft) schedulePreview();
 		},
 		expression: () => applied,
 		restore(text: string) {
 			applied = text.trim();
+			presetIndex = undefined;
+			presetName.value = "";
+			library.value = "";
 			field.value = applied;
 			edit(false);
 		},

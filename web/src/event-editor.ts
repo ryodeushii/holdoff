@@ -1,6 +1,7 @@
 import "./event-editor.css";
 import editor from "./event-editor.html?raw";
 import type { Condition } from "./events.ts";
+import { physicalChannels } from "./protocol-events.ts";
 
 type Channel = Extract<Condition, { kind: "edge" }>["channel"];
 
@@ -21,8 +22,19 @@ export function eventEditor(
 	const channel = field<HTMLSelectElement>("channel");
 	const otherChannel = field<HTMLSelectElement>("other-channel");
 	const channelLabel = field<HTMLSpanElement>("channel-label");
+	const protocol = field<HTMLSelectElement>("protocol");
+	const protocolFirst = field<HTMLSelectElement>("protocol-first");
+	const protocolSecond = field<HTMLSelectElement>("protocol-second");
+	const protocolCs = field<HTMLSelectElement>("protocol-cs");
+	const csPolarity = field<HTMLSelectElement>("protocol-cs-polarity");
+	const firstRole = field<HTMLSpanElement>("protocol-first-role");
+	const secondRole = field<HTMLSpanElement>("protocol-second-role");
+	for (const select of [protocolFirst, protocolSecond, protocolCs])
+		for (const id of physicalChannels)
+			select.add(new Option(`CH${id}`, String(id)));
+	protocolSecond.value = "2";
 	const groups = Array.from(
-		root.querySelectorAll<HTMLLabelElement>("[data-event-for]"),
+		root.querySelectorAll<HTMLElement>("[data-event-for]"),
 		(label) => ({ label, modes: label.dataset.eventFor?.split(" ") ?? [] }),
 	);
 
@@ -33,10 +45,19 @@ export function eventEditor(
 			detail = logic.value === "and" ? "qualifying-level" : "either-edge";
 		if (mode === "pulse")
 			detail = comparison.value === "range" ? "width-range" : "single-width";
+		if (mode === "protocol") detail = protocol.value;
 		for (const { label, modes } of groups)
 			label.hidden = !modes.includes(mode) && !modes.includes(detail);
 		channelLabel.textContent =
 			mode === "logic" || mode === "sequence" ? "First input" : "Input";
+		firstRole.textContent =
+			detail === "uart"
+				? "RX input"
+				: detail === "spi"
+					? "SCLK input"
+					: "SCL input";
+		secondRole.textContent = detail === "spi" ? "Data input" : "SDA input";
+		csPolarity.disabled = !protocolCs.value;
 	}
 
 	function choice<T extends string>(id: string) {
@@ -129,6 +150,50 @@ export function eventEditor(
 					state: choice("hold-state"),
 					durationUs: number("timeout-us"),
 				};
+			case "protocol": {
+				const text = field<HTMLInputElement>("protocol-byte").value.trim();
+				const byte = /^(?:0x)?[0-9a-f]{1,2}$/i.test(text)
+					? Number.parseInt(text, 16)
+					: NaN;
+				const first = Number(protocolFirst.value) as Channel;
+				const second = Number(protocolSecond.value) as Channel;
+				const common = {
+					kind: "protocol" as const,
+					byte,
+					threshold: number("protocol-threshold"),
+				};
+				switch (choice<"uart" | "spi" | "i2c">("protocol")) {
+					case "uart":
+						return {
+							...common,
+							protocol: "uart",
+							rx: first,
+							baud: number("protocol-baud"),
+						};
+					case "spi":
+						return {
+							...common,
+							protocol: "spi",
+							sclk: first,
+							line: second,
+							role: choice("protocol-spi-role"),
+							cs: protocolCs.value
+								? (Number(protocolCs.value) as Channel)
+								: undefined,
+							csActiveHigh: csPolarity.value === "high",
+							mode: Number(choice("protocol-spi-mode")),
+							lsb: choice("protocol-spi-order") === "lsb",
+						};
+					case "i2c":
+						return {
+							...common,
+							protocol: "i2c",
+							scl: first,
+							sda: second,
+							field: choice("protocol-i2c-field"),
+						};
+				}
+			}
 		}
 	}
 
@@ -173,7 +238,9 @@ export function eventEditor(
 		if (
 			event.target === kind ||
 			event.target === logic ||
-			event.target === comparison
+			event.target === comparison ||
+			event.target === protocol ||
+			event.target === protocolCs
 		)
 			refresh();
 		changed();

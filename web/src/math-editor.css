@@ -10,6 +10,7 @@
 }
 .math-help,
 .math-status,
+.math-unit,
 .math-preview p {
 	margin: 0;
 	color: var(--muted);
@@ -32,13 +33,13 @@
 	gap: 6px;
 	min-width: 0;
 }
-.math-library select,
+.math-library :is(select, input),
 .math-workbench button {
 	min-height: 28px;
 	border: 1px solid var(--edge);
 	border-radius: 5px;
 }
-.math-library select {
+.math-library :is(select, input) {
 	max-width: 100%;
 	min-width: 0;
 	flex: 1 1 12rem;
@@ -49,6 +50,13 @@
 }
 .math-workbench button {
 	padding: 4px 8px;
+}
+.math-preset input {
+	flex-basis: 9rem;
+}
+.math-workbench :is(select, input, button):focus-visible {
+	outline: 1px solid var(--c4);
+	outline-offset: 2px;
 }
 .math-actions button:first-child {
 	border-color: var(--c4);
@@ -124,6 +132,17 @@
 	border: 1px solid var(--edge);
 	border-radius: 5px;
 	background: var(--base);
+}
+.math-preview-heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 4px 12px;
+}
+.math-unit,
+.math-help code {
+	font: 12px / 1.45 var(--mono);
 }
 .math-preview canvas {
 	width: 100%;

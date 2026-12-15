@@ -9,6 +9,7 @@
 			<option value="window">Window</option>
 			<option value="runt">Runt</option>
 			<option value="timeout">Timeout</option>
+			<option value="protocol">Protocol byte</option>
 		</select>
 	</label>
 	<label data-event-for="logic" hidden>
@@ -18,7 +19,7 @@
 			<option value="or">Either edge (OR)</option>
 		</select>
 	</label>
-	<label>
+	<label data-event-for="edge pulse logic sequence window runt timeout">
 		<span id="event-channel-label">Input</span>
 		<select id="event-channel" disabled><option value="">No inputs</option></select>
 	</label>
@@ -116,4 +117,86 @@
 		Hold time (µs)
 		<input id="event-timeout-us" type="number" step="any" min="0" value="100" />
 	</label>
+	<label data-event-for="protocol" hidden>
+		Bus
+		<select id="event-protocol">
+			<option value="uart">UART</option>
+			<option value="spi">SPI</option>
+			<option value="i2c">I²C</option>
+		</select>
+	</label>
+	<label data-event-for="protocol" hidden>
+		Exact byte (hex)
+		<input id="event-protocol-byte" type="text" value="A5" spellcheck="false" autocomplete="off" />
+	</label>
+	<label data-event-for="protocol" hidden>
+		Threshold (V)
+		<input id="event-protocol-threshold" type="number" step="any" value="1.5" />
+	</label>
+	<label data-event-for="protocol" hidden>
+		<span id="event-protocol-first-role">RX input</span>
+		<select id="event-protocol-first"></select>
+	</label>
+	<label data-event-for="spi i2c" hidden>
+		<span id="event-protocol-second-role">Data input</span>
+		<select id="event-protocol-second"></select>
+	</label>
+	<label data-event-for="uart" hidden>
+		Baud rate
+		<input id="event-protocol-baud" type="number" step="any" min="1" value="115200" />
+	</label>
+	<label data-event-for="spi" hidden>
+		Match on
+		<select id="event-protocol-spi-role">
+			<option value="MOSI">MOSI</option>
+			<option value="MISO">MISO</option>
+		</select>
+	</label>
+	<label data-event-for="spi" hidden>
+		SPI mode
+		<select id="event-protocol-spi-mode">
+			<option value="0">0 · CPOL 0, CPHA 0</option>
+			<option value="1">1 · CPOL 0, CPHA 1</option>
+			<option value="2">2 · CPOL 1, CPHA 0</option>
+			<option value="3">3 · CPOL 1, CPHA 1</option>
+		</select>
+	</label>
+	<label data-event-for="spi" hidden>
+		Bit order
+		<select id="event-protocol-spi-order">
+			<option value="msb">MSB first</option>
+			<option value="lsb">LSB first</option>
+		</select>
+	</label>
+	<label data-event-for="spi" hidden>
+		CS input
+		<select id="event-protocol-cs"><option value="">Not captured</option></select>
+	</label>
+	<label data-event-for="spi" hidden>
+		CS polarity
+		<select id="event-protocol-cs-polarity">
+			<option value="low">Active low</option>
+			<option value="high">Active high</option>
+		</select>
+	</label>
+	<label data-event-for="i2c" hidden>
+		Byte field
+		<select id="event-protocol-i2c-field">
+			<option value="data">Data</option>
+			<option value="address">Address + R/W</option>
+		</select>
+	</label>
+	<p class="event-editor-hint" data-event-for="protocol" hidden>
+		Matches use raw physical inputs and never span captures.
+	</p>
+	<p class="event-editor-hint" data-event-for="uart" hidden>
+		Use non-inverted 8N1 with at least four samples per bit.
+	</p>
+	<p class="event-editor-hint" data-event-for="spi" hidden>
+		Assign CS to establish byte alignment. Without CS, decoding starts at the first qualifying clock edge after a gap or record boundary.
+	</p>
+	<p class="event-editor-hint" data-event-for="i2c" hidden>
+		For an address match, enter the 7-bit address shifted left, plus the R/W bit.
+		For example, enter A1 to read from address 50 (hex).
+	</p>
 </div>

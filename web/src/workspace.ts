@@ -6,6 +6,7 @@ import { annotations } from "./annotations.ts";
 import { node } from "./dom.ts";
 import { evaluate } from "./expressions.ts";
 import { lab } from "./lab.ts";
+import { levelHandle } from "./level.ts";
 import { mathEditor } from "./math-editor.ts";
 import { arithmetic } from "./measure.ts";
 import { compareBurst } from "./overlay.ts";
@@ -21,6 +22,16 @@ const trace = node<HTMLCanvasElement>("#trace"),
 	phase = node<HTMLCanvasElement>("#phase"),
 	overview = node<HTMLCanvasElement>("#overview");
 const main = node("main");
+const threshold = levelHandle();
+export function setThreshold(
+	channel: number,
+	value: number,
+	commit: (value: number) => void,
+) {
+	threshold.configure(channel, value, commit);
+	if (current && !record.hidden && document.body.dataset.mode !== "generator")
+		waveform();
+}
 export function selectInterval(start: number, end: number) {
 	if (start < 0 || end <= start || end > size) return;
 	region = { start, end };
@@ -328,6 +339,13 @@ function waveform() {
 	}
 	rangeOverlay(ctx, left, width, top, height, first, span, true);
 	markers.length = 0;
+	const source = current?.channels.indexOf(threshold.source + 1) ?? -1;
+	const editable =
+		source >= 0 &&
+		!volts &&
+		data[source] === current?.values[source] &&
+		units[source] === "V";
+	if (!editable) threshold.hide();
 	for (let c = 0; c < data.length; c++) {
 		const [low, high] = limits[c];
 		const lane = compare ? height : height / data.length;
@@ -357,6 +375,8 @@ function waveform() {
 			}
 		}
 		const zero = y(0);
+		if (editable && c === source)
+			threshold.show(zero, (high - low) / lane, top, top + height, colors[c]);
 		let tagY = Math.min(top + height - 10, Math.max(top + 10, zero));
 		for (let d = 0; d < height; d += 20) {
 			const candidate = [tagY - d, tagY + d].find(

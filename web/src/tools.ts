@@ -118,10 +118,69 @@ export function tools(redraw: () => void) {
 		e.preventDefault();
 		open();
 	});
-	const readings = document.querySelector<HTMLButtonElement>("#panes");
-	if (readings)
-		readings.onclick = () => {
-			const hidden = document.body.classList.toggle("no-readings");
-			readings.setAttribute("aria-pressed", String(!hidden));
-		};
+	const readings = node<HTMLButtonElement>("#panes");
+	const divider = node<HTMLButtonElement>("#bench-divider");
+	const work = node(".work");
+	const key = "hantek-bench-layout";
+	let width = 0;
+	function resize(next: number) {
+		width = next ? Math.round(Math.max(280, Math.min(640, next))) : 0;
+		if (width) work.style.setProperty("--readings-width", `${width}px`);
+		else work.style.removeProperty("--readings-width");
+		divider.setAttribute(
+			"aria-label",
+			`Resize readings · ${width ? `${width} px` : "automatic"} · Left or right arrows, Home to reset`,
+		);
+	}
+	function save() {
+		try {
+			localStorage.setItem(
+				key,
+				JSON.stringify({
+					width,
+					hidden: document.body.classList.contains("no-readings"),
+				}),
+			);
+		} catch {
+			/* Storage is optional. */
+		}
+	}
+	function visibility(hidden: boolean) {
+		document.body.classList.toggle("no-readings", hidden);
+		readings.setAttribute("aria-pressed", String(!hidden));
+	}
+	try {
+		const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+		if (Number.isFinite(saved?.width)) resize(saved.width);
+		visibility(saved?.hidden === true);
+	} catch {
+		/* Ignore invalid or unavailable layout storage. */
+	}
+	readings.onclick = () => {
+		visibility(!document.body.classList.contains("no-readings"));
+		save();
+	};
+	divider.onpointerdown = (e) => {
+		if (e.isPrimary && e.button === 0) divider.setPointerCapture(e.pointerId);
+	};
+	divider.onpointermove = (e) => {
+		if (divider.hasPointerCapture(e.pointerId))
+			resize(work.getBoundingClientRect().right - e.clientX);
+	};
+	divider.onlostpointercapture = save;
+	divider.ondblclick = () => {
+		resize(0);
+		save();
+	};
+	divider.onkeydown = (e) => {
+		if (!["Home", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		resize(
+			e.key === "Home"
+				? 0
+				: node(".work aside").clientWidth + (e.key === "ArrowLeft" ? 16 : -16),
+		);
+		save();
+	};
 }

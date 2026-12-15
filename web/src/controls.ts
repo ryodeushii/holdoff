@@ -1,4 +1,5 @@
 import { node } from "./dom.ts";
+import { parseVolts } from "./level.ts";
 import { measure } from "./measure.ts";
 import type { Frame } from "./record.ts";
 import {
@@ -123,7 +124,7 @@ export function editor(apply: (s: Settings) => void) {
 		`<div class="timing" id="alternate-options">
 			<label>Alternate source<select id="alternate-source" aria-describedby="condition"><option value="">Off</option></select></label>
 			<label>Alternate edge<select id="alternate-edge"><option value="rise">Rising ↑</option><option value="fall">Falling ↓</option></select></label>
-			<label>Alternate level (V)<input id="alternate-level" type="number" step="any"></label>
+			<label>Alternate level (V)<input id="alternate-level" type="text" placeholder="500 mV"></label>
 		</div>`,
 	);
 	const alternateSource = node<HTMLSelectElement>("#alternate-source"),
@@ -202,7 +203,7 @@ export function editor(apply: (s: Settings) => void) {
 			timeUs: roll ? 10000 : Number(time.value),
 			samples: roll ? 4096 : Number(depth.value),
 			source: Number(source.value),
-			level: roll ? 0 : level.valueAsNumber,
+			level: roll ? 0 : parseVolts(level.value),
 			falling: edge.value === "fall",
 			auto: sweep.value === "Auto",
 		};
@@ -224,7 +225,7 @@ export function editor(apply: (s: Settings) => void) {
 			settings.alternate = {
 				source: Number(alternateSource.value),
 				falling: alternateEdge.value === "fall",
-				level: alternateLevel.valueAsNumber,
+				level: parseVolts(alternateLevel.value),
 			};
 		return settings;
 	}

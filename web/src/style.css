@@ -234,6 +234,34 @@ canvas {
 	cursor: crosshair;
 	touch-action: none;
 }
+#threshold {
+	position: absolute;
+	right: 0;
+	transform: translateY(-50%);
+	min-width: 23px;
+	padding: 5px;
+	color: #111;
+	border: 0;
+	border-radius: 4px 0 0 4px;
+	font: 600 11px var(--mono);
+	touch-action: none;
+	cursor: ns-resize;
+}
+#threshold-guide {
+	position: absolute;
+	left: 7%;
+	right: 0;
+	pointer-events: none;
+	border-top: 1px dashed var(--muted);
+}
+#channels [data-ch] {
+	background: transparent;
+	border: 1px solid transparent;
+	cursor: pointer;
+}
+#channels option {
+	background: var(--panel);
+}
 .graph canvas {
 	position: absolute;
 	inset: 0;
@@ -654,6 +682,9 @@ header small {
 #trigger {
 	font: 11px var(--mono);
 	padding: 3px 6px;
+}
+#channels [data-ch]:hover {
+	border-color: var(--edge);
 }
 [data-ch="1"] {
 	color: #85b9ff;
@@ -1210,6 +1241,7 @@ dialog .actions {
 }
 dialog select,
 dialog input[type="number"],
+dialog :is(#level, #alternate-level),
 #generator-form :is(select, input[type="number"]) {
 	background: var(--base);
 	border: 1px solid #49453e;
@@ -1419,6 +1451,15 @@ dialog input[type="number"],
 	#record .graph {
 		min-height: 360px;
 	}
+	body[data-mode] #record .work {
+		flex: 1 0 auto;
+	}
+	#record .work > :is(.scope, .xy, aside) {
+		flex: none;
+	}
+	body:not([data-mode="bench"]) .xy .title span {
+		max-width: 50%;
+	}
 	.transport,
 	.notice {
 		padding: 6px 10px;
@@ -1487,7 +1528,7 @@ dialog input[type="number"],
 		padding-block: 5px;
 	}
 	#record .bar {
-		height: 44px;
+		min-height: 44px;
 	}
 	#record .title,
 	.readout {

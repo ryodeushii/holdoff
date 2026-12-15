@@ -98,7 +98,9 @@ In the Generator tab, choose Continuous and Sine, set amplitude and offset, and 
 
 Use output only for an external instrument. For a response measurement, connect one channel to the signal entering the circuit and another to its output. Set probe factors, coupling and input ranges in **Inputs & trigger** first. Select reference and response channels in the sweep panel. Gain is response relative to reference; phase is wrapped. Review flagged points before exporting CSV. **Stop output** cancels the run. The browser cannot guarantee shutdown after disconnection.
 
-**Save sweep** preserves the plan, requested levels and completed points, including flagged measurements. **Open sweep** restores the plots and table without changing the draft or sending USB commands. A partial run stays partial.
+For response measurements, choose 4–32 minimum measured cycles. This sets the capture length independently of settling dwell. Select a frequency in the results table to inspect raw ADC codes, fit coverage, channel settings and warnings. **Repeat this point…** requires confirmation before it starts output. It keeps the original and the latest repeat.
+
+**Save sweep** includes the plan, requested levels, completed points, captured ADC data and latest repeat. **Open sweep** restores results without changing the draft or sending USB commands. Older summary files have no ADC data. A partial run stays partial.
 
 [CH3 loopback checks](docs/hardware.md#arbitrary-playback-and-stepped-sweeps) cover arbitrary playback, a five-point sweep and cancellation. Two-channel gain and phase still need a common-source check. Start with low amplitude and check the output before connecting a sensitive load.
 
@@ -106,11 +108,15 @@ Use output only for an external instrument. For a response measurement, connect 
 
 Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a separate capture and previews changes to the input ranges, timebase and trigger. If a capture was already displayed, its samples, cursors and history stay in place. Cancel leaves the settings unchanged.
 
+Use a channel’s range selector in the transport bar to set its BNC volts per division. On an unprocessed hardware edge trace, drag the right-hand **T** handle vertically to change the requested trigger level, or focus it and use Up/Down (Shift for a larger step). Release during Run to rearm. This changes the next acquisition, not an already recorded trace. In **Inputs & trigger**, enter volts or use engineering notation such as `500 mV` or `-250 µV`.
+
 **Alternate source** switches between two edge conditions on successive acquisitions. Every record still contains all enabled channels. Use a single record to measure phase or delay. Normal waits for the current source, so a missing edge can stall alternation.
 
 **Pre-trigger** sets the share of the record before T. **Pulse width** compares high (positive) or low (negative) time, rounded to the nearest 64 ns on V1.00/E005. Equality uses a ±5% window. **Video sync** selects a line or field for PAL/SECAM or NTSC and remains unverified. Leave hardware zero at 128 and pre-trigger at 50% for the original settings.
 
 **Events** searches captured samples. Choose a condition, then use Previous or Next to search history, or run until a software match. Live search uses Auto or untriggered Roll. It can miss events between acquisitions. A sequence must fit within one record; missing data never counts toward a timeout.
+
+Choose a protocol byte to search UART 8N1, SPI MOSI/MISO or I²C data and address bytes. Select the physical inputs and decoder settings. The match selects the decoded interval; an incomplete transaction across a gap does not match.
 
 ### Roll acquisition
 
@@ -145,6 +151,8 @@ Use **Tools** or `Ctrl+K` to open the workbench panels:
 - In **Analyze**, select a decoded UART or SPI byte to inspect sampling times, signal levels, decision thresholds and samples per bit. Select an individual decision to locate it on the waveform. Changing a threshold reinterprets the captured samples without changing them.
 - Use display processing for averaging, envelopes, persistence, digital low-pass filtering, deskew, gain, inversion or transducer scaling. Deskew interpolates between samples. These settings never change the hardware. Averaging and envelopes require consecutive triggered frames.
 - **Reference** holds the original voltages. Expressions use physical channel names, such as `CH3 - REF3`, and run over the whole record. `delay(CH3, 20ns)` uses linear interpolation. Missing data and division by zero leave gaps.
+- **Tools → Math** accepts component notation such as `CH1 / 4R7` and compound units like `CH1 / 0.1[V/A]`. Save named formulas locally. Loading a preset previews its result; choose **Apply to trace M** to change the active trace.
+- Drag the separator beside **Measurements** in desktop Bench, or focus it and use Left/Right. Double-click or press Home to reset. This browser remembers the width and whether readings are visible.
 - **Open as reference** loads an independent JSON session or CSV while acquisition continues. Compare keeps this file across runs until **Remove**. Choose channels separately. The left plot keeps the workspace view; the right shows raw input volts against a dashed reference, just the reference, or signal minus reference. Drag on either plot to select, click for a shared cursor, Shift-drag to pan and use the wheel to zoom.
 - **Align** by record start, nominal trigger or the rising/falling midpoint nearest T (center without T). A positive shift moves the reference later. Edge alignment can hide delay. Linear interpolation samples the reference at measured times without extrapolating or bridging gaps. Cursor values are instantaneous; mask, RMS and peak error cover all paired samples in the record, independent of zoom. Partial coverage is not a pass.
 - **Stop on fail** checks each acquired Run frame before display skipping. Red marks show absolute errors above the voltage tolerance. **First failure** selects the first excursion. Changing the comparison, switching to XY or leaving Compare disarms the check. It cannot catch events between captures and does not stop generator output.

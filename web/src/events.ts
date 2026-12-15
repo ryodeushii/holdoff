@@ -1,3 +1,9 @@
+import {
+	describeProtocol,
+	type ProtocolCondition,
+	protocolMatches,
+	validateProtocolCondition,
+} from "./protocol-events.ts";
 import type { Frame } from "./record.ts";
 
 type Channel = 1 | 2 | 3 | 4;
@@ -19,12 +25,16 @@ export type Condition =
 	| ({ kind: "sequence"; first: Edge; second: Edge } & TimeRange)
 	| ({ kind: "window"; direction: "entry" | "exit" } & Band)
 	| ({ kind: "runt"; polarity: Polarity } & Band)
-	| ({ kind: "timeout"; durationUs: number } & Level);
+	| ({ kind: "timeout"; durationUs: number } & Level)
+	| ProtocolCondition;
 
 /** A half-open interval of sample indices in a single frame. */
 export type Match = { start: number; end: number };
 
-export function validateCondition(c: Condition, channels: number[]): void {
+export function validateCondition(
+	c: Condition,
+	channels: readonly number[],
+): void {
 	if (!channels.length)
 		throw new Error(
 			"Enable a physical input or open a capture with CH1 to CH4.",
@@ -61,6 +71,9 @@ export function validateCondition(c: Condition, channels: number[]): void {
 	}
 
 	switch (c.kind) {
+		case "protocol":
+			validateProtocolCondition(c, channel);
+			break;
 		case "edge":
 			threshold(c, "the threshold");
 			break;
@@ -106,6 +119,8 @@ function stateText(input: Level) {
 
 export function describeCondition(c: Condition): string {
 	switch (c.kind) {
+		case "protocol":
+			return describeProtocol(c);
 		case "edge":
 			return edgeText(c);
 		case "pulse": {
@@ -168,11 +183,12 @@ export function matches(
 	condition: Condition,
 	limit = 512,
 ): Match[] {
-	const result: Match[] = [];
 	limit = Math.floor(limit);
-	if (!(limit > 0)) return result;
-	const { us } = frame;
+	if (!(limit > 0)) return [];
 	const c = condition;
+	if (c.kind === "protocol") return protocolMatches(frame, c, limit);
+	const result: Match[] = [];
+	const { us } = frame;
 	const firstChannel = "first" in c ? c.first.channel : c.channel;
 	const values = frame.values[frame.channels.indexOf(firstChannel)];
 	if (!values) return result;

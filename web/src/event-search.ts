@@ -8,6 +8,7 @@ import {
 	validateCondition,
 } from "./events.ts";
 import type { playback } from "./playback.ts";
+import { physicalChannels, uartUndersampled } from "./protocol-events.ts";
 import type { Frame } from "./record.ts";
 import { selectInterval } from "./workspace.ts";
 
@@ -46,12 +47,18 @@ export function eventSearch(
 		run.disabled = true;
 		try {
 			const condition = editor.read();
-			validateCondition(condition, channels);
+			const protocol = condition.kind === "protocol";
+			validateCondition(condition, protocol ? physicalChannels : channels);
 			description.textContent = describeCondition(condition);
 			if (frame && !busy) {
+				// Protocol wiring can differ between retained captures.
+				if (protocol) previous.disabled = next.disabled = false;
 				try {
 					validateCondition(condition, frame.channels);
 					previous.disabled = next.disabled = false;
+					if (protocol && uartUndersampled(condition, frame.us))
+						description.textContent +=
+							" · This capture has fewer than four samples per UART bit.";
 				} catch {
 					description.textContent += " · Inputs missing from this capture.";
 				}
@@ -76,7 +83,11 @@ export function eventSearch(
 			c.kind === "sequence"
 				? ` · A→B ${time(match.end - 1 - match.start)} µs`
 				: "";
-		result.textContent = `${label} · ${source.name} · ${time(match.start)} µs${delay}`;
+		const location =
+			c.kind === "protocol"
+				? `${time(match.start)}–${time(match.end)} µs`
+				: `${time(match.start)} µs${delay}`;
+		result.textContent = `${label} · ${source.name} · ${location}`;
 		selectInterval(match.start, match.end);
 	}
 	async function search(backwards: boolean) {
@@ -91,15 +102,16 @@ export function eventSearch(
 		try {
 			const found = await deck.find(
 				(candidate, first) => {
-					const hits = matches(candidate, c, candidate.values[0].length);
-					if (backwards) hits.reverse();
-					if (first) wrap = hits[0];
-					return hits.find(
-						(hit) =>
-							!first ||
-							!last ||
-							(backwards ? hit.start < last.start : hit.start > last.start),
-					);
+					const from = first ? last?.start : undefined;
+					const limit =
+						backwards || from !== undefined ? candidate.values[0].length : 1;
+					const hits = matches(candidate, c, limit);
+					const nearest = backwards ? hits.at(-1) : hits[0];
+					if (first) wrap = nearest;
+					if (from === undefined) return nearest;
+					return backwards
+						? hits.findLast((hit) => hit.start < from)
+						: hits.find((hit) => hit.start > from);
 				},
 				backwards,
 				(count) => {
