@@ -8,10 +8,28 @@ Connect a scope, see a trustworthy trace, catch an intermittent fault, and send 
 
 Design for a person with one hand on a probe. Keep the waveform central, make routine adjustments immediate, and keep measurements readable while controls change. Give advanced analysis room when requested rather than covering the trace with permanent controls.
 
-## One application, two hardware paths
+## Web release priorities
 
-- **Browser first, subject to a hardware trial.** A TypeScript and React interface, built with pnpm, Vite and Biome. Offer an installable offline PWA. Use [WebUSB](https://developer.chrome.com/docs/capabilities/usb) from a secure origin with explicit device selection. Check [browser support](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) and Linux permissions before offering connection. Always offer offline replay.
-- **Native fallback and desktop distribution.** Reuse the interface in a Tauri application. A native Rust worker owns libusb through `rusb`. Keep the existing CLI available for automation and hardware regression checks. Do not require a local daemon for the direct browser path.
+1. **Verify acquisition on the 6204BD.** Start with CH3 generator loopback and CH4 compensation. Check alternating sources, pulse width and pre-trigger position against known signals. Test hardware zero and bandwidth limiting, then video sync with a suitable source. Investigate faster timebases and whether fewer inputs allow deeper records. Document measured limits by input count.
+2. **Make routine adjustments direct.** Add a draggable trigger level, exact engineering-unit entry, and direct channel scaling. Test saved pane layouts, keyboard and touch controls, and layout stability during live updates.
+3. **Validate generator and response measurements.** Feed both inputs from one source to measure gain mismatch and channel skew. Then compare a known RC filter against its expected response. Check burst duration and output under known loads before relying on correction or phase measurements.
+4. **Extend analysis.** Prioritize decoded transaction search across recordings, protocol conditions for live software matching, measurement trends across runs, and automated pass/fail reports.
+5. **Qualify the web release.** Test long recordings, cancellation, disconnects, reconnects and offline updates. Measure memory growth, latency and display skips. Use those results to decide whether workers, WebAssembly or GPU rendering improve the current implementation.
+
+Keep acquisition, analysis and display code separate throughout. Add repeatable checks with project-owned captures alongside the bench results.
+
+## Static hosting proposal
+
+The browser runs the instrument locally. A static HTTPS host only serves the files in `web/dist/`. The app needs no backend, database or local USB daemon. Captures and recordings stay in the browser or in files the user exports.
+
+[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) is a candidate, not an active deployment. If approved, GitHub Actions would run the Rust and web checks, build the app and publish only `web/dist/` from a passing revision of `main`. Verify the project subpath, USB permission prompt, offline reload and update behavior before announcing a URL. An update must not interrupt a running acquisition or generator.
+
+Keep the source repository private. Check [plan eligibility](https://docs.github.com/en/get-started/learning-about-github/githubs-plans) before choosing Pages. A private repository does not make the [published site](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site) private. Public hosting exposes the compiled JavaScript. Public distribution requires a separate decision.
+
+## Browser architecture
+
+- **Web application.** The TypeScript interface uses pnpm, Vite and Biome. Offer an installable offline PWA. Use [WebUSB](https://developer.chrome.com/docs/capabilities/usb) from a secure origin with explicit device selection. Check [browser support](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) and Linux permissions before offering connection. Always offer offline replay.
+- **Native application deferred.** Desktop packaging, Tauri and a native transport for the UI are out of scope until a separate decision. Keep the existing Rust CLI for automation and hardware regression checks.
 - **Shared Rust core.** Reuse the protocol and calibration work from [hantek6xx4-lib](https://github.com/DKrepsky/hantek6xx4-lib). Separate packet encoding, acquisition state, sample conversion and measurements from synchronous USB calls. Compile portable logic to WebAssembly. Let browser code await WebUSB transfers rather than assuming a native blocking driver will compile unchanged. Replay supplies recorded frames through the same analysis path.
 - **Rendering.** Evaluate WebGPU with a WebGL2 fallback. Keep USB acquisition, processing and painting independent. Pass bounded batches of binary samples, not JSON per point. Preserve extrema when reducing samples to screen pixels. Measure on the target hardware before choosing a renderer.
 
@@ -19,7 +37,7 @@ One transport owns the scope at a time. Each frame carries raw ADC codes, applie
 
 Do not put firmware programming, EEPROM writes or a raw vendor command console in the app. Narrow operations to tested hardware profiles. Never identify a model from a shared USB ID alone. Require an explicit action to enable generator output. Stop on cancellation and report unknown output state if shutdown fails. Never resume output on reconnect or session restore.
 
-For the trial, use `requestDevice` and `claimInterface`, then `controlTransferIn`/`controlTransferOut` and `transferIn`/`transferOut` for approved operations. Target Chrome, Chromium and Edge where WebUSB is available. Plan for replay or desktop access in Firefox and Safari. Check capabilities at runtime rather than relying on browser names.
+Use `requestDevice` and `claimInterface`, then `controlTransferIn`/`controlTransferOut` and `transferIn`/`transferOut` for approved operations. Check capabilities at runtime. Offer replay when WebUSB is unavailable.
 
 ## Interaction direction
 
@@ -102,12 +120,10 @@ Bench is the default. Timeline adds a record navigator; Compare overlays traces 
 - Allow moving a locked pair without changing separation. Offer vertical time cursors, horizontal voltage thresholds, crosshair and waveform tracking. Snap to samples, rising or falling edges, peaks or zero crossings. Make any interpolation explicit.
 - Measure the half-open interval [A, B). Keep it pinned when zooming or panning. Show min, max, peak-to-peak, mean, RMS and population standard deviation. Estimate frequency and duty only from complete cycles. Update during drags, including for math traces. Clear restores visible-range measurements.
 
-## First decision: can the browser run the instrument?
+## Browser hardware verification
 
 1. Establish the native baseline on the repaired V1.00/E005 unit. Reuse the CH3 sine and CH4 compensation setup, then test four active inputs. [WebUSB depth checks](docs/hardware.md#webusb-capture-depth) cover four active inputs with one known signal, not four independent calibrated sources.
 2. In a Chromium browser, test selection of the running `04b5:6cde` device, interface 0, bulk OUT 2 and IN 6, vendor transfers, identity and calibration reads. Exercise cancellation, permission denial, busy interfaces, unplug and reconnect. Keep the recovery path separate.
 3. Compare triggered acquisition, live painting and a bounded generator burst against native Rust at identical settings. Verify generator shutdown before testing disconnects. Use recorded frames for exact analysis parity and live traces for timing and level comparisons.
 4. Report sample rate, acquisitions per second, frame delivery latency (median and p95), UI responsiveness, memory growth, dropped frames and unknown intervals separately. Include foreground, background, stopped and resumed runs. Never infer continuous coverage from frame rate.
-5. Prefer direct WebUSB if it delivers reliable control, usable capture latency and bounded memory. Otherwise prioritize the native transport and keep browser replay. Do not promise unattended generation or gapless logging without evidence.
-
-After the transport trial, deliver the live viewer and core controls, then measurements and replay, generator controls, spectrum and decoding, automation and packaging. Support another instrument only after identifying and testing its protocol and limits.
+5. Document any WebUSB limitations and keep replay available. Do not promise unattended generation or gapless logging without evidence. Support another instrument only after identifying and testing its protocol and limits.
