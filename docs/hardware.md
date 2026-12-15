@@ -75,6 +75,20 @@ The CH3 limiter test used a 1 Vpp sine at 0 V offset, 250 MS/s, 4,096 samples. W
 
 CH4's 0.5 V rising threshold preceded nominal T by 224–230 ns at 250 ns/div through 2 µs/div, but by 340–600 ns at 5–50 µs/div in 4,096-point records. A fixed time shift would misalign other modes. Use edge snapping to locate a crossing. No lane correction is applied: the interleaving error depends on input level and configuration.
 
+### Pre-trigger placement
+
+With CH4 rising at 0.5 V, the browser captured 4,096 samples at 10%, 25%, 50%, 75% and 90% pre-trigger. Each step moved the observed crossing in the requested direction. The table shows how many samples the first crossing of 0.5 V near T preceded `floor(samples × percent / 100)`. The last row used 10%, 50% and 90% only.
+
+| Timebase | Inputs | Samples per input | Crossing before nominal T |
+| --- | --- | ---: | ---: |
+| 250 ns/div | CH4 | 4,096 | 228–231 |
+| 500 ns/div | CH3 + CH4 | 4,096 | 116–119 |
+| 1 µs/div | CH3 + CH4 | 4,096 | 60–63 |
+| 200 µs/div | CH3 + CH4 | 4,096 | 4–6 |
+| 200 µs/div | CH4 | 65,536 | 11–13 |
+
+These observations apply to the compensation waveform on this board, not every edge slew rate. For timing comparisons, use recorded crossings rather than subtracting a universal delay.
+
 ## Fast acquisition on V1.00/E005
 
 With CH3 connected to generator OUT at 0.2 V/div and CH4 to compensation at 0.5 V/div (DC, ×1), all 12 CH3 sine records and four CH4 edge records triggered. Each record contained 16,384 samples per enabled input. The generator requested 1 Vpp, zero offset. Periods below come from a linear fit to rising crossing indices. CH4 step size is the difference of the mean raw codes in sample ranges [9400, 16000) and [100, 7000).

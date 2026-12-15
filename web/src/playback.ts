@@ -5,7 +5,7 @@ import { HistoryRing, MiB, type RawRecord, type Retention } from "./history.ts";
 import type { DisplayFrame } from "./processing.ts";
 import type { Frame, View } from "./record.ts";
 import { decode, intervalUs } from "./settings.ts";
-import { show } from "./workspace.ts";
+import { bindEvidence, show } from "./workspace.ts";
 
 const slider = node<HTMLInputElement>("#history");
 const play = node<HTMLButtonElement>("#play"),
@@ -119,6 +119,37 @@ export function playback(
 		bookmarks.value = "";
 		render(frame, true, view);
 	}
+	bindEvidence(async ({ time, name }) => {
+		if (busy) {
+			fail("Stop acquisition to inspect a trend frame.");
+			return;
+		}
+		pause();
+		const token = generation;
+		const sequence = Number(/^(?:Frame|Block) ([0-9]+)$/.exec(name)?.[1]);
+		const i = sequence - (ring?.at(0).sequence ?? 1);
+		const unavailable = "This trend frame is no longer in the active history.";
+		if (!Number.isInteger(i) || i < 0 || i >= length()) {
+			fail(unavailable);
+			return;
+		}
+		try {
+			const item = disk ? await readRecord(disk.id, i) : ring?.at(i);
+			if (token !== generation || busy) return;
+			if (
+				!item ||
+				Math.trunc(item.time) !== time ||
+				item.sequence !== sequence
+			) {
+				fail(unavailable);
+				return;
+			}
+			display(item, i);
+			controls(false);
+		} catch (e) {
+			if (token === generation) fail(e);
+		}
+	});
 	function push(record: RawRecord, retention: Retention) {
 		if (record.sequence === 1) {
 			imported = undefined;

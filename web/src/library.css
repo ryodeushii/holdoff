@@ -1,0 +1,29 @@
+.recording-archive-tools,
+.recording-row-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+}
+
+.recording-archive-tools {
+	margin-top: 10px;
+}
+
+.recording-archive-tools small,
+.recording-archive-status {
+	color: var(--muted);
+}
+
+#recordings section {
+	flex-wrap: wrap;
+	gap: 4px 8px;
+}
+
+#recordings small {
+	flex-basis: 21ch;
+}
+
+.recording-archive-status:empty {
+	display: none;
+}

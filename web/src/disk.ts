@@ -1,5 +1,5 @@
-import type { RawRecord } from "./history.ts";
-import type { Settings } from "./settings.ts";
+import { MiB, type RawRecord } from "./history.ts";
+import { captureLayout, type Settings, validate } from "./settings.ts";
 
 export type RecordingInfo = {
 	id: string;
@@ -10,10 +10,19 @@ export type RecordingInfo = {
 };
 
 type Recording = RecordingInfo & { settings: Settings };
-type StoredFrame = Omit<RawRecord, "raw" | "settings"> & {
+type StoredFrame = Pick<RawRecord, "time" | "sequence" | "triggered"> & {
 	raw: ArrayBuffer;
+	settings?: Settings;
+	// Read older recordings without rewriting their frames.
 	edge?: Pick<Settings, "source" | "level" | "falling">;
 };
+
+function appliedSettings(entry: Recording, item: StoredFrame): Settings {
+	if (item.settings) return item.settings;
+	return item.edge
+		? { ...entry.settings, ...item.edge, alternate: undefined }
+		: entry.settings;
+}
 
 const recordings = "recordings";
 const frames = "frames";
@@ -171,9 +180,11 @@ export async function createRecording(
 							? buffer
 							: new Uint8Array(buffer, byteOffset, byteLength).slice().buffer;
 					const item: StoredFrame = { raw: payload, triggered, time, sequence };
-					if (settings.alternate) {
-						const { source, level, falling } = applied;
-						item.edge = { source, level, falling };
+					if (settings.alternate && applied.alternate) {
+						const { alternate: _alternate, ...edgeSettings } = applied;
+						item.settings = edgeSettings;
+					} else if (applied !== settings) {
+						item.settings = applied;
 					}
 					tx.objectStore(frames).add(item, [id, entry.count]);
 					entry.count++;
@@ -230,19 +241,317 @@ export async function readRecord(
 					tx.objectStore(frames).get([id, index]),
 					(item: StoredFrame | undefined) => {
 						if (!item) throw new Error("Disk recording frame not found.");
-						const { edge, ...frame } = item;
+						const { raw, time, sequence, triggered } = item;
 						result({
-							...frame,
-							raw: new DataView(item.raw),
-							settings: edge
-								? { ...entry.settings, ...edge, alternate: undefined }
-								: entry.settings,
+							raw: new DataView(raw),
+							time,
+							sequence,
+							triggered,
+							settings: appliedSettings(entry, item),
 						});
 					},
 				);
 			},
 		);
 	});
+}
+
+export const archiveLimitMiB = 128;
+const maxPayload = archiveLimitMiB * MiB;
+const maxMetadata = 8 * MiB;
+const maxFrames = 32768;
+
+// V1: eight magic bytes, a little-endian uint32 JSON length, UTF-8 metadata,
+// then contiguous ADC payloads in frame order. IDs are local, not portable.
+const archiveMagic = new TextEncoder().encode("OHREC001");
+const prefixBytes = archiveMagic.length + 4;
+type ArchiveFrame = Pick<RawRecord, "time" | "sequence" | "triggered"> & {
+	settings: number;
+	bytes: number;
+};
+type Archive = {
+	started: number;
+	complete: boolean;
+	settings: Settings[]; // entry zero is the acquisition's initial settings
+	frames: ArchiveFrame[];
+};
+
+const frameFields = ["time", "sequence", "triggered", "settings", "bytes"];
+const settingsFields = [
+	"channels",
+	"timeUs",
+	"samples",
+	"source",
+	"level",
+	"falling",
+	"auto",
+	"pretrigger",
+	"mode",
+	"roll",
+	"alternate",
+];
+const channelFields = [
+	"enabled",
+	"volts",
+	"ac",
+	"probe",
+	"position",
+	"bandwidth",
+];
+
+function invalidArchive(detail: string): never {
+	throw new Error(`Invalid recording archive: ${detail}`);
+}
+
+function fields(
+	value: unknown,
+	allowed: readonly string[],
+): value is Record<string, unknown> {
+	return (
+		value !== null &&
+		typeof value === "object" &&
+		!Array.isArray(value) &&
+		Object.keys(value).every((key) => allowed.includes(key))
+	);
+}
+
+function checkSettings(value: unknown): asserts value is Settings {
+	if (
+		!fields(value, settingsFields) ||
+		!Array.isArray(value.channels) ||
+		value.channels.length !== 4 ||
+		!value.channels.every((ch) => fields(ch, channelFields)) ||
+		(value.roll !== undefined && typeof value.roll !== "boolean") ||
+		(value.pretrigger !== undefined && typeof value.pretrigger !== "number") ||
+		(value.alternate !== undefined &&
+			!fields(value.alternate, ["source", "level", "falling"]))
+	)
+		invalidArchive("invalid acquisition settings.");
+
+	if (value.mode !== undefined) {
+		const mode = value.mode;
+		if (
+			!(
+				fields(mode, ["kind", "relation", "widthNs"]) && mode.kind === "pulse"
+			) &&
+			!(
+				fields(mode, ["kind", "standard", "sync", "line"]) &&
+				mode.kind === "video" &&
+				Number.isInteger(mode.line)
+			)
+		)
+			invalidArchive("invalid trigger mode.");
+	}
+	try {
+		validate(value as Settings);
+	} catch (error) {
+		invalidArchive(`invalid acquisition settings. ${String(error)}`);
+	}
+}
+
+function validTime(value: unknown): value is number {
+	return typeof value === "number" && value >= 0 && value <= 8.64e15;
+}
+
+function checkArchive(
+	value: unknown,
+	payloadBytes: number,
+): asserts value is Archive {
+	if (
+		!fields(value, ["started", "complete", "settings", "frames"]) ||
+		!validTime(value.started) ||
+		!Number.isSafeInteger(value.started) ||
+		typeof value.complete !== "boolean" ||
+		!Array.isArray(value.settings) ||
+		!Array.isArray(value.frames) ||
+		value.frames.length > maxFrames ||
+		value.settings.length < 1 ||
+		value.settings.length > value.frames.length + 1
+	)
+		invalidArchive("invalid recording metadata.");
+
+	const lengths = value.settings.map((settings: unknown) => {
+		checkSettings(settings);
+		return captureLayout(settings).bytes;
+	});
+	let remaining = payloadBytes;
+	let time = 0;
+	let sequence = 0;
+	for (const item of value.frames) {
+		if (
+			!fields(item, frameFields) ||
+			!validTime(item.time) ||
+			item.time < time ||
+			typeof item.sequence !== "number" ||
+			!Number.isSafeInteger(item.sequence) ||
+			item.sequence <= sequence ||
+			typeof item.triggered !== "boolean" ||
+			typeof item.settings !== "number" ||
+			!Number.isInteger(item.settings) ||
+			item.settings < 0 ||
+			item.settings >= lengths.length ||
+			item.bytes !== lengths[item.settings] ||
+			item.bytes > remaining
+		)
+			invalidArchive("invalid frame metadata or raw length.");
+		remaining -= item.bytes;
+		time = item.time;
+		sequence = item.sequence;
+	}
+	if (remaining !== 0)
+		invalidArchive("raw data length does not match the frames.");
+}
+
+function archiveTooLarge(): never {
+	throw new Error(
+		`Recording archive exceeds the ${archiveLimitMiB} MiB raw, ${maxFrames.toLocaleString("en-US")} frame, or 8 MiB metadata limit.`,
+	);
+}
+
+export async function exportRecording(id: string): Promise<Blob> {
+	const { metadata, payloads, size } = await transact<{
+		metadata: Archive;
+		payloads: ArrayBuffer[];
+		size: number;
+	}>(bothStores, "readonly", (tx, after, result) => {
+		const store = tx.objectStore(frames);
+		after(
+			tx.objectStore(recordings).get(id),
+			(found: Recording | undefined) => {
+				if (!found) throw new Error("Recording not found.");
+				const entry = found;
+				if (entry.bytes > maxPayload || entry.count > maxFrames)
+					archiveTooLarge();
+				const { started, complete, settings } = entry;
+				const metadata: Archive = {
+					started,
+					complete,
+					settings: [settings],
+					frames: [],
+				};
+				const settingIndexes = new Map([[JSON.stringify(settings), 0]]);
+				const payloads: ArrayBuffer[] = [];
+				let size = 0;
+				function next() {
+					const index = payloads.length;
+					if (index === entry.count) {
+						if (size !== entry.bytes)
+							invalidArchive("stored recording size does not match.");
+						result({ metadata, payloads, size });
+						return;
+					}
+					after(store.get([id, index]), (item: StoredFrame | undefined) => {
+						if (!item) throw new Error("Disk recording frame not found.");
+						const { raw, time, sequence, triggered } = item;
+						size += raw.byteLength;
+						if (size > maxPayload || index >= maxFrames) archiveTooLarge();
+						const applied = appliedSettings(entry, item);
+						let setting = 0;
+						if (applied !== settings) {
+							const key = JSON.stringify(applied);
+							const existing = settingIndexes.get(key);
+							if (existing === undefined) {
+								setting = metadata.settings.push(applied) - 1;
+								settingIndexes.set(key, setting);
+							} else setting = existing;
+						}
+						metadata.frames.push({
+							time,
+							sequence,
+							triggered,
+							settings: setting,
+							bytes: raw.byteLength,
+						});
+						payloads.push(raw);
+						next();
+					});
+				}
+				next();
+			},
+		);
+	});
+	checkArchive(metadata, size);
+	const header = new TextEncoder().encode(JSON.stringify(metadata));
+	if (header.byteLength > maxMetadata) archiveTooLarge();
+	const prefix = new Uint8Array(prefixBytes);
+	prefix.set(archiveMagic);
+	new DataView(prefix.buffer).setUint32(
+		archiveMagic.length,
+		header.byteLength,
+		true,
+	);
+	return new Blob([prefix, header, ...payloads], {
+		type: "application/octet-stream",
+	});
+}
+
+export async function importRecording(file: Blob): Promise<RecordingInfo> {
+	if (file.size > prefixBytes + maxMetadata + maxPayload) archiveTooLarge();
+	if (file.size < prefixBytes) invalidArchive("missing file header.");
+	const prefix = new Uint8Array(await file.slice(0, prefixBytes).arrayBuffer());
+	if (!archiveMagic.every((byte, i) => prefix[i] === byte))
+		invalidArchive("unrecognized format or version.");
+	const headerBytes = new DataView(prefix.buffer).getUint32(
+		archiveMagic.length,
+		true,
+	);
+	if (
+		!headerBytes ||
+		headerBytes > maxMetadata ||
+		headerBytes > file.size - prefixBytes
+	)
+		invalidArchive("invalid metadata length.");
+	const payloadStart = prefixBytes + headerBytes;
+	const bytes = file.size - payloadStart;
+	if (bytes > maxPayload) archiveTooLarge();
+	const header = await file.slice(prefixBytes, payloadStart).arrayBuffer();
+	let metadata: unknown;
+	try {
+		metadata = JSON.parse(
+			new TextDecoder("utf-8", { fatal: true }).decode(header),
+		);
+	} catch {
+		invalidArchive("metadata is not valid UTF-8 JSON.");
+	}
+	checkArchive(metadata, bytes);
+
+	// Read the file before opening the transaction; waiting on file I/O would
+	// let IndexedDB commit early. The hard payload cap bounds this buffer.
+	const payload = await file.slice(payloadStart).arrayBuffer();
+	const { started, complete, frames: entries, settings } = metadata;
+	const info: RecordingInfo = {
+		id: crypto.randomUUID(),
+		started,
+		complete,
+		count: entries.length,
+		bytes,
+	};
+	return transact<RecordingInfo>(
+		bothStores,
+		"readwrite",
+		(tx, after, result) => {
+			const store = tx.objectStore(frames);
+			let offset = 0;
+			function next(index: number) {
+				if (index === entries.length) {
+					result(info);
+					return;
+				}
+				const { bytes, settings: setting, ...frame } = entries[index];
+				const item: StoredFrame = {
+					...frame,
+					raw: payload.slice(offset, offset + bytes),
+				};
+				if (setting !== 0) item.settings = settings[setting];
+				offset += bytes;
+				after(store.add(item, [info.id, index]), () => next(index + 1));
+			}
+			after(
+				tx.objectStore(recordings).add({ ...info, settings: settings[0] }),
+				() => next(0),
+			);
+		},
+	);
 }
 
 export function deleteRecording(id: string): Promise<void> {

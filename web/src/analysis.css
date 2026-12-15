@@ -150,6 +150,80 @@
 	overflow-wrap: anywhere;
 }
 
+.signal-inspection-hint,
+.signal-inspection-summary {
+	margin: 0;
+	color: var(--muted);
+	font-size: 11px;
+}
+
+.signal-inspection {
+	flex: none;
+	display: grid;
+	gap: 5px;
+	padding: 7px 9px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	background: var(--base);
+}
+
+.signal-inspection-heading {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+}
+
+.signal-inspection h3 {
+	margin: 0;
+	font: 600 12px / 1.4 var(--mono);
+}
+
+.signal-inspection-scroll {
+	overflow: auto;
+}
+
+.signal-inspection table {
+	width: 100%;
+	border-collapse: collapse;
+	font: 11px / 1.4 var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+
+.signal-inspection :is(th, td) {
+	padding: 3px 8px;
+	border-bottom: 1px solid var(--edge);
+	text-align: left;
+	white-space: nowrap;
+}
+
+.signal-inspection th {
+	color: var(--muted);
+	font-weight: 400;
+}
+
+.signal-inspection button {
+	padding: 2px 6px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	background: var(--panel);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.signal-inspection button:is(:hover, [aria-current="true"]),
+.signal-results button[aria-current="true"] > :last-child {
+	color: var(--c3);
+	text-decoration: underline;
+}
+
+.signal-inspection :is(h3, button, .signal-inspection-scroll):focus-visible {
+	outline: 1px solid var(--c4);
+	outline-offset: 1px;
+}
+
 .signal-empty {
 	display: grid;
 	place-items: center;

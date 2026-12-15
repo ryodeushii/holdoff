@@ -4,7 +4,10 @@ import {
 	FrameStats,
 	histogram,
 	measureLab,
+	measurementCsv,
 	testMask,
+	trendAxis,
+	trendRows,
 } from "../src/lab-data.ts";
 
 const cycle = [0, 0, 0, 0, 0, 0.25, 0.5, 0.75, 1, 1, 1, 1, 1, 0.75, 0.5, 0.25];
@@ -119,46 +122,135 @@ test("mask checks interpolated contact, never passes missing coverage", () => {
 	assert.equal(testMask(capture, 0, 4, 1, { ...mask, endUs: 5 }).state, "fail");
 });
 
+const reading = (value, count = 1) => ({ value, count });
+
 test("bounded frame statistics deduplicate redraws and reset the measurement context", () => {
 	const stats = new FrameStats(3);
 	const first = frame(signal());
-	stats.add(first, "gate A", 1);
-	stats.add(first, "gate A", 1);
+	stats.add(first, "gate A", reading(10));
+	stats.add(first, "gate A", reading(10));
 	stats.add(frame(signal()), "gate A", undefined);
-	stats.add(frame(signal()), "gate A", 3);
-	stats.add(frame(signal()), "gate A", 5);
-	stats.add(first, "gate A", 1);
+	stats.add(frame(signal()), "gate A", reading(3));
+	stats.add(frame(signal()), "gate A", reading(5));
+	stats.add(first, "gate A", reading(10));
 	assert.deepEqual(
-		stats.points.map((row) => row.value),
-		[undefined, 3, 5],
+		stats.points.map((row) => [row.ordinal, row.value]),
+		[
+			[2, undefined],
+			[3, 3],
+			[4, 5],
+		],
 	);
-	assert.deepEqual(stats.summary(), {
-		count: 2,
-		min: 3,
-		max: 5,
-		mean: 4,
-		deviation: 1,
-	});
-	stats.add(first, "gate B", 2);
+	const { count, min, max, mean, deviation } = stats.summary("period");
 	assert.deepEqual(
-		stats.points.map((row) => row.value),
-		[2],
+		[count, min.value, max.value, mean, deviation],
+		[2, 3, 5, 4, 1],
+	);
+	stats.add(first, "gate B", reading(2));
+	assert.deepEqual(
+		stats.points.map((row) => [row.ordinal, row.value]),
+		[[1, 2]],
 	);
 	stats.clear();
-	assert.deepEqual(stats.points, []);
+	assert.equal(stats.summary("period"), undefined);
 });
 
 test("a revisited stored frame has the same identity after decoding again", () => {
 	const stats = new FrameStats();
 	const record = { ...frame(signal()), name: "Frame 7" };
-	stats.add(record, "scope", 1, 1_000);
-	stats.add({ ...record }, "scope", 1, 1_000);
-	stats.add(record, "other gate", 2, 1_000);
-	stats.add({ ...record, name: "Frame 8" }, "other gate", 3, 1_000);
+	stats.add(record, "scope", reading(1), 1_000);
+	stats.add({ ...record }, "scope", reading(1), 1_000);
+	stats.add(record, "other gate", reading(2), 1_000);
+	stats.add({ ...record, name: "Frame 8" }, "other gate", reading(3), 1_000);
 	assert.deepEqual(
 		stats.points.map((row) => row.value),
 		[2, 3],
 	);
+});
+
+test("trend evidence retains extreme frame identities and event counts beside unresolved estimates", () => {
+	const stats = new FrameStats();
+	for (const [i, value] of [
+		2,
+		undefined,
+		2,
+		2,
+		2,
+		8,
+		2,
+		8,
+		2,
+		2,
+		2,
+	].entries()) {
+		const name = i === 5 ? '=frame, "6"' : `Frame ${i + 1}`;
+		stats.add(
+			{ ...frame(signal()), name },
+			"gate",
+			value === undefined ? undefined : reading(value, i + 1),
+			(10 - i) * 1_000,
+		);
+	}
+	const summary = stats.summary("period");
+	assert.deepEqual([summary.min.ordinal, summary.max.ordinal], [1, 6]);
+	assert.deepEqual(
+		[...summary.outliers].map(({ ordinal }) => ordinal),
+		[6, 8],
+	);
+	const csv = measurementCsv(trendRows(stats.points, "period", "µs", summary));
+	assert.ok(
+		csv.includes(
+			`"trend","period",,"µs",,2,"Frame 2","1970-01-01T00:00:09.000Z","Unresolved"\r\n`,
+		),
+	);
+	assert.ok(
+		csv.includes(
+			`"trend","period",8,"µs",6,6,"'=frame, ""6""","1970-01-01T00:00:05.000Z","Maximum; Outlier"\r\n`,
+		),
+	);
+	assert.ok(
+		csv.includes(
+			`"trend","period",8,"µs",8,8,"Frame 8","1970-01-01T00:00:03.000Z","Outlier"\r\n`,
+		),
+	);
+});
+
+test("trend axes use elapsed capture time regardless of replay order, or observed ordinals without distinct times", () => {
+	const stats = new FrameStats();
+	stats.add(frame(signal()), "gate", reading(4), 3000);
+	stats.add(frame(signal()), "gate", reading(7), 2200);
+	stats.add(frame(signal()), "gate", undefined, 1000);
+	assert.deepEqual(trendAxis(stats.points), {
+		origin: 1000,
+		first: 0,
+		last: 2,
+	});
+	stats.add(frame(signal()), "gate", reading(3));
+	assert.deepEqual(trendAxis(stats.points), { first: 1, last: 4 });
+
+	stats.clear();
+	stats.add(frame(signal()), "gate", reading(4), 3000);
+	stats.add(
+		{ ...frame(signal()), name: "Other frame" },
+		"gate",
+		reading(7),
+		3000,
+	);
+	assert.deepEqual(trendAxis(stats.points), { first: 1, last: 2 });
+});
+
+test("trend outliers need enough resolved estimates and exclude wrapped phase", () => {
+	const stats = new FrameStats();
+	for (const value of [-179, -179, 179]) {
+		stats.add(frame(signal()), "gate", reading(value));
+	}
+	assert.equal(stats.summary("period").outliers.size, 0);
+	for (const value of [-179, -179, -179]) {
+		stats.add(frame(signal()), "gate", reading(value));
+	}
+	assert.equal(stats.summary("period").outliers.size, 1);
+	assert.equal(stats.summary("phase").outliers.size, 0);
+	assert.equal(stats.summary("phase").max.ordinal, 3);
 });
 
 test("histogram retains endpoints and handles a constant distribution", () => {

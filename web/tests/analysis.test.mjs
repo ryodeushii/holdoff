@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decodeI2c, decodeSpi, decodeUart } from "../src/decode.ts";
+import { inspectSpi, inspectUart } from "../src/protocol.ts";
 import { spectrum } from "../src/spectrum.ts";
 
 function near(actual, expected, tolerance) {
@@ -67,6 +68,50 @@ test("UART returns absolute 8N1 frames, flags bad stops, and does not cross gaps
 		{ start: 88, end: 168, kind: "UART", detail: "0x96 · framing error" },
 	]);
 	assert.deepEqual(decodeUart(data, 4, 87, 0.5, 8), []);
+});
+
+test("UART inspection reports captured sample decisions with a fractional bit period", () => {
+	const rx = new Float64Array(60).fill(3.3);
+	rx.fill(0.2, 4, 49);
+	rx[10] = 1.65;
+	rx[28] = 2.8;
+	const [row] = decodeUart(rx, 1, rx.length, 1.65, 4.5);
+	assert.equal(row.detail, "0x11 · framing error");
+	const inspection = inspectUart(rx, row, 1.65, 4.5);
+	assert.equal(inspection.samplesPerBit, 4.5);
+	assert.deepEqual(inspection.roles, ["RX"]);
+	assert.deepEqual(
+		inspection.bits.map(({ label, index, readings }) => [
+			label,
+			index,
+			readings[0].value,
+			readings[0].logic,
+		]),
+		[
+			["Start", 6, 0.2, 0],
+			["Bit 0", 10, 1.65, 1],
+			["Bit 1", 15, 0.2, 0],
+			["Bit 2", 19, 0.2, 0],
+			["Bit 3", 24, 0.2, 0],
+			["Bit 4", 28, 2.8, 1],
+			["Bit 5", 33, 0.2, 0],
+			["Bit 6", 37, 0.2, 0],
+			["Bit 7", 42, 0.2, 0],
+			["Stop", 46, 0.2, 0],
+		],
+	);
+	const stricter = inspectUart(
+		rx,
+		decodeUart(rx, 1, rx.length, 1.66, 4.5)[0],
+		1.66,
+		4.5,
+	);
+	assert.deepEqual(stricter.bits[1].readings[0], { value: 1.65, logic: 0 });
+	assert.equal(rx[10], 1.65);
+	const gapped = rx.slice();
+	gapped[29] = NaN;
+	assert.deepEqual(decodeUart(gapped, 1, gapped.length, 1.65, 4.5), []);
+	assert.equal(inspectUart(gapped, row, 1.65, 4.5), undefined);
 });
 
 test("I²C reads address direction, ACK/NACK, repeated START, and STOP", () => {
@@ -152,14 +197,16 @@ test("SPI samples the configured edges and bit order in all modes with CS framin
 		set(idle, 1, 1);
 		send(0x96, 0x53, true);
 		set(idle, 0, 0, false);
-		const rows = decodeSpi(Float64Array.from(clock), 2, clock.length, 0.5, {
+		const sclk = Float64Array.from(clock);
+		const signals = {
 			mode,
 			lsb: Boolean(mode & 1),
-			mosi: Float64Array.from(mosi),
-			miso: Float64Array.from(miso),
+			mosi: Float64Array.from(mosi, (bit) => (bit ? 2.75 : 0.25)),
+			miso: Float64Array.from(miso, (bit) => (bit ? 3.25 : -0.25)),
 			cs: Float64Array.from(cs),
 			csActiveHigh: false,
-		});
+		};
+		const rows = decodeSpi(sclk, 2, clock.length, 0.5, signals);
 		assert.deepEqual(rows, [
 			{
 				start: 26 + (mode & 1),
@@ -168,5 +215,51 @@ test("SPI samples the configured edges and bit order in all modes with CS framin
 				detail: "MOSI 0x96 · MISO 0x53",
 			},
 		]);
+		const inspection = inspectSpi(sclk, rows[0], 0.5, signals);
+		assert.deepEqual(inspection.roles, ["SCLK", "MOSI", "MISO", "CS"]);
+		assert.equal(
+			inspection.edge,
+			["rising", "falling", "falling", "rising"][mode],
+		);
+		assert.equal(inspection.samplesPerBit, 3);
+		assert.deepEqual(
+			inspection.bits.map(({ label, index }) => [label, index]),
+			Array.from({ length: 8 }, (_, i) => [
+				`Bit ${mode & 1 ? i : 7 - i}`,
+				26 + (mode & 1) + 3 * i,
+			]),
+		);
+		assert.deepEqual(
+			inspection.bits[0].readings.map(({ value, logic }) => [value, logic]),
+			[
+				[mode === 0 || mode === 3 ? 1 : 0, mode === 0 || mode === 3 ? 1 : 0],
+				mode & 1 ? [0.25, 0] : [2.75, 1],
+				mode & 1 ? [3.25, 1] : [-0.25, 0],
+				[0, 0],
+			],
+		);
+		signals.cs[30] = NaN;
+		assert.deepEqual(decodeSpi(sclk, 2, clock.length, 0.5, signals), []);
+		assert.equal(inspectSpi(sclk, rows[0], 0.5, signals), undefined);
 	}
+});
+
+test("SPI inspection uses actual edge intervals and works with MISO alone", () => {
+	const instants = [3, 5, 8, 11, 16, 19, 21, 26];
+	const clock = new Float64Array(32);
+	for (const i of [...instants, 29]) clock[i] = 3.3;
+	const miso = new Float64Array(clock.length).fill(0.1);
+	miso[3] = 2.8;
+	miso[26] = 2.7;
+	const signals = { miso, mode: 0, lsb: false, csActiveHigh: false };
+	const rows = decodeSpi(clock, 1, clock.length, 1.65, signals);
+	assert.equal(rows.length, 1);
+	assert.equal(rows[0].detail, "MISO 0x81");
+	const inspection = inspectSpi(clock, rows[0], 1.65, signals);
+	assert.deepEqual(inspection.roles, ["SCLK", "MISO"]);
+	assert.deepEqual(
+		inspection.bits.map(({ index }) => index),
+		instants,
+	);
+	assert.equal(inspection.samplesPerBit, 23 / 7);
 });

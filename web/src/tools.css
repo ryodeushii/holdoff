@@ -17,15 +17,8 @@
 	.transport > button {
 		padding-inline: 8px;
 	}
-	body[data-mode="bench"] main:has(#dock:not([hidden])) {
-		height: calc(100dvh - 78px);
-		min-height: 640px;
-	}
 	body[data-mode="bench"] #dock {
 		max-height: min(36dvh, max(170px, 100dvh - 560px));
-	}
-	body[data-mode="bench"] #dock:not([hidden]) ~ #record .work {
-		min-height: 260px;
 	}
 }
 body[data-mode="generator"] #dock {
@@ -128,6 +121,7 @@ body.no-readings[data-mode="bench"] .work {
 }
 #record .work {
 	min-height: 240px;
+	flex-basis: 240px;
 }
 #record .tools {
 	flex-wrap: wrap;

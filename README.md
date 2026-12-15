@@ -104,7 +104,7 @@ Use output only for an external instrument. For a response measurement, connect 
 
 ### Acquisition controls
 
-Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a new capture, replaces the current unpinned history and shows proposed changes to the input ranges, timebase and trigger. Cancel leaves the settings unchanged.
+Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a separate capture and previews changes to the input ranges, timebase and trigger. If a capture was already displayed, its samples, cursors and history stay in place. Cancel leaves the settings unchanged.
 
 **Alternate source** switches between two edge conditions on successive acquisitions. Every record still contains all enabled channels. Use a single record to measure phase or delay. Normal waits for the current source, so a missing edge can stall alternation.
 
@@ -130,6 +130,8 @@ After stopping, drag the history slider, step through records or choose **Play**
 
 Reopen **History** on the same origin to replay or delete a recording. Interrupted runs can retain an unfinished prefix of committed frames. Actual storage use includes database overhead; browser quota or eviction can override your limit. Clearing site data removes recordings. **Save** exports the displayed frame, not the entire recording.
 
+**Export archive** saves a complete or unfinished recording as `.ohrec`, including raw frames, applied settings, host timestamps and trigger flags. **Import archive** validates it and adds a separate recording without applying settings to hardware. Archives are limited to 128 MiB of raw samples, 32,768 frames and 8 MiB of metadata.
+
 ### Workstation controls
 
 Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. Compare overlays lanes and plots the first two inputs against each other. Analyze uses visible samples for spectrum analysis or software decoding. Configure thresholds and signal assignments, then select a decoded event to measure its interval. Check sample density before interpreting results.
@@ -139,6 +141,8 @@ Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. C
 Use **Tools** or `Ctrl+K` to open the workbench panels:
 
 - Find edges, measure rise and fall times, compare phase, track statistics or test a rectangular mask in the measurement lab. The lab uses original input voltages. Statistics cover rendered records, not every USB read. A passing mask says nothing about gaps between samples.
+- **Frame statistics** plots trends over capture time or observation order. Inspect the extrema and interquartile-range outliers. Stop acquisition and select a timestamped finding to return to its source frame while it remains in the active history. The CSV includes unresolved estimates; the text report lists flagged frames.
+- In **Analyze**, select a decoded UART or SPI byte to inspect sampling times, signal levels, decision thresholds and samples per bit. Select an individual decision to locate it on the waveform. Changing a threshold reinterprets the captured samples without changing them.
 - Use display processing for averaging, envelopes, persistence, digital low-pass filtering, deskew, gain, inversion or transducer scaling. Deskew interpolates between samples. These settings never change the hardware. Averaging and envelopes require consecutive triggered frames.
 - **Reference** holds the original voltages. Expressions use physical channel names, such as `CH3 - REF3`, and run over the whole record. `delay(CH3, 20ns)` uses linear interpolation. Missing data and division by zero leave gaps.
 - **Open as reference** loads an independent JSON session or CSV while acquisition continues. Compare keeps this file across runs until **Remove**. Choose channels separately. The left plot keeps the workspace view; the right shows raw input volts against a dashed reference, just the reference, or signal minus reference. Drag on either plot to select, click for a shared cursor, Shift-drag to pan and use the wheel to zoom.

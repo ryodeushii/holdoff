@@ -323,6 +323,7 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 	const stats = node("#stats");
 	stats.textContent = "";
 	let preview: Settings | undefined;
+	let autosetFrame: Frame | undefined;
 	function paintLatest() {
 		pending = 0;
 		deck.latest(offline, matchedFrame);
@@ -351,6 +352,12 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 			time: performance.timeOrigin + now,
 			sequence: ++frames,
 		};
+		// Probe a proposal without evicting the user's stopped capture or history.
+		if (action === "autoset" && displayed) {
+			autosetFrame = decodeFrame(record);
+			session.abort();
+			return;
+		}
 		deck.push(record, storage.retention);
 		const monitor = running && baseline.armed();
 		if (condition || monitor) {
@@ -487,7 +494,8 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 			report(message, "Stopped");
 			if (action === "autoset" && frames) {
 				flush();
-				if (displayed) preview = suggest(displayed, s);
+				const sample = autosetFrame ?? displayed;
+				if (sample) preview = suggest(sample, s);
 			}
 		}
 	} catch (error) {

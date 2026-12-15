@@ -168,8 +168,7 @@ button[aria-pressed="true"] kbd {
 main:not([hidden]) {
 	display: flex;
 	flex-direction: column;
-	height: calc(100dvh - 60px);
-	min-height: 520px;
+	min-height: max(520px, 100dvh - 60px);
 }
 .bar {
 	height: 56px;
@@ -621,8 +620,7 @@ body[data-mode="compare"] .xy {
 #record:not([hidden]) {
 	display: flex;
 	flex-direction: column;
-	flex: 1;
-	min-height: 0;
+	flex: 1 0 auto;
 }
 header small {
 	color: var(--muted);
@@ -1166,6 +1164,7 @@ body:not([data-mode="bench"]) .readout {
 }
 body:not([data-mode="bench"]) #record .work {
 	min-height: 470px;
+	flex-basis: 470px;
 }
 body[data-mode="bench"] #record .work:has(th:nth-child(5):not([hidden])) {
 	grid-template-columns: minmax(0, 1fr) min(44vw, 435px);

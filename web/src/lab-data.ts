@@ -339,10 +339,36 @@ export function captureContext(frame: Frame) {
 	return { setup: frame.setup, time: undefined };
 }
 
-type Point = { ordinal: number; name: string; time?: number; value?: number };
+export type TrendFrameIdentity = {
+	ordinal: number;
+	name: string;
+	time?: number;
+};
+type ResolvedPoint = TrendFrameIdentity & Reading;
+export type TrendPoint =
+	| ResolvedPoint
+	| (TrendFrameIdentity & {
+			value: undefined;
+			count: undefined;
+	  });
+
+export type TrendSummary = {
+	count: number;
+	min: ResolvedPoint;
+	max: ResolvedPoint;
+	mean: number;
+	deviation: number;
+	outliers: ReadonlySet<TrendPoint>;
+};
+
+function quantile(sorted: readonly number[], fraction: number) {
+	const index = (sorted.length - 1) * fraction;
+	const i = Math.floor(index);
+	return sorted[i] + (sorted[Math.ceil(index)] - sorted[i]) * (index - i);
+}
 
 export class FrameStats {
-	readonly points: Point[] = [];
+	readonly points: TrendPoint[] = [];
 	private scope = "";
 	private seen = new WeakSet<Frame | DataView>();
 	private captures = new Set<string>();
@@ -360,7 +386,12 @@ export class FrameStats {
 		this.ordinal = 0;
 	}
 
-	add(frame: Frame, scope: string, value: number | undefined, time?: number) {
+	add(
+		frame: Frame,
+		scope: string,
+		reading: Reading | undefined,
+		time?: number,
+	) {
 		if (scope !== this.scope) {
 			this.clear();
 			this.scope = scope;
@@ -382,24 +413,118 @@ export class FrameStats {
 			ordinal: ++this.ordinal,
 			name: frame.name,
 			time,
-			value,
+			...(reading && Number.isFinite(reading.value)
+				? reading
+				: { value: undefined, count: undefined }),
 		});
 		return true;
 	}
 
-	summary() {
+	summary(metric: Metric) {
 		const result = new Summary();
-		for (const p of this.points) if (p.value !== undefined) result.add(p.value);
-		return result.count
-			? {
-					count: result.count,
-					min: result.min,
-					max: result.max,
-					mean: result.mean,
-					deviation: Math.sqrt(Math.max(0, result.m2 / result.count)),
-				}
-			: undefined;
+		let min: ResolvedPoint | undefined;
+		let max: ResolvedPoint | undefined;
+		const values: number[] = [];
+		for (const p of this.points) {
+			if (p.value === undefined) continue;
+			result.add(p.value);
+			if (!min || p.value < min.value) min = p;
+			if (!max || p.value > max.value) max = p;
+			if (metric !== "phase") values.push(p.value);
+		}
+		if (!min || !max) return;
+		const outliers = new Set<TrendPoint>();
+		if (values.length >= 4 && min.value !== max.value) {
+			values.sort((a, b) => a - b);
+			const q1 = quantile(values, 0.25);
+			const q3 = quantile(values, 0.75);
+			const whisker = 1.5 * (q3 - q1);
+			for (const p of this.points) {
+				if (
+					p.value !== undefined &&
+					(p.value < q1 - whisker || p.value > q3 + whisker)
+				)
+					outliers.add(p);
+			}
+		}
+		return {
+			count: result.count,
+			min,
+			max,
+			mean: result.mean,
+			deviation: Math.sqrt(Math.max(0, result.m2 / result.count)),
+			outliers,
+		} satisfies TrendSummary;
 	}
+}
+
+export function trendLabel(
+	point: TrendPoint,
+	summary: TrendSummary | undefined,
+) {
+	if (point.value === undefined) return "Unresolved";
+	const outlier = summary?.outliers.has(point);
+	if (point === summary?.min && point === summary.max)
+		return "Minimum and maximum";
+	if (point === summary?.min) return outlier ? "Minimum; Outlier" : "Minimum";
+	if (point === summary?.max) return outlier ? "Maximum; Outlier" : "Maximum";
+	return outlier ? "Outlier" : undefined;
+}
+
+export function captureUtc({ time }: TrendFrameIdentity) {
+	return time === undefined ? undefined : new Date(time).toISOString();
+}
+
+export type TrendAxis = { first: number; last: number; origin?: number };
+
+export function trendAxis(points: readonly TrendPoint[]): TrendAxis {
+	let earliest = Infinity;
+	let latest = -Infinity;
+	for (const { time } of points) {
+		if (time === undefined) {
+			earliest = Infinity;
+			break;
+		}
+		earliest = Math.min(earliest, time);
+		latest = Math.max(latest, time);
+	}
+	if (earliest < latest)
+		return { first: 0, last: (latest - earliest) / 1000, origin: earliest };
+	return {
+		first: points[0]?.ordinal ?? 0,
+		last: points.at(-1)?.ordinal ?? 0,
+	};
+}
+
+export function trendRows(
+	points: readonly TrendPoint[],
+	metric: Metric,
+	unit: string,
+	summary: TrendSummary | undefined,
+) {
+	return points.map((point) => [
+		"trend",
+		metric,
+		point.value,
+		unit,
+		point.count,
+		point.ordinal,
+		point.name,
+		captureUtc(point),
+		trendLabel(point, summary),
+	]);
+}
+
+function csvField(value: string | number | undefined) {
+	if (typeof value !== "string") return value ?? "";
+	const safe = /^\s*[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
+	return `"${safe.replaceAll('"', '""')}"`;
+}
+
+export function measurementCsv(
+	rows: readonly (readonly (string | number | undefined)[])[],
+) {
+	return `section,field,value,unit,event_count,observed_frame,record,capture_utc,evidence\r\n${rows.map((row) => Array.from({ length: 9 }, (_, i) => csvField(row[i])).join(",")).join("\r\n")}\r\n`;
 }
 
 export function histogram(values: number[], bins = 12) {

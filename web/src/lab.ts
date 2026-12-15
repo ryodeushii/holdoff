@@ -1,13 +1,22 @@
 import {
 	captureContext,
+	captureUtc,
 	FrameStats,
 	histogram,
 	type LabReadings,
 	type Mask,
 	type MaskResult,
 	measureLab,
+	measurementCsv,
 	metrics,
+	type TrendAxis,
+	type TrendFrameIdentity,
+	type TrendPoint,
+	type TrendSummary,
 	testMask,
+	trendAxis,
+	trendLabel,
+	trendRows,
 } from "./lab-data.ts";
 import type { Frame } from "./record.ts";
 import "./lab.css";
@@ -18,10 +27,11 @@ const method = [
 	"Means use complete events within contiguous data. Rise and fall need at least one sample interval; pulse widths need two. Period uses complete rising-to-rising cycles. Slew divides the 10–90% swing by mean transition time. Overshoot is the largest peak above a settled upper level, as a percentage of the swing. A high pulse needs three consecutive samples within 2% of the upper level (relative to swing).",
 	"Delay is input minus reference at the rising 50% points. One isolated pair can give delay only. For periodic signals, matching uses the nearest edges on the shared timebase with similar, stable periods. Phase is negative for a lag and wrapped to ±180°. Delay is ambiguous beyond half a cycle; neither estimate corrects probe or channel skew.",
 	"The forbidden mask includes its boundary. A pass requires coverage of the entire rectangle in the gate with finite samples. Mask tests use straight lines between samples and cannot establish what happened between those samples or between frames.",
-	"Statistics use one estimate per displayed frame, not every acquired frame. Missing estimates are excluded from summaries and the histogram. Trend points are not connected across frames.",
+	"Statistics use one estimate per displayed frame, not every acquired frame. Missing estimates are excluded from summaries and plots. Separate frames are not connected. Observed frame numbers count first sightings since the statistics started; they are not recording indices.",
+	"Extremes identify the first observed frame at each limit. With at least four resolved estimates, outliers are values strictly beyond either quartile by more than 1.5 times the interquartile range. Quartiles are linearly interpolated. This is a screening rule, not a pass/fail limit; it does not apply to wrapped phase.",
 ];
 
-const fmt = (n: number) => String(Number(n.toPrecision(4)));
+const fmt = (n: number) => String(Number(n.toPrecision(7)));
 const x0 = 76;
 const x1 = 292;
 const y0 = 12;
@@ -38,14 +48,17 @@ function axes(
 		x[0] === x[1]
 			? `<text x="${center}" y="113" text-anchor="middle">${fmt(x[0])}</text>`
 			: `<text x="${x0}" y="113">${fmt(x[0])}</text><text x="${x1}" y="113" text-anchor="end">${fmt(x[1])}</text>`;
+	const centerY = (y0 + y1) / 2;
 	const yticks =
 		y[0] === y[1]
-			? [[y[0], (y0 + y1) / 2]]
+			? [[y[0], centerY]]
 			: [
 					[y[0], y1],
+					[(y[0] + y[1]) / 2, centerY],
 					[y[1], y0],
 				];
-	return `<path class="lab-axis" d="M${x0} ${y0}V${y1}H${x1}"/>
+	return `<path class="lab-gridline" d="M${x0} ${centerY}H${x1}"/>
+		<path class="lab-axis" d="M${x0} ${y0}V${y1}H${x1}"/>
 		<text x="${center}" y="130" text-anchor="middle">${xlabel}</text>
 		<text x="12" y="54" text-anchor="middle" transform="rotate(-90 12 54)">${ylabel}</text>
 		${xticks}
@@ -59,46 +72,51 @@ function chart(host: HTMLElement, label: string, content: string) {
 function plotStats(
 	trend: HTMLElement,
 	distribution: HTMLElement,
-	stats: FrameStats,
+	points: readonly TrendPoint[],
+	summary: TrendSummary | undefined,
 	unit: string,
+	axis: TrendAxis,
 ) {
-	const known = stats.points.flatMap((p) =>
-		p.value === undefined ? [] : [{ ...p, value: p.value }],
-	);
-	const bins = histogram(known.map((p) => p.value));
-	if (!bins) {
+	if (!summary) {
 		trend.textContent = distribution.textContent = "No resolved estimates yet.";
 		return;
 	}
-	const timed = stats.points.every((p) => p.time !== undefined);
-	const domain = stats.points.map((p) => (timed ? (p.time ?? 0) : p.ordinal));
-	const first = Math.min(...domain);
-	const last = Math.max(...domain);
-	const horizontal = (v: number) =>
-		first === last
-			? (x0 + x1) / 2
-			: x0 + ((v - first) / (last - first)) * (x1 - x0);
-	const vertical = (v: number) =>
-		bins.min === bins.max
-			? (y0 + y1) / 2
-			: y1 - ((v - bins.min) / (bins.max - bins.min)) * (y1 - y0);
-	const timeAxis = timed ? "Capture time since first (s)" : "Observed frame";
+	const { first, last, origin } = axis;
+	const min = summary.min.value;
+	const max = summary.max.value;
+	const values: number[] = [];
+	let dots = "";
+	let marks = "";
+	for (const point of points) {
+		if (point.value === undefined) continue;
+		values.push(point.value);
+		const position =
+			origin !== undefined && point.time !== undefined
+				? (point.time - origin) / 1000
+				: point.ordinal;
+		const x =
+			first === last
+				? (x0 + x1) / 2
+				: x0 + ((position - first) / (last - first)) * (x1 - x0);
+		const y =
+			min === max
+				? (y0 + y1) / 2
+				: y1 - ((point.value - min) / (max - min)) * (y1 - y0);
+		dots += `<circle class="lab-mark" cx="${x}" cy="${y}" r="2.25"/>`;
+		if (summary.outliers.has(point))
+			marks += `<path class="lab-outlier-mark" d="M${x} ${y - 5}l5 5 -5 5 -5 -5Z"/>`;
+		if (point === summary.min || point === summary.max)
+			marks += `<rect class="lab-extreme-mark" x="${x - 6}" y="${y - 6}" width="12" height="12"/>`;
+	}
+	const timeAxis =
+		origin !== undefined ? "Elapsed capture time (s)" : "Observed frame";
 	chart(
 		trend,
-		`${known.length} observations; range ${fmt(bins.min)} to ${fmt(bins.max)} ${unit}. Horizontal axis: ${timeAxis}.`,
-		axes(
-			timed ? [0, (last - first) / 1000] : [first, last],
-			[bins.min, bins.max],
-			timeAxis,
-			unit,
-		) +
-			known
-				.map(
-					(p) =>
-						`<circle class="lab-mark" cx="${horizontal(timed ? (p.time ?? 0) : p.ordinal)}" cy="${vertical(p.value)}" r="2.5"/>`,
-				)
-				.join(""),
+		`${summary.count} resolved frames; ${points.length - summary.count} unresolved. Range ${fmt(min)} to ${fmt(max)} ${unit}. Horizontal axis: ${timeAxis}.`,
+		axes([first, last], [min, max], timeAxis, unit) + dots + marks,
 	);
+	const bins = histogram(values);
+	if (!bins) return;
 	const peak = Math.max(...bins.counts);
 	const width = bins.min === bins.max ? 16 : (x1 - x0) / bins.counts.length;
 	const left = bins.min === bins.max ? (x0 + x1 - width) / 2 : x0;
@@ -110,7 +128,7 @@ function plotStats(
 		.join("");
 	chart(
 		distribution,
-		`${known.length} observations in ${bins.counts.length} bins; range ${fmt(bins.min)} to ${fmt(bins.max)} ${unit}. Counts: ${bins.counts.join(", ")}.`,
+		`${summary.count} observations in ${bins.counts.length} bins; range ${fmt(bins.min)} to ${fmt(bins.max)} ${unit}. Counts: ${bins.counts.join(", ")}.`,
 		axes([bins.min, bins.max], [0, peak], `Value (${unit})`, "Frames") + bars,
 	);
 }
@@ -128,10 +146,16 @@ function download(text: string, kind: "txt" | "csv") {
 	setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function csvField(value: string | number | undefined) {
-	if (typeof value !== "string") return value ?? "";
-	const safe = /^\s*[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
-	return `"${safe.replaceAll('"', '""')}"`;
+type OpenTrendFrame = (frame: TrendFrameIdentity & { time: number }) => void;
+
+function frameEvidence(
+	points: readonly TrendPoint[],
+	summary: TrendSummary | undefined,
+) {
+	return points.flatMap((point) => {
+		const evidence = trendLabel(point, summary);
+		return point.value !== undefined && evidence ? [{ point, evidence }] : [];
+	});
 }
 
 type View = {
@@ -146,6 +170,7 @@ type View = {
 export function lab(
 	root: HTMLElement,
 	select: (start: number, end: number) => void,
+	openTrendFrame?: OpenTrendFrame,
 ) {
 	root.classList.add("measurement-lab");
 	root.innerHTML = `
@@ -168,8 +193,20 @@ export function lab(
 			</div>
 			<p class="lab-note" data-lab="stats-note">No frames observed.</p>
 			<div class="lab-plots">
-				<figure><figcaption>Trend</figcaption><div data-lab="trend"></div></figure>
+				<figure>
+					<figcaption>Trend</figcaption>
+					<div data-lab="trend"></div>
+					<p class="lab-note" data-lab="trend-key" hidden><span></span> Extreme <span class="lab-outlier-key" data-lab="outlier-key"></span> <span data-lab="outlier-text">IQR outlier</span></p>
+					<p class="lab-note" data-lab="trend-origin" hidden></p>
+				</figure>
 				<figure><figcaption>Histogram</figcaption><div data-lab="histogram"></div></figure>
+			</div>
+			<div class="lab-evidence" data-lab="evidence" hidden>
+				<table>
+					<caption>Frame evidence</caption>
+					<thead><tr><th scope="col">Finding</th><th scope="col">Estimate</th><th scope="col">Source frame</th></tr></thead>
+					<tbody data-lab="evidence-rows"></tbody>
+				</table>
 			</div>
 		</details>
 		<details data-lab="mask">
@@ -205,7 +242,13 @@ export function lab(
 	const statisticPanel = node<HTMLDetailsElement>("statistics");
 	const statsNote = node("stats-note");
 	const trend = node("trend");
+	const trendKey = node("trend-key");
+	const outlierKey = node("outlier-key");
+	const outlierText = node("outlier-text");
+	const trendOrigin = node("trend-origin");
 	const distribution = node("histogram");
+	const evidencePanel = node("evidence");
+	const evidenceRows = node<HTMLTableSectionElement>("evidence-rows");
 	const gate = node("gate");
 	const clear = node<HTMLButtonElement>("clear");
 	const report = node<HTMLButtonElement>("report");
@@ -226,6 +269,7 @@ export function lab(
 	let channels = "";
 	let mask: Mask | undefined;
 	let verdict: MaskResult | undefined;
+	let displayedEvidence: { point: TrendPoint; evidence: string }[] = [];
 
 	function options(ids: number[]) {
 		const previous = input.value;
@@ -251,17 +295,61 @@ export function lab(
 	function renderStats() {
 		clear.disabled = !stats.points.length;
 		if (!statisticPanel.open) return;
-		const unit = metrics[statistic.selectedIndex][2];
-		const s = stats.summary();
+		const [metric, , unit] = metrics[statistic.selectedIndex];
+		const s = stats.summary(metric);
 		const seen = stats.points.length;
 		const samples = `${s?.count ?? 0}/${seen} resolved · rolling ${stats.capacity} displayed frames`;
 		// Linear mean and deviation are misleading across the phase wrap.
-		statsNote.textContent = !s
-			? samples
-			: statistic.value === "phase"
-				? `${samples} · ${fmt(s.min)} to ${fmt(s.max)} ${unit} (wrapped)`
-				: `${samples} · Mean ${fmt(s.mean)} ${unit} · σ ${fmt(s.deviation)} ${unit} · ${fmt(s.min)} to ${fmt(s.max)} ${unit}`;
-		plotStats(trend, distribution, stats, unit);
+		statsNote.textContent = seen ? samples : "No frames observed.";
+		if (s && metric === "phase")
+			statsNote.textContent +=
+				" · Wrapped phase; outlier screening does not apply.";
+		else if (s)
+			statsNote.textContent += ` · Mean ${fmt(s.mean)} ${unit} · σ ${fmt(s.deviation)} ${unit} · ${s.count < 4 ? "Outlier screening needs four estimates" : `${s.outliers.size} IQR outliers`}`;
+		const axis = trendAxis(stats.points);
+		plotStats(trend, distribution, stats.points, s, unit, axis);
+		trendKey.hidden = !s;
+		outlierKey.hidden = outlierText.hidden = !s?.outliers.size;
+		trendOrigin.hidden = !s || axis.origin === undefined;
+		trendOrigin.textContent =
+			axis.origin === undefined
+				? ""
+				: `0 s = ${new Date(axis.origin).toISOString()}`;
+		evidencePanel.hidden = !s;
+		const findings = frameEvidence(stats.points, s);
+		if (
+			findings.length === displayedEvidence.length &&
+			findings.every(
+				({ point, evidence }, i) =>
+					point === displayedEvidence[i].point &&
+					evidence === displayedEvidence[i].evidence,
+			)
+		)
+			return;
+		displayedEvidence = findings;
+		evidenceRows.replaceChildren();
+		for (const { point, evidence } of findings) {
+			const row = evidenceRows.insertRow();
+			row.insertCell().textContent = evidence;
+			row.insertCell().textContent = `${fmt(point.value)} ${unit} · n=${point.count}`;
+			const source = row.insertCell();
+			const { ordinal, name, time } = point;
+			const label = `${name || "Unnamed record"} · observed #${ordinal}`;
+			if (time !== undefined && openTrendFrame) {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.textContent = label;
+				button.setAttribute("aria-label", `Open ${label}`);
+				button.onclick = () => openTrendFrame({ ordinal, name, time });
+				source.append(button);
+			} else source.append(label);
+			const utc = captureUtc(point);
+			if (utc) {
+				const stamp = document.createElement("time");
+				stamp.dateTime = stamp.textContent = utc;
+				source.append(stamp);
+			}
+		}
 	}
 
 	function renderMask() {
@@ -349,7 +437,7 @@ export function lab(
 		const observed = stats.add(
 			frame,
 			scope,
-			current[metrics[statistic.selectedIndex][0]]?.value,
+			current[metrics[statistic.selectedIndex][0]],
 			time,
 		);
 		gate.textContent = `${fmt(start * frame.us)}–${fmt(end * frame.us)} µs · ${end - start} samples · ${fmt(frame.us)} µs/sample`;
@@ -419,28 +507,15 @@ export function lab(
 				units,
 				current[key]?.count,
 			]);
-		for (const p of stats.points)
-			rows.push([
-				"trend",
-				metric,
-				p.value,
-				unit,
-				undefined,
-				p.ordinal,
-				p.name,
-				p.time === undefined ? undefined : new Date(p.time).toISOString(),
-			]);
+		const s = stats.summary(metric);
 		if (kind === "csv") {
-			download(
-				`section,field,value,unit,event_count,observed_frame,record,capture_utc\r\n${rows.map((row) => Array.from({ length: 8 }, (_, i) => csvField(row[i])).join(",")).join("\r\n")}\r\n`,
-				kind,
-			);
+			rows.push(...trendRows(stats.points, metric, unit, s));
+			download(measurementCsv(rows), kind);
 			return;
 		}
-		const s = stats.summary();
 		const summary = !s
-			? "No resolved frame estimates."
-			: `${s.count}/${stats.points.length} resolved; min ${s.min} ${unit}; max ${s.max} ${unit}${metric === "phase" ? " (wrapped)" : `; mean ${s.mean} ${unit}; population σ ${s.deviation} ${unit}`}.`;
+			? `${stats.points.length} observed; no resolved frame estimates.`
+			: `${s.count}/${stats.points.length} resolved${metric === "phase" ? "; wrapped phase" : `; mean ${s.mean} ${unit}; population σ ${s.deviation} ${unit}; ${s.outliers.size} IQR outliers`}.`;
 		download(
 			[
 				"Hantek measurement report",
@@ -455,6 +530,10 @@ export function lab(
 				"",
 				`Frame statistics — ${title}`,
 				summary,
+				...frameEvidence(stats.points, s).map(({ point, evidence }) => {
+					const utc = captureUtc(point);
+					return `${evidence}: ${point.value} ${unit} (n=${point.count}) · ${point.name || "Unnamed record"} · observed #${point.ordinal}${utc ? ` · ${utc}` : ""}`;
+				}),
 				"",
 				"Methods and limitations",
 				...method,

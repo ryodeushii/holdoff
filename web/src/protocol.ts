@@ -1,4 +1,4 @@
-import type { Decoded } from "./decode.ts";
+import type { Decoded, decodeSpi } from "./decode.ts";
 
 const hex = (value: number, digits = 2) =>
 	`0x${value.toString(16).toUpperCase().padStart(digits, "0")}`;
@@ -30,6 +30,111 @@ function* edges(
 		previous = bit;
 		yield { at, bit };
 	}
+}
+
+type SignalRole = "RX" | "SCLK" | "MOSI" | "MISO" | "CS";
+type BitSignal = [role: SignalRole, samples: Float64Array];
+
+interface BitDecision {
+	label: string;
+	index: number;
+	readings: { value: number; logic: number }[];
+}
+
+export interface BitInspection {
+	threshold: number;
+	samplesPerBit: number;
+	edge?: "rising" | "falling";
+	roles: SignalRole[];
+	bits: BitDecision[];
+}
+
+function coversRange(samples: Float64Array, start: number, end: number) {
+	for (let i = start; i < end; ++i) {
+		if (!Number.isFinite(samples[i])) return false;
+	}
+	return true;
+}
+
+function bitDecision(
+	label: string,
+	index: number,
+	threshold: number,
+	signals: BitSignal[],
+): BitDecision {
+	return {
+		label,
+		index,
+		readings: signals.map(([, samples]) => ({
+			value: samples[index],
+			logic: logic(samples, index, threshold),
+		})),
+	};
+}
+
+// Inspect an already-decoded row using the same sample indices as decodeUart.
+export function inspectUart(
+	rx: Float64Array,
+	row: Decoded,
+	threshold: number,
+	samplesPerBit: number,
+): BitInspection | undefined {
+	if (!coversRange(rx, row.start, row.end)) return;
+	const signals: BitSignal[] = [["RX", rx]];
+	const bits = Array.from({ length: 10 }, (_, i) =>
+		bitDecision(
+			i === 0 ? "Start" : i === 9 ? "Stop" : `Bit ${i - 1}`,
+			row.start + Math.floor((i + 0.5) * samplesPerBit),
+			threshold,
+			signals,
+		),
+	);
+	return { threshold, samplesPerBit, roles: ["RX"], bits };
+}
+
+// The decoder established byte alignment. Inspect only the eight edges it used.
+export function inspectSpi(
+	clock: Float64Array,
+	row: Decoded,
+	threshold: number,
+	{ mosi, miso, cs, mode, lsb }: Parameters<typeof decodeSpi>[4],
+): BitInspection | undefined {
+	const signals: BitSignal[] = [["SCLK", clock]];
+	if (mosi) signals.push(["MOSI", mosi]);
+	if (miso) signals.push(["MISO", miso]);
+	if (cs) signals.push(["CS", cs]);
+	if (
+		!Number.isFinite(clock[row.start - 1]) ||
+		signals.some(([, samples]) => !coversRange(samples, row.start, row.end))
+	)
+		return;
+	const idle = mode >> 1;
+	const sampleLevel = mode & 1 ? idle : 1 - idle;
+	const bits: BitDecision[] = [];
+	for (const { at, bit } of edges(clock, row.start - 1, row.end, threshold)) {
+		if (bit !== sampleLevel) continue;
+		bits.push(
+			bitDecision(
+				`Bit ${lsb ? bits.length : 7 - bits.length}`,
+				at,
+				threshold,
+				signals,
+			),
+		);
+	}
+	if (
+		bits.length !== 8 ||
+		bits[0].index !== row.start ||
+		bits[7].index !== row.end - 1
+	)
+		return;
+	return {
+		threshold,
+		samplesPerBit: (bits[7].index - bits[0].index) / 7,
+		edge: sampleLevel ? "rising" : "falling",
+		roles: signals.map(([role]) => role),
+		bits,
+	};
 }
 
 export function decodePwm(

@@ -31,7 +31,12 @@ export function selectInterval(start: number, end: number) {
 }
 const analysis = createAnalysis(node("#analysis"), selectInterval);
 const labRoot = node("#lab");
-const advanced = lab(labRoot, selectInterval);
+type Evidence = { name: string; time: number };
+let openEvidence: (point: Evidence) => void;
+export function bindEvidence(open: (point: Evidence) => void) {
+	openEvidence = open;
+}
+const advanced = lab(labRoot, selectInterval, (point) => openEvidence(point));
 const notes = annotations(selectInterval, draw);
 const table = readings(node("#metrics"));
 const snap = node<HTMLSelectElement>("#snap");
