@@ -104,7 +104,7 @@ For response measurements, choose 4–32 minimum measured cycles. This sets the 
 
 **Save sweep** includes the plan, requested levels, completed points, captured ADC data and latest repeat. **Open sweep** restores results without changing the draft or sending USB commands. Older summary files have no ADC data. A partial run stays partial.
 
-[CH3 loopback checks](docs/hardware.md#arbitrary-playback-and-stepped-sweeps) cover arbitrary playback, a five-point sweep and cancellation. Two-channel gain and phase still need a common-source check. Start with low amplitude and check the output before connecting a sensitive load.
+[CH3 loopback checks](docs/hardware.md#arbitrary-playback-and-stepped-sweeps) cover arbitrary playback, a five-point sweep and cancellation. A [shared-source sweep](docs/hardware.md#shared-source-on-ch3-and-ch4) found frequency-dependent differences between the two paths. Measure a baseline with your wiring before interpreting small gain or phase changes. Start with low amplitude and check the output before connecting a sensitive load.
 
 ### Acquisition controls
 

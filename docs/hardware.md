@@ -173,6 +173,22 @@ CH4 had no matching return. The app flagged all five points and withheld gain an
 
 With generator OUT on CH3 and the independent calibration square on CH4, a linear sweep (1 Vpp sine, zero offset, 100 ms settling, eight cycles minimum) measured 1.023, 1.022 and 1.022 Vpp on CH3 at 2, 4 and 6 kHz respectively. All three points withheld gain and phase. At 4 kHz the original and repeat both fit 4,096 samples at 800 ns nominal spacing (13.1 cycles). Saving, opening and re-exporting preserved every parsed field, including ADC data. Cancelling a fresh run before its first completed point left CH3 at 17 mVpp and CH4 at 1 kHz. This checks rejection of an unrelated signal, not the accuracy of transfer measurements.
 
+### Shared source on CH3 and CH4
+
+Generator OUT fed both inputs through a DIY split. Both used 0.2 V/div, DC, ×1, zero position 128 and no bandwidth limit. After a 1–2 kHz pilot the browser ran 17 logarithmic steps at 1 Vpp sine, zero DC offset, 100 ms settling and at least 16 cycles per capture. All points returned fits without warnings. Selected results from the main sweep:
+
+| Frequency | CH3 Vpp | CH4 Vpp | CH4 / CH3 (dB) | CH4 relative phase (°) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 kHz | 1.022 | 1.038 | +0.1414 | +0.022 |
+| 10 kHz | 1.020 | 1.038 | +0.1485 | +0.112 |
+| 100 kHz | 1.024 | 1.049 | +0.2054 | +0.208 |
+| 1 MHz | 1.018 | 1.046 | +0.2388 | +0.565 |
+| 3.162278 MHz | 0.8444 | 0.8825 | +0.3833 | +1.562 |
+| 5.623413 MHz | 0.6304 | 0.6750 | +0.5945 | +1.935 |
+| 10 MHz | 0.3926 | 0.4364 | +0.9193 | +1.778 |
+
+Before and after the sweep, separate Auto captures showed 17 mVpp on each input with no resolved frequency. The gain ratio includes both signal paths. The two amplitudes fell together at high frequencies, and phase did not scale linearly with frequency. Neither a fixed channel delay nor an absolute bandwidth follows from this test. Swap the two branches at the scope inputs and repeat with the same settings before estimating channel mismatch. No correction applied.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.
