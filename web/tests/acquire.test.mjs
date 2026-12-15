@@ -169,7 +169,7 @@ test("1 GS/s routes CH3 into all converters and uses single-mode calibration", a
 	assert.deepEqual(reg(0x3b), [4, 4]);
 	assert.deepEqual(reg(0x2b), [0x55, 5]);
 	assert.deepEqual(command(f, 18), [18, 0, 16, 0, 3, 0]);
-	assert.equal(command(f, 7)[18], 149);
+	assert.equal(command(f, 7)[18], 152);
 	assert.deepEqual(
 		command(f, 30).slice(2, 10),
 		[234, 3, 234, 3, 234, 3, 234, 3],
@@ -178,7 +178,7 @@ test("1 GS/s routes CH3 into all converters and uses single-mode calibration", a
 	assert.deepEqual(f.commands[pos], [2, 0, 29, 12]);
 	assert.equal(intervalUs(s), 0.001);
 	const [ch3] = decode(f.frames[0].frame, s, true);
-	assert.ok(Math.abs(ch3[1] - ch3[0] - (21 * 0.2) / 21.1) < 1e-10);
+	assert.ok(Math.abs(ch3[1] - ch3[0] - (21 * 0.2) / 24.15) < 1e-10);
 	assert.equal(
 		new DataView(Uint8Array.from(command(f, 16)).buffer).getUint32(2, true),
 		298,
@@ -210,8 +210,8 @@ test("500 MS/s packs nonadjacent CH1 and CH4 with independent ranges and positio
 	assert.equal(amp.getUint32(22, true), 78 * 14);
 	assert.equal(intervalUs(s), 0.002);
 	const [a, b] = decode(f.frames[0].frame, s, true);
-	assert.ok(Math.abs(a[1] - a[0] - 22 / 21.6) < 1e-10);
-	assert.ok(Math.abs(b[1] - b[0] - 11 / 21.6) < 1e-10);
+	assert.ok(Math.abs(a[1] - a[0] - 22 / 24.15) < 1e-10);
+	assert.ok(Math.abs(b[1] - b[0] - 11 / 24.15) < 1e-10);
 });
 test("500 MS/s on CH2 alone uses dual mode but reads one packed lane", async () => {
 	const s = {
@@ -226,6 +226,31 @@ test("500 MS/s on CH2 alone uses dual mode but reads one packed lane", async () 
 	assert.deepEqual(command(f, 18), [18, 0, 9, 0, 2, 1]);
 	assert.equal(command(f, 30)[2], 243);
 	assert.equal(intervalUs(s), 0.002);
+});
+test("CH4 compensation step stays within 2% of the quad baseline across fast modes", () => {
+	const swings = [];
+	for (const [timeUs, paired, step] of [
+		[1, false, 103],
+		[0.5, false, 104],
+		[0.5, true, 105],
+		[0.25, false, 103],
+	]) {
+		const s = {
+			...defaults,
+			timeUs,
+			channels: defaults.channels.map((c, i) => ({
+				...c,
+				enabled: i === 3 || (paired && i === 2),
+			})),
+		};
+		const stride = paired ? 2 : 1;
+		const raw = new DataView(new ArrayBuffer(stride * s.samples));
+		raw.setUint8(stride - 1, 128);
+		raw.setUint8(2 * stride - 1, 128 + step);
+		const v = decode(raw, s, true).at(-1);
+		swings.push(v[1] - v[0]);
+	}
+	for (const swing of swings) assert.ok(Math.abs(swing / swings[0] - 1) < 0.02);
 });
 test("incompatible input counts cannot arm or silently fall back", async () => {
 	const f = fixture();

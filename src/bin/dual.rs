@@ -25,7 +25,9 @@ fn profile() -> Result<Config> {
 fn adc_profile(timebase: TimeBase, slot: u8) -> Result<String> {
     let k = 1u8 << slot;
     let gain = p::spi_write(p::SpiChip::Adc, 0x55, p::adc_gain_register(100, k));
-    let counts = hantek6xx4_lib::counts_per_div(k);
+    // On V1.00/E005 the same CH4 step spans 103–105 codes in all modes.
+    // The driver's interleaved factors were measured on a 6254BC, not this board.
+    let counts = hantek6xx4_lib::counts_per_div(4);
     let mut zero = Vec::new();
     for index in 0..VoltsPerDiv::COUNT {
         let range = VoltsPerDiv::from_index(index)?;

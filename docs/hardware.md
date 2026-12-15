@@ -61,6 +61,23 @@ On the repaired V1.00/E005 unit, four enabled inputs at 16,384 samples each fill
 
 For a full RAM transfer only, start at `(end + 8) & 0xfff8` for both triggered and untriggered records. With CH4 rising-edge Normal and with Auto on idle CH3, each complete CH4 half-period was within one sample of 500 µs at 200 µs/div, 500 µs/div and 10 ms/div. Measured frequency was 999.9–1,000.0 Hz. At the slowest setting the record covered 655.36 ms. Auto still excludes the first 16 slots when no edge fired. These checks do not establish timing accuracy on other FPGA revisions or absolute voltage calibration.
 
+## Fast acquisition on V1.00/E005
+
+With CH3 connected to generator OUT at 0.2 V/div and CH4 to compensation at 0.5 V/div (DC, ×1), all 12 CH3 sine records and four CH4 edge records triggered. Each record contained 16,384 samples per enabled input. The generator requested 1 Vpp, zero offset. Periods below come from a linear fit to rising crossing indices. CH4 step size is the difference of the mean raw codes in sample ranges [9400, 16000) and [100, 7000).
+
+| Nominal rate per input | Inputs during sine test | Samples/cycle at 1 MHz | 5 MHz | 10 MHz | CH4 step (codes) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 250 MS/s | CH3 | 249.94 | 49.99 | 24.99 | 102.99 |
+| 500 MS/s | CH3 | 499.86 | 99.97 | 49.99 | 104.08 |
+| 500 MS/s | CH3 + CH4 | 499.89 | 99.97 | 49.99 | 104.82 |
+| 1 GS/s | CH3 | 999.65 | 199.95 | 99.97 | 102.94 |
+
+For the CH4 test, CH4 replaced CH3 in single-input captures. The 6254BC driver estimates of 21.6 and 21.1 counts/div made the fast modes report a 2.41–2.45 V step instead of the quad baseline of 2.13 V. The web profile now uses the same 24.15 counts/div estimate for all modes, retaining separate hardware trims and zero positions. Reprocessing the same raw steps gives 2.13–2.17 V. Previously exported JSON sessions retain their original decoded voltages.
+
+At 1 MHz the fitted CH3 amplitudes using the common scale were 1.045–1.066 Vpp. A residual lane bias remains: at 500 MS/s the means of the four sample-index classes modulo four on the CH4 high plateau differed by up to 40 mV. CH4 first crossed 1 V about 188–204 ns before the nominal center marker at a 0.5 V rising threshold. Do not treat T as a measured crossing.
+
+Four fresh CH4 captures with the corrected build all triggered. In table order, the measured steps were 2.132, 2.149, 2.166 and 2.131 V. After output stopped, CH3 measured 17 mVpp and CH4 measured 1 kHz at 50% duty with the default settings. These checks do not establish absolute timebase accuracy, input bandwidth, interleaving skew or voltage calibration across all ranges and inputs. Use independent instruments for those checks.
+
 ## Generator waveform checks
 
 ### Expanded generator range

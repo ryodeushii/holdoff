@@ -54,7 +54,7 @@ In **Inputs & trigger**, enable only the inputs you need, then select **Time per
 | 2 | 500 ns/div | 500 MS/s | 32.768 µs |
 | 3 or 4 | 1 µs/div | 250 MS/s | 65.536 µs |
 
-The 250 and 500 ns/div settings use interleaved ADCs and are **experimental**. The labels use 250 samples per division. These are driver timings, not measured 6204BD performance or a bandwidth guarantee. Verify against a known source before relying on amplitude or timing. Autoset suggestions, generator loopback and sweeps do not automatically select interleaving.
+The 250 and 500 ns/div settings use interleaved ADCs and remain **experimental**. The labels use 250 samples per division. [CH3 loopback and CH4 compensation checks](docs/hardware.md#fast-acquisition-on-v100e005) confirmed the expected sample spacing relative to the internal generator through 10 MHz. They do not establish absolute accuracy or analog bandwidth. Autoset suggestions, generator loopback and sweeps do not automatically select interleaving.
 
 ### Generator
 
