@@ -3,7 +3,7 @@ import { burst, durationMs, type Generator, maxHz, minHz } from "./burst.ts";
 import {
 	adcMode,
 	captureLayout,
-	intervalUs,
+	maxSamples,
 	type Settings,
 	sampleDepths,
 	times,
@@ -16,9 +16,28 @@ export type SweepPlan = {
 	count: number;
 	log: boolean;
 	dwellMs: number;
+	minimumCycles: number;
 	reference: number | null;
 	response: number | null;
 };
+
+export const defaultMinimumCycles = 4;
+export const maxSweepCycles = 32;
+export const maxSweepPoints = 128;
+
+type SweepInput = Readonly<Settings["channels"][number] & { channel: number }>;
+
+export type SweepEvidence = Readonly<{
+	// The measurement owns the USB readback buffer; inspection never mutates it.
+	raw: Pick<DataView, "byteLength" | "getUint8">;
+	timeUs: number;
+	triggered: boolean;
+	firstSample: number;
+	endSample: number;
+	fittedSamples: number;
+	reference: SweepInput;
+	response: SweepInput;
+}>;
 
 export type SweepPoint = {
 	hz: number;
@@ -28,6 +47,7 @@ export type SweepPoint = {
 	referenceVpp?: number;
 	responseVpp?: number;
 	issue?: string;
+	evidence?: SweepEvidence;
 };
 
 function physicalChannel(channel: number | null): channel is number {
@@ -40,7 +60,16 @@ function physicalChannel(channel: number | null): channel is number {
 }
 
 export function frequencies(plan: SweepPlan): number[] {
-	const { start, end, count, log, dwellMs, reference, response } = plan;
+	const {
+		start,
+		end,
+		count,
+		log,
+		dwellMs,
+		minimumCycles,
+		reference,
+		response,
+	} = plan;
 	const measured = reference !== null || response !== null;
 	if (
 		measured &&
@@ -59,10 +88,23 @@ export function frequencies(plan: SweepPlan): number[] {
 					: "Use 1 Hz–25 MHz in whole Hz for output only.",
 			);
 	}
-	if (!Number.isInteger(count) || count < 2 || count > 128)
-		throw new Error("Use 2–128 whole points.");
+	const repeat = measured && count === 1 && start === end;
+	if (
+		!repeat &&
+		(!Number.isInteger(count) || count < 2 || count > maxSweepPoints)
+	)
+		throw new Error(`Use 2–${maxSweepPoints} whole points.`);
 	if (!Number.isFinite(dwellMs) || dwellMs < 10 || dwellMs > 10_000)
 		throw new Error("Use 10–10,000 ms of dwell per point.");
+	if (
+		measured &&
+		(!Number.isInteger(minimumCycles) ||
+			minimumCycles < defaultMinimumCycles ||
+			minimumCycles > maxSweepCycles)
+	)
+		throw new Error(
+			`Use ${defaultMinimumCycles}–${maxSweepCycles} whole measured cycles.`,
+		);
 
 	const result = [start];
 	const ratio = end / start;
@@ -134,35 +176,24 @@ function sineFit() {
 	};
 }
 
-export function measureSweepPoint(
-	raw: DataView,
-	settings: Settings,
-	triggered: boolean,
-	hz: number,
-): Omit<SweepPoint, "hz" | "elapsedMs"> {
-	const { channels, samples, source } = settings;
-	const response = channels.findIndex(
-		({ enabled }, ch) => enabled && ch !== source,
-	);
-	const { stride, bytes } = captureLayout(settings);
-	if (raw.byteLength !== bytes)
-		return { issue: "Incomplete simultaneous capture." };
+export function sweepWindow(samples: number, triggered: boolean) {
+	// Match decode(): Auto may have stale leading slots, full packed RAM a stale tail.
+	return {
+		firstSample: triggered ? 0 : 16,
+		endSample: samples * 2 === 65_536 ? samples - 4 : samples,
+	};
+}
 
-	const samplesPerCycle = 1e6 / (intervalUs(settings) * hz);
-	// Untriggered Auto frames have stale leading slots (see settings.decode).
-	const first = triggered ? 0 : 16;
-	const n = Math.min(samples - first, Math.floor(32 * samplesPerCycle));
-	if (!(samplesPerCycle >= 12 && n >= 4 * samplesPerCycle))
-		return {
-			issue: "Capture does not resolve enough cycles at this frequency.",
-		};
-
-	// With two enabled channels each sample holds two codes in channel order.
-	const referenceLane = source < response ? 0 : 1;
+function fitWindow(
+	raw: SweepEvidence["raw"],
+	referenceLane: number,
+	step: number,
+	first: number,
+	n: number,
+) {
 	const responseLane = 1 - referenceLane;
 	const referenceFit = sineFit(),
 		responseFit = sineFit();
-	const step = (2 * Math.PI) / samplesPerCycle;
 	let sumS = 0,
 		sumC = 0,
 		sumSS = 0,
@@ -176,15 +207,65 @@ export function measureSweepPoint(
 		sumSS += s * s;
 		sumCC += c * c;
 		sumSC += s * c;
-		const byte = (i + first) * stride;
+		const byte = (i + first) * 2;
 		referenceFit.add(raw.getUint8(byte + referenceLane), s, c);
 		responseFit.add(raw.getUint8(byte + responseLane), s, c);
 	}
 	const ss = sumSS - (sumS * sumS) / n;
 	const cc = sumCC - (sumC * sumC) / n;
 	const sc = sumSC - (sumS * sumC) / n;
-	const ref = referenceFit.finish(n, sumS, sumC, ss, cc, sc);
-	const res = responseFit.finish(n, sumS, sumC, ss, cc, sc);
+	return {
+		ref: referenceFit.finish(n, sumS, sumC, ss, cc, sc),
+		res: responseFit.finish(n, sumS, sumC, ss, cc, sc),
+	};
+}
+
+const wrapDegrees = (rad: number) =>
+	(((((rad * 180) / Math.PI + 180) % 360) + 360) % 360) - 180;
+
+export function measureSweepPoint(
+	raw: DataView,
+	settings: Settings,
+	triggered: boolean,
+	hz: number,
+	minimumCycles = defaultMinimumCycles,
+): Omit<SweepPoint, "hz" | "elapsedMs"> {
+	const { channels, samples, source, timeUs } = settings;
+	const response = channels.findIndex(
+		({ enabled }, ch) => enabled && ch !== source,
+	);
+	const { stride, bytes } = captureLayout(settings);
+	if (raw.byteLength !== bytes || stride !== 2)
+		return { issue: "Incomplete simultaneous capture." };
+
+	const { firstSample, endSample } = sweepWindow(samples, triggered);
+	const samplesPerCycle = 1e9 / (timing(timeUs).intervalNs * hz);
+	const n = Math.min(
+		endSample - firstSample,
+		Math.ceil(maxSweepCycles * samplesPerCycle) + 1,
+	);
+	const resolved =
+		samplesPerCycle >= 12 && (n - 1) / samplesPerCycle + 1e-9 >= minimumCycles;
+	const evidence: SweepEvidence = {
+		raw,
+		timeUs,
+		triggered,
+		firstSample,
+		endSample,
+		fittedSamples: resolved ? n : 0,
+		reference: { ...channels[source], channel: source + 1 },
+		response: { ...channels[response], channel: response + 1 },
+	};
+	if (!resolved)
+		return {
+			evidence,
+			issue: `Capture does not resolve ${minimumCycles} measured cycles (at least 12 samples per cycle).`,
+		};
+
+	// Both channels share the same packed frame and nominal sample clock.
+	const referenceLane = source < response ? 0 : 1;
+	const step = (2 * Math.PI) / samplesPerCycle;
+	const { ref, res } = fitWindow(raw, referenceLane, step, firstSample, n);
 	function volts(peak: number, ch: number) {
 		const { volts, probe } = channels[ch];
 		return 2 * peak * ((volts * probe) / adcMode(settings.timeUs).counts);
@@ -195,7 +276,7 @@ export function measureSweepPoint(
 		const issues = [];
 		if ("issue" in ref) issues.push(`Reference CH${source + 1} ${ref.issue}`);
 		if ("issue" in res) issues.push(`Response CH${response + 1} ${res.issue}`);
-		return { referenceVpp, responseVpp, issue: issues.join(" ") };
+		return { evidence, referenceVpp, responseVpp, issue: issues.join(" ") };
 	}
 	if (
 		!referenceVpp ||
@@ -204,29 +285,70 @@ export function measureSweepPoint(
 		!Number.isFinite(responseVpp)
 	)
 		return {
+			evidence,
 			issue: "The measured voltages are out of range. Check the probe factors.",
 		};
+
+	const half = Math.floor(n / 2);
+	const early = fitWindow(raw, referenceLane, step, firstSample, half);
+	const late = fitWindow(
+		raw,
+		referenceLane,
+		step,
+		firstSample + half,
+		n - half,
+	);
+	if (
+		"phase" in early.ref &&
+		"phase" in early.res &&
+		"phase" in late.ref &&
+		"phase" in late.res &&
+		Math.abs(
+			wrapDegrees(
+				late.res.phase - late.ref.phase - early.res.phase + early.ref.phase,
+			),
+		) > 15
+	)
+		return {
+			evidence,
+			referenceVpp,
+			responseVpp,
+			issue:
+				"Relative phase is unstable between capture halves (over 15°). Check the signal or increase dwell.",
+		};
+
 	return {
+		evidence,
 		referenceVpp,
 		responseVpp,
 		gainDb: 20 * (Math.log10(responseVpp) - Math.log10(referenceVpp)),
-		phaseDeg: ((((res.phase - ref.phase) * 180) / Math.PI + 540) % 360) - 180,
+		phaseDeg: wrapDegrees(res.phase - ref.phase),
 	};
 }
 
-function timebase(hz: number, samples: number) {
-	// Aim for sixteen cycles in the record, picking the nearest hardware rate.
-	const targetNs = 16e9 / (hz * samples);
-	let best = times[0];
-	let bestError = Infinity;
-	for (const us of times) {
-		const error = Math.abs(Math.log(timing(us).intervalNs / targetNs));
-		if (error < bestError) {
-			best = us;
-			bestError = error;
+export function sweepCapture(hz: number, minimumCycles: number) {
+	for (const samples of sampleDepths) {
+		if (samples > maxSamples(2)) break;
+		const { firstSample, endSample } = sweepWindow(samples, false);
+		const span = endSample - firstSample - 1;
+		let timeUs: number | undefined;
+		let bestError = Infinity;
+		for (const us of times) {
+			const samplesPerCycle = 1e9 / (timing(us).intervalNs * hz);
+			const cycles = span / samplesPerCycle;
+			if (samplesPerCycle < 12 || cycles + 1e-9 < minimumCycles) continue;
+			// Keep the shortest supported record; aim for at least 16 cycles.
+			const error = Math.abs(Math.log(cycles / Math.max(16, minimumCycles)));
+			if (error < bestError) {
+				timeUs = us;
+				bestError = error;
+			}
 		}
+		if (timeUs !== undefined) return { samples, timeUs };
 	}
-	return best;
+	throw new Error(
+		`Cannot capture ${minimumCycles} measured cycles at ${hz} Hz.`,
+	);
 }
 
 async function dwell(ms: number, signal: AbortSignal) {
@@ -261,7 +383,7 @@ export async function sweep(
 		throw new Error("Sweeps require a continuous sine wave.");
 	durationMs({ ...wave, hz: steps[0] }, true);
 
-	const { reference, response, dwellMs } = plan;
+	const { reference, response, dwellMs, minimumCycles } = plan;
 	const capture =
 		reference === null || response === null
 			? undefined
@@ -274,7 +396,6 @@ export async function sweep(
 						...channel,
 						enabled: i + 1 === reference || i + 1 === response,
 					})),
-					samples: sampleDepths[0],
 					source: reference - 1,
 					level: 0,
 					auto: true,
@@ -284,6 +405,7 @@ export async function sweep(
 	for (const hz of steps) {
 		signal.throwIfAborted();
 		const started = performance.now();
+		const frame = capture && { ...capture, ...sweepCapture(hz, minimumCycles) };
 		const step = new AbortController();
 		const activeSignal = AbortSignal.any([signal, step.signal]);
 		const active = Promise.withResolvers<void>();
@@ -301,12 +423,11 @@ export async function sweep(
 			true,
 		).finally(() => step.abort());
 
-		let measurement: Omit<SweepPoint, "hz" | "elapsedMs"> | undefined;
+		let received: { raw: DataView; triggered: boolean } | undefined;
 		try {
 			await Promise.race([active.promise, running]);
 			await dwell(dwellMs, activeSignal);
-			if (capture) {
-				capture.timeUs = timebase(hz, capture.samples);
+			if (frame) {
 				const first = new AbortController();
 				await acquire(
 					device,
@@ -314,14 +435,14 @@ export async function sweep(
 					gain,
 					AbortSignal.any([activeSignal, first.signal]),
 					(raw, _, triggered) => {
-						measurement = measureSweepPoint(raw, capture, triggered, hz);
+						received = { raw, triggered };
 						first.abort();
 					},
 					ignoreReport,
-					capture,
+					frame,
 				);
 				activeSignal.throwIfAborted();
-				if (!measurement) throw new Error("Scope returned no sweep frame.");
+				if (!received) throw new Error("Scope returned no sweep frame.");
 			}
 		} finally {
 			step.abort();
@@ -329,6 +450,16 @@ export async function sweep(
 			await running;
 		}
 		signal.throwIfAborted();
+		const measurement =
+			received && frame
+				? measureSweepPoint(
+						received.raw,
+						frame,
+						received.triggered,
+						hz,
+						minimumCycles,
+					)
+				: undefined;
 		progress({ hz, elapsedMs: performance.now() - started, ...measurement });
 	}
 }

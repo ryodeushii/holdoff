@@ -217,11 +217,21 @@ export function generator(
 		saveDraft();
 	});
 
-	const sweeps = sweepPanel(node("#sweep-panel"), async (plan) => {
+	const sweeps = sweepPanel(node("#sweep-panel"), async (plan, repeat) => {
 		if (!sweepReady()) return;
-		sweeps.begin(draft);
+		const wave = draft;
+		if (
+			repeat &&
+			!window.confirm(
+				`Turn on sine output at ${plan.start.toLocaleString("en-US")} Hz for one point?\n\n` +
+					`${wave.vpp} Vpp · ${wave.offset} V DC requested. Uses the current input ranges, CH${plan.reference} as reference and CH${plan.response} as response, with ${plan.dwellMs} ms dwell and at least ${plan.minimumCycles} measured cycles.\n\n` +
+					"Actual peaks can exceed the requested levels. Check the connected device’s limits. Use Stop output to cancel.",
+			)
+		)
+			return;
+		sweeps.begin(wave, plan, repeat);
 		try {
-			await runSweep(plan, draft, sweeps.append);
+			await runSweep(plan, wave, sweeps.append);
 			sweeps.finish();
 		} catch (error) {
 			sweeps.finish(error instanceof Error ? error.message : String(error));

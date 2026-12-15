@@ -1,6 +1,20 @@
 import "./sweep-panel.css";
-import { frequencies, type SweepPlan, type SweepPoint } from "./sweep.ts";
-import { loadSweep, saveSweep } from "./sweep-file.ts";
+import { timing } from "./settings.ts";
+import {
+	defaultMinimumCycles,
+	frequencies,
+	maxSweepCycles,
+	maxSweepPoints,
+	type SweepPlan,
+	type SweepPoint,
+} from "./sweep.ts";
+import {
+	loadSweep,
+	maxSweepFileBytes,
+	type SweepRecord,
+	saveSweep,
+} from "./sweep-file.ts";
+import { drawSweepEvidence } from "./sweep-view.ts";
 
 const channels = `<option value="1">CH1</option><option value="2">CH2</option><option value="3">CH3</option><option value="4">CH4</option>`;
 const template = `<details class="sweep-panel">
@@ -10,18 +24,19 @@ const template = `<details class="sweep-panel">
 		<div class="sweep-fields">
 			<label>Start (Hz)<input id="sweep-start-hz" type="number" step="1" value="1000" required></label>
 			<label>End (Hz)<input id="sweep-end-hz" type="number" step="1" value="10000" required></label>
-			<label>Points<input id="sweep-count" type="number" min="2" max="128" step="1" value="21" required></label>
+			<label>Points<input id="sweep-count" type="number" min="2" max="${maxSweepPoints}" step="1" value="21" required></label>
 			<label>Spacing<select id="sweep-spacing"><option value="linear">Linear</option><option value="log">Logarithmic</option></select></label>
-			<label>Dwell per point (ms)<input id="sweep-dwell" type="number" min="10" max="10000" step="any" value="100" required></label>
+			<label>Settling dwell (ms)<input id="sweep-dwell" type="number" min="10" max="10000" step="any" value="100" required></label>
 			<label>Measurement<select id="sweep-measurement"><option value="output">Output only</option><option value="response">Gain and phase</option></select></label>
 		</div>
 		<div class="sweep-fields" id="sweep-channels" hidden>
 			<label>Reference input<select id="sweep-reference">${channels}</select></label>
 			<label>Response input<select id="sweep-response">${channels}</select></label>
+			<label>Minimum measured cycles<input id="sweep-cycles" type="number" min="${defaultMinimumCycles}" max="${maxSweepCycles}" step="1" value="${defaultMinimumCycles}" required></label>
 		</div>
 	</fieldset>
 	<p id="sweep-limits"></p>
-	<p>Dwell excludes configuration and capture time. For a descending sweep, set Start above End.</p>
+	<p>Dwell is the wait after output starts. Measured cycles set the minimum span of the capture after dwell. Both exclude USB overhead. For a descending sweep, set Start above End.</p>
 	<p id="sweep-warning"><strong>Starting a sweep turns on output.</strong> It uses the sine draft’s Vpp and DC offset shown above. Actual peaks can exceed the draft. Check the connected device’s limits. Use <strong>Stop output</strong> in the app header to stop the sweep.</p>
 	<p id="sweep-validation" role="status"></p>
 	<p id="sweep-availability">Select a valid continuous sine draft while output is off and the scope is idle.</p>
@@ -42,12 +57,37 @@ const template = `<details class="sweep-panel">
 	</figure>
 	<div class="sweep-results" hidden>
 		<div class="sweep-actions"><strong>Point results</strong><button type="button" id="sweep-save">Save sweep</button><button type="button" id="sweep-export">Export CSV</button></div>
+		<p id="sweep-inspect-hint" hidden>Select a frequency to inspect the two captured inputs.</p>
 		<div class="sweep-table" role="region" aria-label="Sweep point results" tabindex="0">
 			<table aria-label="Sweep point results in sweep order">
 				<thead><tr><th scope="col">Frequency (Hz)</th><th scope="col">Point time (ms)</th><th scope="col">Gain (dB)</th><th scope="col">Phase (°)</th><th scope="col">Reference (Vpp)</th><th scope="col">Response (Vpp)</th><th scope="col">Issue</th></tr></thead>
 				<tbody></tbody>
 			</table>
 		</div>
+		<section class="sweep-evidence" aria-labelledby="sweep-evidence-title" hidden>
+			<div class="sweep-actions">
+				<h3 id="sweep-evidence-title" tabindex="-1"></h3>
+				<button type="button" id="sweep-repeat" aria-describedby="sweep-warning">Repeat this point…</button>
+			</div>
+			<div class="sweep-actions" id="sweep-evidence-versions" aria-label="Capture version" role="group" hidden>
+				<button type="button" id="sweep-evidence-original" aria-pressed="true">Original</button>
+				<button type="button" id="sweep-evidence-repeat" aria-pressed="false">Latest repeat</button>
+			</div>
+			<p id="sweep-evidence-summary"></p>
+			<p id="sweep-evidence-issue" hidden></p>
+			<div class="sweep-evidence-plot" hidden>
+				<div class="sweep-actions">
+					<strong>Raw ADC codes</strong>
+					<label><input type="checkbox" id="sweep-fit-window" checked> Fit window only</label>
+				</div>
+				<p id="sweep-evidence-window"></p>
+				<div class="sweep-evidence-inputs">
+					<span id="sweep-evidence-reference"></span>
+					<span id="sweep-evidence-response"></span>
+				</div>
+				<canvas id="sweep-traces" role="img" aria-label="Simultaneous reference and response ADC codes versus nominal time from the first usable sample."></canvas>
+			</div>
+		</section>
 	</div>
 </details>`;
 
@@ -194,7 +234,6 @@ function draw(
 }
 
 const values = (point: SweepPoint) => [
-	point.hz,
 	point.elapsedMs,
 	point.gainDb,
 	point.phaseDeg,
@@ -211,7 +250,7 @@ function exportCsv(points: SweepPoint[]) {
 			finite(value) ? String(value) : "",
 		);
 		cells.push(point.issue ? `"${point.issue.replaceAll('"', '""')}"` : "");
-		lines.push(cells.join(","));
+		lines.push(`${point.hz},${cells.join(",")}`);
 	}
 	download(`${lines.join("\r\n")}\r\n`, "csv", "text/csv");
 }
@@ -225,7 +264,7 @@ function download(text: string, extension: string, type: string) {
 
 export function sweepPanel(
 	root: HTMLElement,
-	start: (plan: SweepPlan) => void,
+	start: (plan: SweepPlan, repeat?: boolean) => void,
 ) {
 	root.innerHTML = template;
 	function element<T extends HTMLElement = HTMLElement>(selector: string) {
@@ -238,6 +277,7 @@ export function sweepPanel(
 	const endHz = element<HTMLInputElement>("#sweep-end-hz");
 	const count = element<HTMLInputElement>("#sweep-count");
 	const dwell = element<HTMLInputElement>("#sweep-dwell");
+	const minimumCycles = element<HTMLInputElement>("#sweep-cycles");
 	const spacing = element<HTMLSelectElement>("#sweep-spacing");
 	const measurement = element<HTMLSelectElement>("#sweep-measurement");
 	const reference = element<HTMLSelectElement>("#sweep-reference");
@@ -258,13 +298,38 @@ export function sweepPanel(
 	const phase = element<HTMLCanvasElement>("#sweep-phase");
 	const results = element(".sweep-results");
 	const rows = element<HTMLTableSectionElement>("tbody");
+	const inspectHint = element("#sweep-inspect-hint");
+	const evidencePanel = element(".sweep-evidence");
+	const evidenceTitle = element("#sweep-evidence-title");
+	const evidenceSummary = element("#sweep-evidence-summary");
+	const evidenceIssue = element("#sweep-evidence-issue");
+	const evidencePlot = element(".sweep-evidence-plot");
+	const evidenceWindow = element("#sweep-evidence-window");
+	const evidenceReference = element("#sweep-evidence-reference");
+	const evidenceResponse = element("#sweep-evidence-response");
+	const evidenceVersions = element("#sweep-evidence-versions");
+	const originalVersion = element<HTMLButtonElement>(
+		"#sweep-evidence-original",
+	);
+	const repeatVersion = element<HTMLButtonElement>("#sweep-evidence-repeat");
+	const fitWindow = element<HTMLInputElement>("#sweep-fit-window");
+	const traces = element<HTMLCanvasElement>("#sweep-traces");
+	const repeatButton = element<HTMLButtonElement>("#sweep-repeat");
 	const points: SweepPoint[] = [];
 	let enabled = false;
 	let running = false;
+	let opening = false;
+	let offline = false;
 	let draft: SweepPlan | undefined;
 	let run: SweepPlan | undefined;
 	let issues = 0;
 	let levels = { vpp: 0, offset: 0 };
+	let selected: { point: SweepPoint; button: HTMLButtonElement } | undefined;
+	let showingRepeat = false;
+	let lastRepeat: SweepRecord["repeat"];
+	let repeatRun:
+		| { vpp: number; offset: number; point?: SweepPoint }
+		| undefined;
 	const open = element<HTMLButtonElement>("#sweep-open");
 	const file = element<HTMLInputElement>("#sweep-file");
 	open.onclick = () => file.click();
@@ -272,27 +337,31 @@ export function sweepPanel(
 		const input = file.files?.[0];
 		file.value = "";
 		if (!input || running) return;
-		open.disabled = startButton.disabled = true;
+		opening = true;
+		syncControls();
 		try {
-			if (input.size > 256 * 1024)
-				throw new Error("Sweep file exceeds 256 KiB.");
+			if (input.size > maxSweepFileBytes)
+				throw new Error("Sweep file exceeds the evidence size limit.");
 			const record = loadSweep(await input.text());
 			if (running) return;
 			panel.begin(record, record.plan);
 			for (const point of record.points) panel.append(point);
+			lastRepeat = record.repeat;
 			panel.finish(undefined, true);
+			repaint();
 		} catch (error) {
 			status.textContent =
 				error instanceof Error ? error.message : String(error);
 			status.dataset.error = "";
 		} finally {
+			opening = false;
 			syncControls();
 		}
 	};
 	element<HTMLButtonElement>("#sweep-save").onclick = () => {
 		if (run)
 			download(
-				saveSweep({ plan: run, points, ...levels }),
+				saveSweep({ plan: run, points, ...levels, repeat: lastRepeat }),
 				"json",
 				"application/json",
 			);
@@ -300,8 +369,11 @@ export function sweepPanel(
 
 	function syncControls() {
 		fields.disabled = running;
-		open.disabled = running;
-		startButton.disabled = running || !enabled || !draft;
+		open.disabled = running || opening;
+		startButton.disabled = running || opening || !enabled || !draft;
+		repeatButton.hidden = offline;
+		repeatButton.disabled =
+			running || opening || offline || !enabled || !selected;
 		availability.hidden = enabled || running;
 	}
 	function validate() {
@@ -316,10 +388,15 @@ export function sweepPanel(
 			count: count.valueAsNumber,
 			log: spacing.value === "log",
 			dwellMs: dwell.valueAsNumber,
+			minimumCycles: measured
+				? minimumCycles.valueAsNumber
+				: defaultMinimumCycles,
 			reference: measured ? Number(reference.value) : null,
 			response: measured ? Number(response.value) : null,
 		};
 		try {
+			if (plan.count < 2)
+				throw new Error(`Use 2–${maxSweepPoints} whole points.`);
 			frequencies(plan);
 			draft = plan;
 			validation.textContent = "";
@@ -337,9 +414,81 @@ export function sweepPanel(
 	}
 	const resize = new ResizeObserver(repaint);
 	resize.observe(charts);
+	function displayedPoint() {
+		return showingRepeat ? lastRepeat?.point : selected?.point;
+	}
+	function drawEvidence() {
+		const evidence = displayedPoint()?.evidence;
+		if (evidence) drawSweepEvidence(traces, evidence, fitWindow.checked);
+	}
+	const evidenceResize = new ResizeObserver(drawEvidence);
+	evidenceResize.observe(traces);
+	fitWindow.onchange = drawEvidence;
+
+	function inspect() {
+		const point = displayedPoint();
+		if (!point || !run) return;
+		const stimulus = showingRepeat && lastRepeat ? lastRepeat : levels;
+		evidencePanel.hidden = false;
+		evidenceTitle.textContent = `Point evidence · ${point.hz.toLocaleString("en-US")} Hz`;
+		evidenceVersions.hidden = lastRepeat?.point.hz !== point.hz;
+		originalVersion.setAttribute("aria-pressed", String(!showingRepeat));
+		repeatVersion.setAttribute("aria-pressed", String(showingRepeat));
+		const metrics = [
+			`${stimulus.vpp} Vpp · ${stimulus.offset} V DC requested`,
+			`${run.dwellMs} ms dwell · ${run.minimumCycles} cycles minimum`,
+		];
+		if (finite(point.gainDb)) metrics.push(`${compact(point.gainDb)} dB`);
+		if (finite(point.phaseDeg)) metrics.push(`${compact(point.phaseDeg)}°`);
+		if (finite(point.referenceVpp))
+			metrics.push(`Reference ${compact(point.referenceVpp)} Vpp`);
+		if (finite(point.responseVpp))
+			metrics.push(`Response ${compact(point.responseVpp)} Vpp`);
+		const evidence = point.evidence;
+		if (!evidence) metrics.push("No raw capture was saved for this point.");
+		evidenceSummary.textContent = metrics.join(" · ");
+		evidenceIssue.hidden = !point.issue;
+		evidenceIssue.textContent = point.issue ?? "";
+		evidencePlot.hidden = !evidence;
+		if (!evidence) return;
+		const { firstSample, endSample, fittedSamples, triggered, timeUs } =
+			evidence;
+		const intervalNs = timing(timeUs).intervalNs;
+		const cycles = ((fittedSamples - 1) * intervalNs * point.hz) / 1e9;
+		const fit = fittedSamples
+			? `${fittedSamples.toLocaleString("en-US")} samples fitted · ${compact(cycles)} nominal cycles`
+			: "Not fitted";
+		fitWindow.disabled = !fittedSamples;
+		const tail =
+			fittedSamples && fittedSamples < endSample - firstSample
+				? " Unfitted samples are shaded in the full capture."
+				: "";
+		evidenceWindow.textContent = `${(endSample - firstSample).toLocaleString("en-US")} usable samples · ${fit} · ${intervalNs} ns nominal spacing · ${triggered ? "Triggered" : "Auto, no trigger"}.${tail}`;
+		for (const [label, input, role] of [
+			[evidenceReference, evidence.reference, "Reference"],
+			[evidenceResponse, evidence.response, "Response"],
+		] as const) {
+			label.style.setProperty("--sweep-trace", `var(--c${input.channel})`);
+			label.textContent = `${role} CH${input.channel} · ${compact(input.volts * input.probe)} V/div · ${input.ac ? "AC" : "DC"} · ${input.probe}× probe`;
+		}
+		drawEvidence();
+	}
+	originalVersion.onclick = () => {
+		showingRepeat = false;
+		inspect();
+	};
+	repeatVersion.onclick = () => {
+		showingRepeat = true;
+		inspect();
+	};
+	repeatButton.onclick = () => {
+		if (repeatButton.disabled || !selected || !run) return;
+		const { hz } = selected.point;
+		start({ ...run, start: hz, end: hz, count: 1 }, true);
+	};
 	fields.oninput = validate;
 	startButton.onclick = () => {
-		if (enabled && !running && draft) start(draft);
+		if (!startButton.disabled && draft) start(draft);
 	};
 	element<HTMLButtonElement>("#sweep-export").onclick = () => exportCsv(points);
 	validate();
@@ -349,46 +498,100 @@ export function sweepPanel(
 			enabled = available;
 			syncControls();
 		},
-		begin(wave: { vpp: number; offset: number }, plan = draft) {
-			run = plan;
-			levels = { vpp: wave.vpp, offset: wave.offset };
+		begin(
+			{ vpp, offset }: { vpp: number; offset: number },
+			plan: SweepPlan,
+			repeat = false,
+		) {
 			running = true;
-			issues = 0;
-			points.length = 0;
-			rows.replaceChildren();
-			results.hidden = true;
-			charts.hidden = true;
-			chartNote.textContent = `${run?.log ? "Logarithmic" : "Linear"} frequency in Hz. Lines break at missing values and phase wraps.`;
-			progress.max = run?.count ?? 1;
+			if (repeat) repeatRun = { vpp, offset };
+			else {
+				run = plan;
+				levels = { vpp, offset };
+				offline = false;
+				issues = 0;
+				points.length = 0;
+				selected = undefined;
+				lastRepeat = undefined;
+				showingRepeat = false;
+				rows.replaceChildren();
+				results.hidden = true;
+				charts.hidden = true;
+				evidencePanel.hidden = true;
+				inspectHint.hidden = plan.reference === null;
+				chartNote.textContent = `${plan.log ? "Logarithmic" : "Linear"} frequency in Hz. Lines break at missing values and phase wraps.`;
+			}
+			progress.max = plan.count;
 			progress.value = 0;
 			progressRow.hidden = false;
 			current.textContent = `0 / ${progress.max} points`;
-			status.textContent = "Starting sweep…";
+			status.textContent = repeat
+				? `Repeating ${plan.start} Hz…`
+				: "Starting sweep…";
 			delete status.dataset.error;
 			syncControls();
 		},
 		append(point: SweepPoint) {
+			if (repeatRun) {
+				repeatRun.point = point;
+				progress.value = 1;
+				current.textContent = `1 / 1 point · ${point.hz} Hz`;
+				return;
+			}
 			points.push(point);
 			if (point.issue) ++issues;
 			if (points.length === 1) status.textContent = "Sweep in progress.";
 			progress.value = points.length;
 			current.textContent = `${points.length} / ${progress.max} points · Last: ${point.hz} Hz`;
 			const row = rows.insertRow();
-			let exact = true;
-			for (const value of values(point)) {
-				let display = "—";
-				if (finite(value)) display = exact ? String(value) : compact(value);
-				row.insertCell().textContent = display;
-				exact = false;
-			}
+			const frequencyCell = row.insertCell();
+			const hz = String(point.hz);
+			if (run && run.reference !== null) {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.textContent = hz;
+				button.setAttribute("aria-label", `Inspect point at ${point.hz} Hz`);
+				button.setAttribute("aria-pressed", "false");
+				button.onclick = () => {
+					selected?.button.setAttribute("aria-pressed", "false");
+					button.setAttribute("aria-pressed", "true");
+					selected = { point, button };
+					showingRepeat = false;
+					fitWindow.checked = true;
+					inspect();
+					syncControls();
+					evidenceTitle.focus();
+				};
+				frequencyCell.append(button);
+			} else frequencyCell.textContent = hz;
+			for (const value of values(point))
+				row.insertCell().textContent = finite(value) ? compact(value) : "—";
 			row.insertCell().textContent = point.issue ?? "—";
 			results.hidden = false;
 			charts.hidden = !run || run.reference === null;
-			repaint();
+			if (!opening) repaint();
 		},
 		finish(error?: string, replay = false) {
 			running = false;
 			progressRow.hidden = true;
+			if (repeatRun) {
+				const { point, vpp, offset } = repeatRun;
+				repeatRun = undefined;
+				if (error || !point) {
+					status.textContent = error ?? "Repeat returned no point.";
+					status.dataset.error = "";
+				} else {
+					lastRepeat = { point, vpp, offset };
+					showingRepeat = selected?.point.hz === point.hz;
+					status.textContent = point.issue
+						? `Repeat at ${point.hz} Hz flagged.`
+						: `Repeat at ${point.hz} Hz complete.`;
+					inspect();
+				}
+				syncControls();
+				return;
+			}
+			offline = replay;
 			const summary = `${points.length} of ${progress.max} points${issues ? `, ${issues} with issues` : ""}.`;
 			status.textContent = error
 				? `${error} (${summary})`

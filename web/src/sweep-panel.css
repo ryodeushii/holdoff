@@ -56,7 +56,7 @@
 #sweep-status[data-error] {
 	color: #ff9288;
 }
-.sweep-actions,
+.sweep-actions:where(:not([hidden])),
 .sweep-progress:where(:not([hidden])) {
 	display: flex;
 	flex-wrap: wrap;
@@ -147,9 +147,77 @@
 .sweep-table tr:last-child td {
 	border-bottom: 0;
 }
+.sweep-table button,
+.sweep-evidence button {
+	padding-inline: 8px;
+	border: 1px solid var(--edge);
+}
+.sweep-table button[aria-pressed="true"],
+.sweep-evidence button[aria-pressed="true"] {
+	border-color: var(--c3);
+	background: var(--panel);
+}
+.sweep-evidence {
+	margin-top: 12px;
+	padding-top: 4px;
+	border-top: 1px solid var(--edge);
+}
+.sweep-evidence h3 {
+	margin: 0;
+	font-size: 13px;
+}
+#sweep-evidence-summary,
+#sweep-evidence-window,
+.sweep-evidence-inputs {
+	font: 11px / 1.5 var(--mono);
+}
+#sweep-evidence-issue {
+	color: #ff9288;
+}
+.sweep-evidence-plot {
+	margin-top: 8px;
+	padding: 0 8px 4px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+}
+.sweep-evidence-plot .sweep-actions {
+	justify-content: space-between;
+}
+.sweep-evidence-plot label {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 12px;
+}
+.sweep-evidence-inputs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	margin-block: 4px;
+}
+.sweep-evidence-inputs span::before {
+	display: inline-block;
+	width: 12px;
+	margin-inline-end: 6px;
+	border-top: 2px solid var(--sweep-trace);
+	content: "";
+	vertical-align: middle;
+}
+#sweep-evidence-response::before {
+	border-top-style: dashed;
+}
+#sweep-traces {
+	display: block;
+	width: 100%;
+	height: 154px;
+}
 @media (pointer: coarse) {
 	.sweep-panel summary,
-	.sweep-fields :is(input, select) {
+	.sweep-fields :is(input, select),
+	.sweep-table button,
+	.sweep-evidence button,
+	.sweep-evidence-plot label {
 		min-height: 40px;
 	}
 	.sweep-fields :is(input, select) {

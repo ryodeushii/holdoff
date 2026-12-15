@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { preset } from "../src/burst.ts";
 import { defaults, intervalUs } from "../src/settings.ts";
-import { frequencies, measureSweepPoint } from "../src/sweep.ts";
+import {
+	frequencies,
+	measureSweepPoint,
+	sweep,
+	sweepCapture,
+} from "../src/sweep.ts";
 
 const output = {
 	start: 1,
@@ -9,6 +15,7 @@ const output = {
 	count: 2,
 	log: false,
 	dwellMs: 10,
+	minimumCycles: 4,
 	reference: null,
 	response: null,
 };
@@ -72,6 +79,40 @@ test("invalid sweep bounds, counts, dwell and channels are rejected", () => {
 	);
 });
 
+test("single-frequency plans are reserved for measured repeats", () => {
+	assert.deepEqual(
+		frequencies({ ...measured, start: 100, end: 100, count: 1 }),
+		[100],
+	);
+	assert.throws(() => frequencies({ ...measured, count: 1 }));
+	assert.throws(() => frequencies({ ...output, end: 1, count: 1 }));
+});
+
+test("a measured sweep requires an explicit whole cycle minimum independent of dwell", () => {
+	for (const minimumCycles of [undefined, 3, 33, 4.5, NaN])
+		assert.throws(
+			() => frequencies({ ...measured, minimumCycles }),
+			/4–32.*cycles/i,
+		);
+	assert.deepEqual(
+		frequencies({ ...measured, minimumCycles: 32, dwellMs: 10 }),
+		[32, 12_000_000],
+	);
+});
+
+test("capture depth adapts to resolve the requested cycles at both sweep limits", () => {
+	for (const hz of [32, 937, 6_000_000, 12_000_000]) {
+		const capture = sweepCapture(hz, 32);
+		const sampleUs = intervalUs(capture);
+		const sampleSpan =
+			capture.samples - 17 - (capture.samples === 32768 ? 4 : 0);
+		assert.ok((sampleSpan * sampleUs * hz) / 1e6 >= 32);
+		assert.ok(1e6 / (sampleUs * hz) >= 12);
+		assert.ok(capture.samples <= 32768);
+	}
+	assert.ok(sweepCapture(32, 32).samples > sweepCapture(32, 4).samples);
+});
+
 const settings = {
 	...defaults,
 	channels: defaults.channels.map((channel, i) => ({
@@ -107,6 +148,52 @@ function near(actual, expected, tolerance) {
 	);
 }
 
+test("a repeat cancelled before startup does not touch the device or report output", async () => {
+	const stopped = new DOMException("Stopped", "AbortError");
+	const device = new Proxy(
+		{},
+		{
+			get() {
+				throw new Error("A cancelled repeat touched the device.");
+			},
+		},
+	);
+	await assert.rejects(
+		sweep(
+			device,
+			undefined,
+			undefined,
+			{ ...measured, start: 100, end: 100, count: 1 },
+			preset,
+			settings,
+			AbortSignal.abort(stopped),
+			() => assert.fail("Cancelled repeat reported a point."),
+			() => assert.fail("Cancelled repeat reported output."),
+		),
+		(error) => error === stopped,
+	);
+});
+
+test("a 32 Hz measurement can fit the 32-cycle minimum without fitting the unreliable RAM tail", () => {
+	const capture = { ...settings, ...sweepCapture(32, 32) };
+	const raw = new DataView(new ArrayBuffer(capture.samples * 2));
+	for (let i = 16; i < capture.samples - 4; i++) {
+		const angle = 2 * Math.PI * 32 * intervalUs(capture) * 1e-6 * i;
+		const code = Math.round(128 + 32 * Math.sin(angle));
+		raw.setUint8(i * 2, code);
+		raw.setUint8(i * 2 + 1, code);
+	}
+	const result = measureSweepPoint(raw, capture, false, 32, 32);
+	assert.equal(result.issue, undefined);
+	near(result.gainDb, -12.0412, 0.01);
+	near(result.phaseDeg, 0, 0.01);
+	assert.equal(result.evidence.endSample, 32764);
+	assert.ok(
+		((result.evidence.fittedSamples - 1) * intervalUs(capture) * 32) / 1e6 >=
+			32,
+	);
+});
+
 test("one Auto frame gives probe-scaled gain and wrapped phase despite DC offsets and stale slots", () => {
 	const raw = frame();
 	const result = measureSweepPoint(raw, settings, false, hz);
@@ -138,6 +225,55 @@ test("unresolved or incomplete frames are flagged rather than fitted", () => {
 			.issue,
 		/incomplete/i,
 	);
+});
+
+test("the minimum uses the elapsed span of valid samples, not dwell or stale slots", () => {
+	const raw = frame();
+	const short = measureSweepPoint(raw, settings, false, hz, 16);
+	assert.match(short.issue, /16.*cycles/);
+	assert.equal(short.gainDb, undefined);
+	assert.equal(short.evidence.firstSample, 16);
+	assert.equal(short.evidence.fittedSamples, 0);
+
+	const boundaryHz = 16 / (intervalUs(settings) * 1e-6 * 4079);
+	assert.equal(
+		measureSweepPoint(raw, settings, false, boundaryHz, 16).evidence
+			.fittedSamples,
+		4080,
+	);
+});
+
+test("an invalid point retains its simultaneous ADC samples and capture settings", () => {
+	const raw = frame(() => 143);
+	const mutable = {
+		...settings,
+		channels: settings.channels.map((channel) => ({ ...channel })),
+	};
+	const result = measureSweepPoint(raw, mutable, false, hz, 4);
+	assert.match(result.issue, /reference.*weak/i);
+	const evidence = result.evidence;
+	mutable.channels[3].probe = 10;
+	mutable.timeUs = 2;
+	assert.equal(evidence.timeUs, 1000);
+	assert.equal(evidence.reference.probe, 2);
+	assert.equal(evidence.triggered, false);
+	assert.equal(evidence.raw.getUint8(33), 143);
+	assert.equal(evidence.raw.getUint8(32), raw.getUint8(32));
+	assert.equal(evidence.fittedSamples, 4080);
+});
+
+test("relative phase drift invalidates an otherwise clean response", () => {
+	const unstable = frame(
+		reference,
+		(angle, i) =>
+			93 +
+			48 * Math.sin(angle - (165 * Math.PI) / 180 + (i < 2056 ? -0.22 : 0.22)),
+	);
+	const result = measureSweepPoint(unstable, settings, false, hz, 4);
+	assert.match(result.issue, /phase.*unstable/i);
+	assert.equal(result.gainDb, undefined);
+	assert.equal(result.phaseDeg, undefined);
+	assert.equal(result.evidence.fittedSamples, 4080);
 });
 
 test("weak, clipped and contaminated inputs do not produce gain or phase", () => {

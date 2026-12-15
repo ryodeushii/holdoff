@@ -152,6 +152,8 @@ A logarithmic sine sweep with 100 ms dwell returned these CH3 fits at the reques
 
 CH4 had no matching return. The app flagged all five points and withheld gain and phase. A descending linear sweep stopped after one completed point out of four. A separate 4,096-sample Auto capture at 0.2 V/div showed 17 mVpp on CH3 with no resolved frequency. USB was released. This does not establish gain, phase, channel skew or exact dwell timing.
 
+With generator OUT on CH3 and the independent calibration square on CH4, a linear sweep (1 Vpp sine, zero offset, 100 ms settling, eight cycles minimum) measured 1.023, 1.022 and 1.022 Vpp on CH3 at 2, 4 and 6 kHz respectively. All three points withheld gain and phase. At 4 kHz the original and repeat both fit 4,096 samples at 800 ns nominal spacing (13.1 cycles). Saving, opening and re-exporting preserved every parsed field, including ADC data. Cancelling a fresh run before its first completed point left CH3 at 17 mVpp and CH4 at 1 kHz. This checks rejection of an unrelated signal, not the accuracy of transfer measurements.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.
