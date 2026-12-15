@@ -20,33 +20,70 @@ fn profile() -> Result<Config> {
     Ok(cfg)
 }
 
+// One representative timebase per ADC mode. Only expose masks for which
+// the driver actually selects that mode, including nonadjacent pairs.
+fn adc_profile(timebase: TimeBase, slot: u8) -> Result<String> {
+    let k = 1u8 << slot;
+    let gain = p::spi_write(p::SpiChip::Adc, 0x55, p::adc_gain_register(100, k));
+    let counts = hantek6xx4_lib::counts_per_div(k);
+    let mut zero = Vec::new();
+    for index in 0..VoltsPerDiv::COUNT {
+        let range = VoltsPerDiv::from_index(index)?;
+        zero.push([0, 128, 255].map(|pos| hantek6xx4_lib::zero_code_for_position(pos, range, k)));
+    }
+    let adc = (1u8..=15)
+        .map(|mask| {
+            if p::channel_mode(mask.count_ones() as usize, timebase) != k {
+                return Vec::new();
+            }
+            p::adc_register_writes(mask, [8; 4], timebase)
+                .into_iter()
+                .map(|(reg, value)| p::spi_write(p::SpiChip::Adc, reg, value))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    Ok(format!(
+        "{{\"slot\":{slot},\"inputs\":{k},\"gain\":{gain:?},\"counts\":{counts},\"zero\":{zero:?},\"adc\":{adc:?}}}"
+    ))
+}
+
 // Export protocol tables from the pinned driver, without any per-unit data or USB access.
 fn export(cfg: &Config) -> Result<()> {
     const FPGA: u16 = 0xe005;
-    const ADC_MODE: u8 = 4;
     const DEPTHS: [u32; 3] = [4096, 8192, 16384];
     const POSITIONS: [u8; 5] = [10, 25, 50, 75, 90];
     let base = TimeBase::from_index(8)?; // 1 µs/div
-    let mut init = p::INIT_SEQUENCE.to_vec();
-    init.push((
-        p::SpiChip::Adc,
-        0x55,
-        p::adc_gain_register(100, ADC_MODE),
-        0,
-    ));
-    let steps = init
-        .into_iter()
-        .map(|(chip, reg, value, delay)| {
+    let single = TimeBase::from_index(6)?;
+    let dual = TimeBase::from_index(7)?;
+    let modes = [
+        adc_profile(single, 0)?,
+        adc_profile(dual, 1)?,
+        adc_profile(base, 2)?,
+    ]
+    .join(",");
+    // Register 0x2b encodes an ordered pair, not four independent nibbles.
+    // Repeating the same range gives the single-input encoding.
+    let pair_gain = (0..VoltsPerDiv::COUNT)
+        .map(|a| {
+            (0..VoltsPerDiv::COUNT)
+                .map(|b| {
+                    let word = p::adc_register_writes(3, [a, b, 8, 8], dual)[4].1;
+                    if a == b {
+                        assert_eq!(word, p::adc_register_writes(1, [a, 8, 8, 8], single)[4].1);
+                    }
+                    word
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let steps = p::INIT_SEQUENCE
+        .iter()
+        .map(|&(chip, reg, value, delay)| {
             let bytes = p::spi_write(chip, reg, value);
             format!("{{\"bytes\":{bytes:?},\"delay\":{delay}}}")
         })
         .collect::<Vec<_>>()
         .join(",");
-    let adc = p::adc_register_writes(15, [8; 4], base);
-    let adc: Vec<_> = adc
-        .into_iter()
-        .map(|(reg, value)| p::spi_write(p::SpiChip::Adc, reg, value))
-        .collect();
     let routes_at = |timebase| {
         (1u8..=15)
             .map(|mask| {
@@ -54,29 +91,30 @@ fn export(cfg: &Config) -> Result<()> {
             })
             .collect::<Vec<_>>()
     };
-    let routes = [routes_at(base), routes_at(TimeBase::from_index(9)?)];
+    let routes = [single, dual, base, TimeBase::from_index(9)?].map(routes_at);
     let mut times = Vec::new();
-    for index in 8..=20 {
+    for index in 6..=20 {
         let timebase = TimeBase::from_index(index)?;
-        let us = timebase.ns_per_div() / 1000.0;
-        let route = usize::from(index > 8);
+        let route = usize::from(index.min(9) - 6);
         assert_eq!(routes_at(timebase), routes[route]);
-        assert!((1..=4).all(|n| p::channel_mode(n, timebase) == ADC_MODE));
-        let interval = p::sample_interval_ns(timebase, ADC_MODE);
+        let k = p::channel_mode(1, timebase);
+        let slot = k.trailing_zeros();
+        assert!((1..=usize::from(k)).all(|n| p::channel_mode(n, timebase) == k));
+        let interval = p::sample_interval_ns(timebase, k);
+        // The plot uses 250 samples/div even at the fixed-rate interleaved settings.
+        let us = interval / 4.0;
         let clock = p::cmd_timebase(timebase);
         let horizontal = DEPTHS.map(|samples| {
             POSITIONS.map(|percent| p::cmd_horizontal(interval, samples, percent.into(), FPGA))
         });
         times.push(format!(
-            "{{\"us\":{us},\"intervalNs\":{interval},\"clock\":{clock:?},\"horizontal\":{horizontal:?},\"route\":{route}}}"
+            "{{\"us\":{us},\"slot\":{slot},\"intervalNs\":{interval},\"clock\":{clock:?},\"horizontal\":{horizontal:?},\"route\":{route}}}"
         ));
     }
     let mut ranges = Vec::new();
     for index in 0..VoltsPerDiv::COUNT {
         let range = VoltsPerDiv::from_index(index)?;
         let volts = range.volts();
-        let zero =
-            [0, 128, 255].map(|pos| hantek6xx4_lib::zero_code_for_position(pos, range, ADC_MODE));
         let gain = p::adc_register_writes(15, [index, 8, 8, 8], base)[4].1;
         let mut channels = cfg.channels;
         channels[0].volts_per_div = range;
@@ -84,7 +122,7 @@ fn export(cfg: &Config) -> Result<()> {
         channels[0].coupling = Coupling::Ac;
         let (ac, _) = p::cmd_relays(&channels);
         ranges.push(format!(
-            "{{\"volts\":{volts},\"zero\":{zero:?},\"gain\":{gain},\"dc\":{},\"ac\":{}}}",
+            "{{\"volts\":{volts},\"gain\":{gain},\"dc\":{},\"ac\":{}}}",
             dc[2], ac[2]
         ));
     }
@@ -116,11 +154,10 @@ fn export(cfg: &Config) -> Result<()> {
         counters(Ntsc, 525)
     );
     println!(
-        "\"init\":[{steps}],\"ranges\":[{}],\"times\":[{}],\"adc\":{adc:?},\"routes\":{routes:?},\"depths\":[{}],\"counts\":{},\"count\":{COUNT},\"samples\":{},\"fpga\":{FPGA},",
+        "\"init\":[{steps}],\"ranges\":[{}],\"times\":[{}],\"modes\":[{modes}],\"pairGain\":{pair_gain:?},\"routes\":{routes:?},\"depths\":[{}],\"count\":{COUNT},\"samples\":{},\"fpga\":{FPGA},",
         ranges.join(","),
         times.join(","),
         depths.join(","),
-        hantek6xx4_lib::counts_per_div(ADC_MODE),
         cfg.buffer_len,
     );
     println!(

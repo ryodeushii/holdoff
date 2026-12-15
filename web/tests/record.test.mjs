@@ -80,6 +80,14 @@ test("sessions preserve references, notes and trigger position only inside the r
 		),
 	);
 });
+test("fast records retain single nanosecond timing in session and CSV replay", () => {
+	const frame = { ...demo(), us: 0.001 };
+	const imported = load(serialize(frame, view), "fast.json").frame;
+	assert.equal(imported.us, 0.001);
+	const csv = load(csvText(imported, 0, 20), "fast.csv").frame;
+	assert.equal(csv.us, 0.001);
+	assert.deepEqual(csv.values[0], frame.values[0].slice(0, 20));
+});
 test("selected CSV round-trips timing, physical lanes and missing samples", () => {
 	const frame = demo();
 	frame.values[1][21] = NaN;

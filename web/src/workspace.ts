@@ -12,6 +12,7 @@ import { compareBurst } from "./overlay.ts";
 import { type DisplayResult, processing } from "./processing.ts";
 import { readings } from "./readings.ts";
 import type { Frame, View } from "./record.ts";
+import { timeLabel } from "./settings.ts";
 import { tools } from "./tools.ts";
 import { snapSample, tracePath } from "./trace-samples.ts";
 
@@ -556,7 +557,7 @@ function draw() {
 			? "Drag to pan · Tap to place cursor"
 			: "Drag a range or move the time cursor";
 	node("#interval").textContent =
-		`${span.toLocaleString("en-US")} pts · ${time(span)} µs · ${Number(((span >= 1000 ? 250 : span / (trace.clientWidth < 540 ? 4 : 8)) * us).toPrecision(5))} µs/div`;
+		`${span.toLocaleString("en-US")} pts · ${timeLabel(span * us)} · ${timeLabel((span >= 1000 ? 250 : span / (geometry().width < 460 ? 4 : 8)) * us)}/div`;
 	const validStart =
 		current?.triggered === false && !region && end > 16
 			? Math.max(16, start)

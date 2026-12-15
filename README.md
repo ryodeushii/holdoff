@@ -39,10 +39,22 @@ For offline use, open the production build and wait for **Available offline** in
 
 1. Connect the compensation output to CH4 with a ×1 probe. The default trigger is CH4 rising at 0.5 V. Leave the generator off. Use **Inputs & trigger** to switch to Auto without an edge.
 2. **Run** starts repeated acquisitions. **Single** stops after one record. Normal waits for an edge until stopped. **Stop** ends acquisition and leaves the current history available. USB stays claimed while continuous output is running. A new run replaces unpinned history on its first frame.
-3. Set one to four inputs, 2 mV–10 V/div at the BNC, AC/DC coupling, probe factors, 1 µs–10 ms/div, edge, threshold and sweep. Applying changes during Run stops and rearms. **Autoset** captures one Auto record and previews suggested settings. Review before applying; **Undo** restores the prior configuration.
+3. Set one to four inputs, 2 mV–10 V/div at the BNC, AC/DC coupling, probe factors, timebase, edge, threshold and sweep. Applying changes during Run stops and rearms. **Autoset** captures one Auto record and previews suggested settings. Review before applying; **Undo** restores the prior configuration.
 4. Save a stopped frame as a local JSON session with sample arrays, available raw ADC bytes and view settings, as input-voltage CSV (selection or full record), or as a plot PNG. **Open** accepts these sessions and CSV files, including native loopback CSVs. Replay does not apply settings to hardware. **Explore demo** uses synthetic signals.
 
 **Samples per input** selects 4,096 (default), 8,192 or 16,384 points. At 200 µs/div those cover 3.2768, 6.5536 or 13.1072 ms. At 10 ms/div the longest record covers 655.36 ms. Larger records take longer to acquire and transfer. T marks the nominal trigger position, centered by default. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration. Hardware coverage varies by profile.
+
+### Fast acquisition
+
+In **Inputs & trigger**, enable only the inputs you need, then select **Time per division**. The app shows the requested sample rate per input and the duration of one record. Zoom changes the display only.
+
+| Enabled inputs | Fastest setting | Nominal rate per input | Duration at 16,384 samples |
+| --- | --- | --- | --- |
+| 1 | 250 ns/div | 1 GS/s | 16.384 µs |
+| 2 | 500 ns/div | 500 MS/s | 32.768 µs |
+| 3 or 4 | 1 µs/div | 250 MS/s | 65.536 µs |
+
+The 250 and 500 ns/div settings use interleaved ADCs and are **experimental**. The labels use 250 samples per division. These are driver timings, not measured 6204BD performance or a bandwidth guarantee. Verify against a known source before relying on amplitude or timing. Autoset suggestions, generator loopback and sweeps do not automatically select interleaving.
 
 ### Generator
 

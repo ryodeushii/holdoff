@@ -8,6 +8,8 @@ import {
 	ranges,
 	type Settings,
 	sampleDepths,
+	timebases,
+	timeLabel,
 	times,
 	validate,
 } from "./settings.ts";
@@ -31,7 +33,7 @@ function triggerSummary(s: Settings) {
 
 export function describe(s: Settings) {
 	if (s.roll) return "Roll · 25 kS/s · No trigger";
-	return `${s.timeUs} µs/div · ${s.samples.toLocaleString("en-US")} pts · Trigger: ${triggerSummary(s)}${(s.pretrigger ?? 50) !== 50 ? ` · ${s.pretrigger}% pre` : ""}`;
+	return `${timeLabel(s.timeUs)}/div${s.timeUs < 1 ? " (experimental)" : ""} · ${s.samples.toLocaleString("en-US")} pts · Trigger: ${triggerSummary(s)}${(s.pretrigger ?? 50) !== 50 ? ` · ${s.pretrigger}% pre` : ""}`;
 }
 export function describeInputs(s: Settings) {
 	return s.channels.flatMap((c, i) =>
@@ -100,7 +102,9 @@ export function editor(apply: (s: Settings) => void) {
 				items.push(`CH${i + 1} range: ${old.volts} → ${c.volts} V/div`);
 		}
 		if (s.timeUs !== prior.timeUs)
-			items.push(`Timebase: ${prior.timeUs} → ${s.timeUs} µs/div`);
+			items.push(
+				`Timebase: ${timeLabel(prior.timeUs)} → ${timeLabel(s.timeUs)} per division`,
+			);
 		const from = triggerSummary(prior),
 			to = triggerSummary(s);
 		if (from !== to) items.push(`Trigger: ${from} → ${to}`);
@@ -127,8 +131,14 @@ export function editor(apply: (s: Settings) => void) {
 	const alternateSource = node<HTMLSelectElement>("#alternate-source"),
 		alternateEdge = node<HTMLSelectElement>("#alternate-edge"),
 		alternateLevel = node<HTMLInputElement>("#alternate-level");
-	for (const t of times)
-		time.add(new Option(t < 1000 ? `${t} µs` : `${t / 1000} ms`, String(t)));
+	for (const {
+		us,
+		converter: { inputs },
+	} of timebases) {
+		const limit =
+			inputs === 4 ? "" : inputs === 1 ? " · 1 input only" : " · 1–2 inputs";
+		time.add(new Option(timeLabel(us) + limit, String(us)));
+	}
 	for (const samples of sampleDepths)
 		depth.add(new Option(samples.toLocaleString("en-US"), String(samples)));
 	const kind = node<HTMLSelectElement>("#trigger-kind"),
@@ -246,9 +256,18 @@ export function editor(apply: (s: Settings) => void) {
 			time.value = String(settings.timeUs);
 			depth.value = String(settings.samples);
 		}
+		const enabled = settings.channels.filter((c) => c.enabled).length;
+		for (const [i, t] of timebases.entries())
+			time.options[i].disabled = enabled > t.converter.inputs;
 		const us = intervalUs(settings);
-		const duration = Number(((us * settings.samples) / 1000).toPrecision(5));
-		budget.textContent = `${us * 1000} ns/sample · ${duration} ms per ${settings.roll ? "block" : "record"} · BNC range × probe = displayed scale`;
+		const rate =
+			us === 0.001 ? "1 GS/s" : us > 1 ? `${1000 / us} kS/s` : `${1 / us} MS/s`;
+		const duration = timeLabel(us * settings.samples);
+		const warning =
+			settings.timeUs < 1
+				? " · Experimental: timing and voltage not bench-verified."
+				: " · BNC range × probe = displayed scale";
+		budget.textContent = `${rate} per input · ${us * 1000} ns/sample · ${duration} per ${settings.roll ? "block" : "record"}${warning}`;
 		error.textContent = condition.textContent = changes.textContent = "";
 		try {
 			validate(settings);

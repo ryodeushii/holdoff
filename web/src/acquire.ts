@@ -6,19 +6,20 @@ import {
 	ranges,
 	type Settings,
 	sampleDepths,
-	times,
+	timing,
 	triggerCode,
 	validate,
 } from "./settings.ts";
 import { describeMode, triggerPackets } from "./trigger.ts";
 
-// hantek6xx4-lib 0.2.0: all exported timebases use quad ADC calibration slots,
-// even when one or two channels are enabled.
+// Calibration slots follow ADC mode, not the number of enabled inputs.
 function calibration(
 	offset: DataView,
 	gain: DataView,
 	indices: number[],
 	channels: Settings["channels"],
+	enabled: number[],
+	slot: number,
 ) {
 	const positions: number[][] = [];
 	const amp = new DataView(new ArrayBuffer(26));
@@ -26,7 +27,7 @@ function calibration(
 	for (let ch = 0; ch < 4; ch++) {
 		const range = indices[ch];
 		const row = range <= 5 ? 5 : range <= 8 ? 8 : 11;
-		const index = 2 * (4 + 12 * (12 * ch + row));
+		const index = 2 * (2 * slot + 12 * (12 * ch + row));
 		let lo = offset.getUint16(index, true),
 			hi = offset.getUint16(index + 2, true);
 		if (range !== row) {
@@ -39,9 +40,17 @@ function calibration(
 		const position = channels[ch].position ?? 128;
 		const word = Math.trunc(((hi - lo) * position) / 255 + lo);
 		positions.push([[0, 1, 2, 4][ch], 0, word & 255, word >>> 8]);
+	}
+	// The driver shares the first enabled trim across all interleaved lanes.
+	// Dual mode still uses each input's position for its own pair of lanes.
+	for (let ch = 0; ch < 4; ch++) {
+		const owner = slot === 2 ? ch : enabled[0];
+		const range = indices[owner];
 		const gainRow = range <= 5 ? 5 : range <= 8 ? 7 : 9;
-		const trim = gain.getUint16(2 * ((ch * 12 + gainRow) * 6 + 2), true);
+		const trim = gain.getUint16(2 * ((owner * 12 + gainRow) * 6 + slot), true);
 		amp.setUint16(2 + ch * 2, trim, true);
+		const input = slot === 1 && ch >= 2 ? (enabled[1] ?? owner) : owner;
+		const position = channels[input].position ?? 128;
 		const scaled = Math.trunc((position - 128) * 0.78125 + 128.5);
 		const correction = Math.trunc(scaled * (1024 - trim) + 0.5);
 		amp.setUint32(
@@ -73,7 +82,8 @@ function edgeCommands(
 
 function configure(settings: Settings, offset: DataView, gain: DataView) {
 	const { channels, timeUs, samples } = settings;
-	const time = profile.times[times.indexOf(timeUs)];
+	const time = timing(timeUs);
+	const { converter } = time;
 	const horizontal =
 		time.horizontal[sampleDepths.indexOf(samples)][
 			profile.positions.indexOf(settings.pretrigger ?? 50)
@@ -83,12 +93,20 @@ function configure(settings: Settings, offset: DataView, gain: DataView) {
 		(bits, { enabled }, ch) => (enabled ? bits | (1 << ch) : bits),
 		0,
 	);
-	const adc = profile.adc.map((command) => ({ bytes: command, delay: 3 }));
+	const enabled = channels.flatMap((c, ch) => (c.enabled ? [ch] : []));
+	const adc = converter.adc[mask - 1].map((command) => ({
+		bytes: command,
+		delay: 3,
+	}));
 	const gainCommand = adc[adc.length - 1].bytes.slice();
-	const gainWord = indices.reduce(
-		(word, index, ch) => word | (profile.ranges[index].gain << (4 * ch)),
-		0,
-	);
+	const [a, b = a] = enabled;
+	const gainWord =
+		converter.slot !== 2
+			? profile.pairGain[indices[a]][indices[b]]
+			: indices.reduce(
+					(word, index, ch) => word | (profile.ranges[index].gain << (4 * ch)),
+					0,
+				);
 	gainCommand[3] = gainWord & 255;
 	gainCommand[4] = gainWord >>> 8;
 	adc[adc.length - 1].bytes = gainCommand;
@@ -96,7 +114,14 @@ function configure(settings: Settings, offset: DataView, gain: DataView) {
 		({ ac, bandwidth }, ch) =>
 			profile.ranges[indices[ch]][ac ? "ac" : "dc"] | (bandwidth ? 128 : 0),
 	);
-	const { positions, amp } = calibration(offset, gain, indices, channels);
+	const { positions, amp } = calibration(
+		offset,
+		gain,
+		indices,
+		channels,
+		enabled,
+		converter.slot,
+	);
 	const routes = profile.routes[time.route][mask - 1];
 	const primaryEdge = edgeCommands(routes, settings);
 	const [route, threshold, ...mode] = primaryEdge;
@@ -106,6 +131,7 @@ function configure(settings: Settings, offset: DataView, gain: DataView) {
 		primaryEdge,
 		steps: [
 			...profile.init,
+			{ bytes: converter.gain, delay: 0 },
 			...adc,
 			{ bytes: time.clock, delay: 0 },
 			{ bytes: horizontal, delay: 0 },

@@ -11,11 +11,22 @@ for (let ch = 0; ch < 4; ch++) {
 		[8, 1000, 5000],
 		[11, 3000, 7000],
 	]) {
+		for (const slot of [0, 1]) {
+			const base = 2 * (2 * slot + 12 * (12 * ch + row));
+			offset.setUint16(base, lo + 100 * (slot + 1), true);
+			offset.setUint16(base + 2, hi + 100 * (slot + 1), true);
+		}
 		const index = 2 * (4 + 12 * (12 * ch + row));
 		offset.setUint16(index, lo, true);
 		offset.setUint16(index + 2, hi, true);
 	}
 	for (const row of [5, 7, 9]) {
+		for (const slot of [0, 1])
+			gain.setUint16(
+				2 * ((ch * 12 + row) * 6 + slot),
+				1000 + 10 * slot + ch,
+				true,
+			);
 		gain.setUint16(
 			2 * ((ch * 12 + row) * 6 + 2),
 			1023 + ch + 16 * (row - 7),
@@ -140,6 +151,95 @@ test("the default keeps the native CH3 and CH4 calibration and wraps triggered R
 	assert.equal(intervalUs(defaults), 0.8);
 });
 
+test("1 GS/s routes CH3 into all converters and uses single-mode calibration", async () => {
+	const s = {
+		...defaults,
+		timeUs: 0.25,
+		source: 2,
+		level: 0.2,
+		channels: defaults.channels.map((c, i) => ({ ...c, enabled: i === 2 })),
+	};
+	const f = fixture({ sample: [128, 149] });
+	await f.run(s);
+	const reg = (id) =>
+		f.commands.findLast((c) => c[0] === 8 && c[5] === id).slice(3, 5);
+	assert.deepEqual(reg(0x55), [0x19, 0]);
+	assert.deepEqual(reg(0x31), [1, 0]);
+	assert.deepEqual(reg(0x3a), [4, 4]);
+	assert.deepEqual(reg(0x3b), [4, 4]);
+	assert.deepEqual(reg(0x2b), [0x55, 5]);
+	assert.deepEqual(command(f, 18), [18, 0, 16, 0, 3, 0]);
+	assert.equal(command(f, 7)[18], 149);
+	assert.deepEqual(
+		command(f, 30).slice(2, 10),
+		[234, 3, 234, 3, 234, 3, 234, 3],
+	);
+	const pos = f.commands.indexOf(command(f, 18)) + 3;
+	assert.deepEqual(f.commands[pos], [2, 0, 29, 12]);
+	assert.equal(intervalUs(s), 0.001);
+	const [ch3] = decode(f.frames[0].frame, s, true);
+	assert.ok(Math.abs(ch3[1] - ch3[0] - (21 * 0.2) / 21.1) < 1e-10);
+	assert.equal(
+		new DataView(Uint8Array.from(command(f, 16)).buffer).getUint32(2, true),
+		298,
+	);
+});
+test("500 MS/s packs nonadjacent CH1 and CH4 with independent ranges and position corrections", async () => {
+	const s = {
+		...defaults,
+		timeUs: 0.5,
+		channels: defaults.channels.map((c, i) => ({
+			...c,
+			enabled: i === 0 || i === 3,
+			position: i === 3 ? 64 : 128,
+		})),
+	};
+	const f = fixture({ sample: [128, 130, 150, 152] });
+	await f.run(s);
+	const reg = (id) =>
+		f.commands.findLast((c) => c[0] === 8 && c[5] === id).slice(3, 5);
+	assert.deepEqual(reg(0x55), [0x30, 0]);
+	assert.deepEqual(reg(0x31), [2, 1]);
+	assert.deepEqual(reg(0x3a), [16, 16]);
+	assert.deepEqual(reg(0x3b), [2, 2]);
+	assert.deepEqual(reg(0x2b), [0x20, 0]);
+	assert.deepEqual(command(f, 18), [18, 0, 36, 0, 2, 1]);
+	const amp = new DataView(Uint8Array.from(command(f, 30)).buffer);
+	assert.equal(amp.getUint16(8, true), 1010);
+	assert.equal(amp.getUint32(10, true), 128 * 14);
+	assert.equal(amp.getUint32(22, true), 78 * 14);
+	assert.equal(intervalUs(s), 0.002);
+	const [a, b] = decode(f.frames[0].frame, s, true);
+	assert.ok(Math.abs(a[1] - a[0] - 22 / 21.6) < 1e-10);
+	assert.ok(Math.abs(b[1] - b[0] - 11 / 21.6) < 1e-10);
+});
+test("500 MS/s on CH2 alone uses dual mode but reads one packed lane", async () => {
+	const s = {
+		...defaults,
+		timeUs: 0.5,
+		source: 1,
+		channels: defaults.channels.map((c, i) => ({ ...c, enabled: i === 1 })),
+	};
+	const f = fixture();
+	await f.run(s);
+	assert.equal(f.frames[0].frame.byteLength, 4096);
+	assert.deepEqual(command(f, 18), [18, 0, 9, 0, 2, 1]);
+	assert.equal(command(f, 30)[2], 243);
+	assert.equal(intervalUs(s), 0.002);
+});
+test("incompatible input counts cannot arm or silently fall back", async () => {
+	const f = fixture();
+	await assert.rejects(f.run({ ...defaults, timeUs: 0.25 }), /at most 1 input/);
+	await assert.rejects(
+		f.run({
+			...defaults,
+			timeUs: 0.5,
+			channels: defaults.channels.map((c) => ({ ...c, enabled: true })),
+		}),
+		/at most 2 inputs/,
+	);
+	assert.deepEqual(f.commands, []);
+});
 test("one input captures 8,192 packed samples at 1 µs/div using fast routing", async () => {
 	const settings = {
 		...defaults,

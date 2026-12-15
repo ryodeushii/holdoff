@@ -1,11 +1,13 @@
 import { acquire } from "./acquire.ts";
 import { burst, durationMs, type Generator, maxHz, minHz } from "./burst.ts";
-import profile from "./profile.json" with { type: "json" };
 import {
+	adcMode,
 	captureLayout,
 	intervalUs,
 	type Settings,
 	sampleDepths,
+	times,
+	timing,
 } from "./settings.ts";
 
 export type SweepPlan = {
@@ -185,7 +187,7 @@ export function measureSweepPoint(
 	const res = responseFit.finish(n, sumS, sumC, ss, cc, sc);
 	function volts(peak: number, ch: number) {
 		const { volts, probe } = channels[ch];
-		return 2 * peak * ((volts * probe) / profile.counts);
+		return 2 * peak * ((volts * probe) / adcMode(settings.timeUs).counts);
 	}
 	const referenceVpp = "peak" in ref ? volts(ref.peak, source) : undefined;
 	const responseVpp = "peak" in res ? volts(res.peak, response) : undefined;
@@ -215,16 +217,16 @@ export function measureSweepPoint(
 function timebase(hz: number, samples: number) {
 	// Aim for sixteen cycles in the record, picking the nearest hardware rate.
 	const targetNs = 16e9 / (hz * samples);
-	let best = profile.times[0];
+	let best = times[0];
 	let bestError = Infinity;
-	for (const time of profile.times) {
-		const error = Math.abs(Math.log(time.intervalNs / targetNs));
+	for (const us of times) {
+		const error = Math.abs(Math.log(timing(us).intervalNs / targetNs));
 		if (error < bestError) {
-			best = time;
+			best = us;
 			bestError = error;
 		}
 	}
-	return best.us;
+	return best;
 }
 
 async function dwell(ms: number, signal: AbortSignal) {

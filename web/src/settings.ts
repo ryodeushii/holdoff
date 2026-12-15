@@ -38,25 +38,53 @@ export const defaults: Settings = {
 };
 
 export const ranges = profile.ranges.map(({ volts }) => volts);
-export const times = profile.times.map(({ us }) => us);
+export const timebases = profile.times.map((time) => ({
+	...time,
+	converter: profile.modes[time.slot],
+}));
+export function timeLabel(us: number) {
+	if (us < 1) return `${Number((us * 1000).toPrecision(6))} ns`;
+	return us < 1000
+		? `${Number(us.toPrecision(6))} µs`
+		: `${Number((us / 1000).toPrecision(6))} ms`;
+}
+const byTime = new Map(timebases.map((time) => [time.us, time]));
+// Keep automatic clients on quad mode until fast interleaving is bench verified.
+export const times = timebases
+	.filter((time) => time.slot === 2)
+	.map(({ us }) => us);
+export function timing(timeUs: number) {
+	const time = byTime.get(timeUs);
+	if (!time) throw new Error("Unsupported timebase.");
+	return time;
+}
+export function adcMode(timeUs: number) {
+	return timing(timeUs).converter;
+}
 export const sampleDepths = profile.depths.map(({ samples }) => samples);
 
-function zeroCode(volts: number, position = 128) {
-	const [low, center, high] = profile.ranges[ranges.indexOf(volts)].zero;
+function zeroCode(
+	mode: ReturnType<typeof adcMode>,
+	volts: number,
+	position = 128,
+) {
+	const [low, center, high] = mode.zero[ranges.indexOf(volts)];
 	return position === 128 ? center : low + ((high - low) * position) / 255;
 }
 export function triggerCode({
 	channels,
 	source,
 	level,
-}: Pick<Settings, "channels" | "source" | "level">): number {
+	timeUs,
+}: Pick<Settings, "channels" | "source" | "level" | "timeUs">): number {
 	const { volts, probe, position } = channels[source];
-	const zero = zeroCode(volts, position);
-	return Math.round(zero + (level / (volts * probe)) * profile.counts);
+	const mode = adcMode(timeUs);
+	const zero = zeroCode(mode, volts, position);
+	return Math.round(zero + (level / (volts * probe)) * mode.counts);
 }
 
 function validateEdge(
-	channels: Settings["channels"],
+	{ channels, timeUs }: Settings,
 	{ source, falling, level }: Edge,
 	label: string,
 ) {
@@ -69,7 +97,7 @@ function validateEdge(
 		throw new Error(`${label} source must be an enabled channel.`);
 	if (typeof falling !== "boolean")
 		throw new Error(`Invalid ${label.toLowerCase()} slope.`);
-	const code = triggerCode({ channels, source, level });
+	const code = triggerCode({ channels, source, level, timeUs });
 	if (!Number.isFinite(level) || code < 0 || code > 228)
 		throw new Error(`${label} level is outside the source channel's range.`);
 }
@@ -104,13 +132,17 @@ export function validate(settings: Settings): void {
 	}
 	if (!channels.some(({ enabled }) => enabled))
 		throw new Error("Enable at least one channel.");
-	if (!times.includes(timeUs)) throw new Error("Unsupported timebase.");
+	const mode = adcMode(timeUs);
+	if (channels.filter((c) => c.enabled).length > mode.inputs)
+		throw new Error(
+			`This rate supports at most ${mode.inputs} ${mode.inputs === 1 ? "input" : "inputs"}. Disable inputs or choose a slower timebase.`,
+		);
 	if (!sampleDepths.includes(samples))
 		throw new Error("Unsupported sample depth.");
 	if (typeof auto !== "boolean") throw new Error("Invalid trigger sweep.");
 	if (roll && (auto || samples !== 4096 || timeUs !== 10000))
 		throw new Error("Roll requires 10 ms/div and 4,096 samples per block.");
-	validateEdge(channels, settings, "Trigger");
+	validateEdge(settings, settings, "Trigger");
 	if (!positions.includes(settings.pretrigger ?? 50))
 		throw new Error("Choose a supported pre-trigger percentage.");
 	if (settings.mode) {
@@ -122,14 +154,14 @@ export function validate(settings: Settings): void {
 	}
 	if (alternate) {
 		if (roll) throw new Error("Roll does not use alternating acquisitions.");
-		validateEdge(channels, alternate, "Alternate trigger");
+		validateEdge(settings, alternate, "Alternate trigger");
 		if (source === alternate.source)
 			throw new Error("Choose a different channel for the alternate trigger.");
 	}
 }
 
 export function intervalUs(settings: Settings): number {
-	return profile.times[times.indexOf(settings.timeUs)].intervalNs / 1000;
+	return timing(settings.timeUs).intervalNs / 1000;
 }
 
 /** Readback layout for one frame, including any inactive RAM lane. */
@@ -159,13 +191,14 @@ export function decode(
 		throw new Error(`Incomplete frame: ${raw.byteLength}/${bytes} bytes.`);
 	const samples: Float64Array[] = [];
 	const first = triggered || settings.roll ? 0 : 16;
+	const mode = adcMode(settings.timeUs);
 	for (let ch = 0; ch < channels.length; ch++) {
 		const { enabled, volts, probe } = channels[ch];
 		if (!enabled) continue;
 		// With three enabled inputs the missing channel still occupies its RAM byte.
 		const offset = stride === 4 ? ch : samples.length;
-		const zero = zeroCode(volts, channels[ch].position);
-		const scale = (volts * probe) / profile.counts;
+		const zero = zeroCode(mode, volts, channels[ch].position);
+		const scale = (volts * probe) / mode.counts;
 		const values = new Float64Array(length);
 		if (first) values.fill(Number.NaN, 0, first);
 		for (let i = first; i < values.length; i++)
