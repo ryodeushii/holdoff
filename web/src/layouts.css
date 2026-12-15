@@ -1,0 +1,143 @@
+#layouts {
+	width: min(96vw, 640px);
+	padding: 20px;
+	max-height: 92dvh;
+	font-size: 13px;
+}
+#layouts form {
+	display: grid;
+	gap: 14px;
+	min-width: 0;
+}
+#layouts h2 {
+	margin: 0;
+}
+#layouts label {
+	display: grid;
+	gap: 5px;
+	min-width: 0;
+	align-items: center;
+	color: var(--muted);
+}
+#layouts label:where(:has(input[type="checkbox"])) {
+	display: flex;
+	min-height: 30px;
+	align-self: end;
+	color: inherit;
+	cursor: pointer;
+}
+#layouts input {
+	min-width: 0;
+	accent-color: var(--c3);
+}
+#layouts input[type="text"],
+#layouts input[type="color"] {
+	border: 1px solid var(--edge);
+	background: var(--base);
+	border-radius: 4px;
+	padding: 8px;
+	color: inherit;
+	font: 13px var(--mono);
+}
+#layouts input[type="color"] {
+	width: 44px;
+	height: 36px;
+	padding: 3px;
+	cursor: pointer;
+}
+#layouts fieldset {
+	margin: 0;
+	padding: 10px 0 0;
+	border: none;
+	border-top: 1px solid var(--edge);
+	min-width: 0;
+}
+#layouts legend {
+	font-weight: 600;
+	padding: 0 10px 0 0;
+}
+#layouts .layout-line,
+.layout-channels > div {
+	display: flex;
+	gap: 8px;
+	align-items: end;
+}
+#layouts .layout-line label,
+#layouts .layout-channels label {
+	flex: 1;
+}
+.layout-grid,
+.layout-channels,
+.layout-metrics {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px 14px;
+}
+.layout-channels {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#layouts .layout-channels label {
+	grid-template-columns: auto minmax(0, 1fr);
+	font: 12px var(--mono);
+}
+.layout-metrics {
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: 0;
+}
+#layouts p {
+	margin: 0;
+	line-height: 1.45;
+	color: var(--muted);
+}
+#layouts [hidden] {
+	display: none;
+}
+#layouts :disabled {
+	opacity: 0.55;
+}
+#layouts :focus-visible {
+	outline: 2px solid var(--c3);
+	outline-offset: 1px;
+}
+#signal-names {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 18px;
+	font: 12px var(--mono);
+	padding: 6px 18px;
+	border-bottom: 1px solid var(--edge);
+}
+#signal-names:empty {
+	display: none;
+}
+#metrics:has(table[hidden]) {
+	grid-template-columns: 1fr;
+}
+#metrics [hidden] {
+	display: none;
+}
+@media (max-width: 580px) {
+	#layouts {
+		padding: 14px;
+	}
+	.layout-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.layout-channels {
+		grid-template-columns: 1fr;
+	}
+	.layout-metrics {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+@media (pointer: coarse) {
+	#layouts
+		:is(
+			button,
+			input:not([type="checkbox"]),
+			select,
+			label:has(input[type="checkbox"])
+		) {
+		min-height: 44px;
+	}
+}

@@ -260,6 +260,15 @@ Drag A or B to resize a selection. **Lock Δt** slides both together. The table 
 
 Choose **ΔV CH1** through **ΔV CH4** to add horizontal voltage cursors alongside the time cursors. Drag the Y1 and Y2 tabs on the right, or type exact levels in volts. ΔV is their absolute separation at the probe. **Lock ΔV** moves both together. **Use min/max** resets them to the selection or visible interval and unlocks them; a flat or empty interval starts at ±1 division. They stay at fixed voltage levels during acquisition and follow the channel when you reposition it. **ΔV off** removes them. JSON sessions preserve both levels and the lock.
 
+### Workspaces
+
+Open **Workspace** from the acquisition bar or press **Ctrl+K** and search for it. **Start from** loads a draft. Analog opens the measurement lab, Digital opens PWM analysis, and Power expands the shunt panel. These presets retain the current channel labels and colors. **Default** restores the original colors and all readings.
+
+- Name inputs and choose bright trace colors. The legend keeps each physical CH number next to its label. Formulas, exported samples and trigger settings still use CH numbers.
+- Choose favorite readings. A, B, their difference and slope appear only with a selection. The full measurement lab stays available.
+- Select a view and tool pane. Drag the Bench divider or resize the open tool pane before saving, or enter dimensions in pixels. Leave a dimension blank for automatic sizing. Screen size limits the actual dimensions.
+- Enter a name and choose **Save copy** to keep up to 32 layouts in this browser. Select a saved layout to update or delete it. **Apply workspace** changes the display without changing acquisition settings, starting a run, replacing formulas or enabling output. Reapply saved layouts explicitly after a reload. Use **Experiment** for hardware settings and **Session** for a capture.
+
 ### Math and power measurements
 
 In **Tools → Math**, choose **M**, **M2** or **M3**. Type an expression and press **Ctrl+Enter** to apply it to that trace. Switching tabs keeps unfinished drafts. The quick math menu changes only M. Enter a fixed **Units/div** or use **Fit Y** to start automatic scaling again. Automatic scaling expands for larger peaks but does not shrink between frames. Each applied trace has its own vertical offset and can drive Y cursors, XY or spectrum analysis.

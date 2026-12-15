@@ -1,7 +1,9 @@
 import "./tools.css";
 import { node } from "./dom.ts";
+import { type Layout, standard } from "./layout-data.ts";
+import { layouts } from "./layouts.ts";
 
-export function tools(redraw: () => void) {
+export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 	const dock = node("#dock");
 	const palette = node<HTMLDialogElement>("#palette");
 	const search = node<HTMLInputElement>("#command-search");
@@ -58,6 +60,10 @@ export function tools(redraw: () => void) {
 		["Generator · Waveforms and sweeps", "[data-mode=generator]"],
 		["Inputs & trigger", "#setup"],
 		["Experiment · Save or load setup", "#experiment"],
+		[
+			"Workspace · Layouts, channel names, colors and favorite readings",
+			"#workspace",
+		],
 		["History and recording", "#library"],
 		["Save · Session, plot and samples", "#save"],
 		["Open capture", "#open"],
@@ -191,6 +197,47 @@ export function tools(redraw: () => void) {
 			resize(work.getBoundingClientRect().right - e.clientX);
 	};
 	divider.onlostpointercapture = save;
+	let appearance = standard;
+	const analysis = node<HTMLSelectElement>(".signal-mode select");
+	const power = node<HTMLDetailsElement>("#power details");
+	layouts(
+		() => ({
+			...appearance,
+			mode:
+				document.body.dataset.mode === "generator"
+					? "bench"
+					: (document.body.dataset.mode as Layout["mode"]),
+			pane: (dock.hidden
+				? "closed"
+				: (dock.querySelector<HTMLElement>("[data-pane][aria-pressed=true]")
+						?.dataset.pane ?? "closed")) as Layout["pane"],
+			power: power.open,
+			width,
+			height: dock.style.height
+				? Math.min(
+						2000,
+						Math.max(84, Math.round(Number.parseFloat(dock.style.height))),
+					)
+				: 0,
+			hidden: document.body.classList.contains("no-readings"),
+			analysis: analysis.value,
+		}),
+		(p) => {
+			appearance = p;
+			resize(p.width);
+			visibility(p.hidden);
+			save();
+			dock.style.height = p.height ? `${p.height}px` : "";
+			power.open = p.power;
+			customize(p);
+			node<HTMLButtonElement>(`nav [data-mode="${p.mode}"]`).click();
+			activate(p.pane === "closed" ? undefined : p.pane);
+			if (p.mode === "analysis" && analysis.value !== p.analysis) {
+				analysis.value = p.analysis;
+				analysis.dispatchEvent(new Event("input", { bubbles: true }));
+			}
+		},
+	);
 	divider.ondblclick = () => {
 		resize(0);
 		save();

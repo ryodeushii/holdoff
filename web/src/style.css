@@ -776,16 +776,16 @@ main:has(#state[data-state="Replay"]) #channels::before {
 	border-color: var(--edge);
 }
 [data-ch="1"] {
-	color: #85b9ff;
+	color: var(--channel-1, #85b9ff);
 }
 [data-ch="2"] {
-	color: #f28eae;
+	color: var(--channel-2, #f28eae);
 }
 [data-ch="3"] {
-	color: var(--c3);
+	color: var(--channel-3, var(--c3));
 }
 [data-ch="4"] {
-	color: var(--c4);
+	color: var(--channel-4, var(--c4));
 }
 #trigger {
 	color: #c7c0b5;

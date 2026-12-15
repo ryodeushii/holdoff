@@ -1,25 +1,7 @@
+import { groups } from "./layout-data.ts";
 import { maxTraces } from "./math-traces.ts";
 import { measure } from "./measure.ts";
 
-const groups = [
-	[
-		["cursor", "At cursor"],
-		["a", "A"],
-		["b", "B"],
-		["delta", "B − A"],
-		["slope", "Δ / ms"],
-		["frequency", "Hz"],
-		["duty", "Duty %"],
-	],
-	[
-		["peak", "Pk–pk"],
-		["rms", "RMS"],
-		["mean", "Mean"],
-		["min", "Min"],
-		["max", "Max"],
-		["deviation", "Std dev"],
-	],
-];
 function reading(value: number, key: string) {
 	if (!Number.isFinite(value)) return "—";
 	if (key === "slope") value *= 1000;
@@ -53,6 +35,15 @@ export function readings(root: HTMLElement) {
 		root.append(table);
 	}
 	return {
+		favorites(keys: string[]) {
+			for (const [id, row] of cells)
+				row[0].closest("tr")?.toggleAttribute("hidden", !keys.includes(id));
+			for (const header of headings) {
+				const table = header.closest("table");
+				if (table)
+					table.hidden = !table.querySelector("tbody tr:not([hidden])");
+			}
+		},
 		columns(labels: string[], colors: string[], units: string[]) {
 			root.style.setProperty("--traces", String(labels.length));
 			for (let i = 0; i < maxTraces; i++) {

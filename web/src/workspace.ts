@@ -9,6 +9,7 @@ import { node } from "./dom.ts";
 import { edgeTiming, timingLabel } from "./edge-timing.ts";
 import { evaluate } from "./expressions.ts";
 import { lab } from "./lab.ts";
+import { defaults as defaultColors } from "./layout-data.ts";
 import { levelHandle, parseVolts } from "./level.ts";
 import { mathEditor } from "./math-editor.ts";
 import {
@@ -142,7 +143,34 @@ const power = powerPanel(node("#power"), (expressions) => {
 	if (typeof volts?.channel === "string") clearMathCursor();
 	setMath();
 });
-tools(draw);
+let channelNames = ["", "", "", ""];
+function updateLegend() {
+	const legend = node("#signal-names");
+	legend.replaceChildren();
+	for (const ch of current?.channels ?? []) {
+		const name = channelNames[ch - 1];
+		if (!name) continue;
+		const item = document.createElement("span");
+		item.textContent = `CH${ch} · ${name}`;
+		item.style.color = palette[ch - 1];
+		legend.append(item);
+	}
+}
+tools(draw, (p) => {
+	channelNames = p.names;
+	for (const [i, color] of p.colors.entries()) {
+		palette[i] = color;
+		document.documentElement.style.setProperty(`--channel-${i + 1}`, color);
+	}
+	table.favorites(p.favorites);
+	updateLegend();
+	if (current) {
+		for (const [i, ch] of current.channels.entries())
+			colors[i] = palette[ch - 1];
+		table.columns(labels, colors, units);
+		updateLevels();
+	}
+});
 const modes = [
 	...document.querySelectorAll<HTMLButtonElement>("nav button[data-mode]"),
 ];
@@ -202,7 +230,7 @@ function showComparison(frame: Frame, view?: View) {
 }
 const record = node("#record");
 let current: Frame | undefined;
-const palette = ["#85b9ff", "#f28eae", "#66e1cc", "#f6bc68", ...mathColors];
+const palette = [...defaultColors, ...mathColors];
 let colors: string[] = [];
 const less = node<HTMLButtonElement>("#less"),
 	more = node<HTMLButtonElement>("#more");
@@ -1021,6 +1049,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 		lock.setAttribute("aria-pressed", "false");
 		for (let i = 0; i < shifts.length; i++) shifts[i] = view?.shifts[i] ?? 0;
 		labels = frame.channels.map((ch) => `CH${ch}`);
+		updateLegend();
 		colors = frame.channels.map((ch) => palette[ch - 1]);
 		volts = view?.voltage;
 		restoredAxes = view?.xy;

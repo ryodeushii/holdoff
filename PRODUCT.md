@@ -10,7 +10,7 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 
 ## Web release priorities
 
-**Next milestone: workspace customization.** [Math and power measurements](README.md#math-and-power-measurements), named measurement ranges and decoded interval exports are available. Real switch contacts, shunt measurements under a known load and independent analog qualification remain open.
+**Next milestone: bench qualification.** [Workspaces](README.md#workspaces) and [math and power measurements](README.md#math-and-power-measurements) are available. Real switch contacts, shunt measurements under a known load and independent analog qualification remain open.
 
 1. **Verify acquisition on the 6204BD.** Start with CH3 generator loopback and CH4 compensation. Check alternating sources, pulse width and pre-trigger position against known signals. Test hardware zero and bandwidth limiting, then video sync with a suitable source. Investigate faster timebases and whether fewer inputs allow deeper records. Document measured limits by input count.
 2. **Make routine adjustments direct.** [Direct input ranges, a draggable trigger and engineering-unit entry](README.md#acquisition-controls) are available. Bench remembers the readings pane layout. Continue checking touch controls and layout stability during live updates.
@@ -126,7 +126,7 @@ Answer two questions: **How long did the signal take to settle? What did it do b
 
 1. **Capture the next N events.** [Events](README.md#capture-multiple-events-with-context) collects any configured software match with bounded context, distinguishing matches from matching frames. Local recordings and `.ohrec` archives preserve the timeline, raw captures, measurements, settings and omission counts. [CH4 checks](docs/hardware.md#multi-event-capture-checks) cover shared frames, overlapping windows, interrupted collection, sparse replay and archive import. Acquisitions are not gapless.
 2. **Analysis across traces and ranges.** [Math](README.md#math-and-power-measurements) plots three independent formulas, including shunt current, instantaneous power and integrated energy. Measurements trends include frequency and duty. Notes pins named ranges and exports results. Decoded exports retain record timestamps and flag transactions cut by either boundary. [CH4 checks](docs/hardware.md#math-and-range-checks) cover a modeled load and adjacent ranges, not electrical calibration.
-3. **Workspace customization.** Save resizable pane layouts, channel names and colors, favorite measurements and task presets for power, digital and analog work. Keep controls accessible by keyboard and touch. Restoring a workspace must not start acquisition or generator output.
+3. **Workspace customization.** [Named layouts](README.md#workspaces) store pane dimensions, the active view and tool, channel labels and colors, and favorite readings locally. Analog, digital and power presets change only the display. Hardware settings and output control remain separate.
 4. **Bench qualification.** Continue the [remaining qualification checks](#remaining-qualification-boundaries), including matched-cable skew, a known RC filter, independent voltage and generator timing references, and real UART, SPI, I²C and CAN traffic.
 
 ## Generator roadmap

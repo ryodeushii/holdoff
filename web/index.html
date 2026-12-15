@@ -34,6 +34,7 @@
     <button id="experiment" type="button" aria-haspopup="dialog">Experiment</button>
     <button id="library">History</button>
     <button id="event-toggle" data-pane="events" aria-pressed="false">Events</button>
+    <button id="workspace" aria-haspopup="dialog">Workspace</button>
     <button id="commands" title="Find a command (Ctrl+K)" aria-label="Find a command">Tools <kbd>⌃K</kbd></button>
     <div class="next-acquisition">
       <div id="channels"></div><button id="trigger" title="Edit timebase and trigger for acquisition"></button>
@@ -193,6 +194,7 @@
       <button id="lesson-close">Close guide</button>
       <output id="lesson-hint"></output>
     </section>
+    <div id="signal-names" aria-label="Channel labels"></div>
     <section class="bar">
       <span id="metadata"></span>
       <select id="math" aria-label="Math trace M" title="Quick math on M. Use Tools → Math for M2 and M3."><option value="">M off</option></select>
@@ -292,6 +294,7 @@
   </div>
   <footer><span>Space Run / Stop · S Single · A Autoset · Shift-drag Pan</span><span id="info">Local processing · No uploads</span></footer>
 </main>
+<dialog id="layouts" aria-label="Workspace"></dialog>
 <dialog id="palette" aria-label="Find a command">
   <input id="command-search" type="search" aria-label="Search commands" placeholder="Find a command…" autocomplete="off">
   <div id="command-results"></div>
