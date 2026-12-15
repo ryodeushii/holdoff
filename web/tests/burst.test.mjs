@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { acquire } from "../src/acquire.ts";
 import { burst, preset } from "../src/burst.ts";
+import { continuousOutput } from "../src/output.ts";
+import { probe } from "../src/probe.ts";
+import { defaults } from "../src/settings.ts";
 
 const loopback = { ...preset, loopback: 3 };
 const off = [0x30, 0, 1, 0];
@@ -32,7 +36,39 @@ function fixture({
 	let output = false;
 	let launched = false;
 	let trimReads = 0;
+	const configuration = {
+		configurationValue: 1,
+		interfaces: [
+			{
+				interfaceNumber: 0,
+				alternates: [
+					{
+						alternateSetting: 0,
+						endpoints: [
+							{ direction: "in", endpointNumber: 6 },
+							{ direction: "out", endpointNumber: 2 },
+						].map((e) => ({ ...e, type: "bulk", packetSize: 512 })),
+					},
+				],
+			},
+		],
+	};
 	const device = {
+		vendorId: 0x04b5,
+		productId: 0x6cde,
+		configuration,
+		configurations: [configuration],
+		opened: false,
+		open() {
+			assert.equal(this.opened, false);
+			this.opened = true;
+		},
+		claimInterface(n) {
+			assert.equal(n, 0);
+		},
+		close() {
+			this.opened = false;
+		},
 		controlTransferOut(setup) {
 			assert.equal(setup.request, 0xb3);
 			return { status: "ok", bytesWritten: 10 };
@@ -40,6 +76,15 @@ function fixture({
 		controlTransferIn(setup, length) {
 			if (setup.request === 0xb2)
 				return { status: "ok", data: new DataView(Uint8Array.of(1).buffer) };
+			if (setup.value === 0x1580) {
+				const data = new DataView(new ArrayBuffer(length));
+				const bytes = new Uint8Array(data.buffer);
+				bytes.set(Buffer.from("6000"), 6);
+				bytes.set(Buffer.from("V1.00"), 14);
+				return { status: "ok", data };
+			}
+			if (setup.value === 0x1600) return { status: "ok", data: offset };
+			if (setup.value === 0x1b00) return { status: "ok", data: gain };
 			assert.deepEqual(setup, {
 				requestType: "vendor",
 				recipient: "device",
@@ -61,6 +106,12 @@ function fixture({
 				if (launched && stopFails) return { status: "stall", bytesWritten: 0 };
 				output = false;
 			}
+			if (
+				command[0] === 0x30 &&
+				command[2] === 0 &&
+				commands.some((c) => c[0] === 0x34 && c[2] === 1)
+			)
+				output = launched = true;
 			if (command[0] === 0x34 && command[2] === 0x45) {
 				output = launched = true;
 				if (cancelAtLaunch) controller.abort();
@@ -92,6 +143,7 @@ function fixture({
 	};
 	return {
 		commands,
+		device,
 		captures,
 		reports,
 		states,
@@ -246,6 +298,105 @@ test("invalid return inputs cannot program the generator", async () => {
 	}
 });
 
+function driveFixture(opts) {
+	const f = fixture(opts);
+	const ready = Promise.withResolvers(),
+		applied = Promise.withResolvers();
+	const drive = continuousOutput(
+		async () => f.device,
+		() => {
+			if (drive.state === "Active")
+				(drive.active.hz === 1000 ? ready : applied).resolve();
+		},
+		(line) => f.reports.push(line),
+	);
+	const done = drive.start(preset);
+	return {
+		...f,
+		drive,
+		done,
+		ready: ready.promise,
+		applied: applied.promise,
+		isOn: () => f.output,
+	};
+}
+test("continuous DDS shares one connection with acquisition, mutes on Apply and stops independently", async () => {
+	const f = driveFixture();
+	await f.ready;
+	assert.equal(f.drive.state, "Active");
+	assert.equal(f.isOn(), true);
+	assert.deepEqual(dds(f)[1], [0x34, 0, 1, 0]);
+	assert.ok(!dds(f).some((c) => c[0] === 0x34 && c[2] === 0x45));
+	const scope = new AbortController();
+	await probe(
+		f.device,
+		() => {},
+		async (o, g) => {
+			await acquire(
+				f.device,
+				o,
+				g,
+				scope.signal,
+				() => scope.abort(),
+				() => {},
+				defaults,
+			);
+		},
+	);
+	assert.equal(f.captures[0].output, true);
+	assert.equal(f.device.opened, true);
+	await f.drive.start({
+		...preset,
+		shape: "Square",
+		hz: 2000,
+		duty: 30,
+		vpp: 0.5,
+	});
+	await f.applied;
+	assert.equal(f.drive.active.hz, 2000);
+	assert.equal(f.commands.filter((c) => c[0] === 12).length, 1);
+	assert.equal(f.isOn(), true);
+	const hold = Promise.withResolvers();
+	const acquisition = probe(
+		f.device,
+		() => {},
+		() => hold.promise,
+	);
+	f.drive.stop();
+	await f.done;
+	assert.equal(f.isOn(), false);
+	assert.equal(f.device.opened, true);
+	assert.equal(f.drive.state, "Off");
+	hold.resolve();
+	await acquisition;
+	assert.equal(f.device.opened, false);
+});
+test("failed shutdown prevents the queued waveform and reports unknown output", async () => {
+	const f = driveFixture({ stopFails: true });
+	await f.ready;
+	await f.drive.start({ ...preset, hz: 1200 });
+	await assert.rejects(f.done, /unknown/);
+	assert.equal(f.drive.state, "Unknown");
+	assert.equal(dds(f).filter((c) => c[0] === 0x35).length, 1);
+	assert.equal(f.device.opened, false);
+});
+test("Stop cancels a pending connection without enabling continuous output", async () => {
+	const f = driveFixture();
+	f.drive.stop();
+	await f.done;
+	assert.deepEqual(f.commands, []);
+	assert.equal(f.drive.state, "Off");
+});
+test("Stop during Apply cannot start the replacement", async () => {
+	const f = driveFixture();
+	await f.ready;
+	const request = f.drive.start({ ...preset, hz: 1200 });
+	f.drive.stop();
+	await request;
+	await f.done;
+	assert.equal(f.isOn(), false);
+	assert.equal(dds(f).filter((c) => c[0] === 0x35).length, 1);
+});
 test("output only never arms inputs or requires a loopback signal", async () => {
 	const f = fixture({
 		initialSignal: true,

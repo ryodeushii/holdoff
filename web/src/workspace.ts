@@ -22,7 +22,9 @@ const analysis = createAnalysis(node("#analysis"), (start, end) => {
 		draw();
 	}
 });
-const modes = [...document.querySelectorAll<HTMLButtonElement>("nav button")];
+const modes = [
+	...document.querySelectorAll<HTMLButtonElement>("nav button[data-mode]"),
+];
 const math = node<HTMLSelectElement>("#math");
 const shifts = [0, 0, 0, 0, 0];
 const markers: number[] = [];
@@ -538,7 +540,7 @@ function xy() {
 	ctx.stroke();
 }
 function draw() {
-	if (!data.length) return;
+	if (!data.length || document.body.dataset.mode === "generator") return;
 	waveform();
 	if (document.body.dataset.mode === "timeline") navigatorPlot();
 	if (document.body.dataset.mode === "compare") xy();
@@ -1012,23 +1014,28 @@ for (const mode of modes)
 		draw();
 	};
 window.onkeydown = (e) => {
-	if (e.altKey || e.ctrlKey || e.metaKey || drag) return;
+	if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || drag) return;
 	if (
 		e.target instanceof HTMLSelectElement ||
 		e.target instanceof HTMLInputElement ||
 		document.querySelector("dialog[open]")
 	)
 		return;
+	if (/^[1-5]$/.test(e.key)) {
+		e.preventDefault();
+		if (!e.repeat) modes[Number(e.key) - 1].click();
+		return;
+	}
+	if (document.body.dataset.mode === "generator") return;
 	if (e.key === "Escape") {
 		clearButton.click();
 		return;
 	}
-	const mode = modes[Number(e.key) - 1];
-	if (mode) {
-		mode.click();
+	if (
+		!data.length ||
+		(e.target instanceof Element && e.target.closest("#generator-panel"))
+	)
 		return;
-	}
-	if (!data.length) return;
 	if (e.key === "+" || e.key === "=") zoom(0.5);
 	else if (e.key === "-") zoom(2);
 	else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {

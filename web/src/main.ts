@@ -5,6 +5,7 @@ import { createRecording } from "./disk.ts";
 import { generator } from "./generator.ts";
 import { MiB, type RawRecord } from "./history.ts";
 import { library } from "./library.ts";
+import { continuousOutput, type OutputState } from "./output.ts";
 import { playback } from "./playback.ts";
 import { filter, probe } from "./probe.ts";
 import {
@@ -83,6 +84,41 @@ function settingsBar() {
 			channels.append(tag);
 		}
 }
+async function chooseScope() {
+	if (!selected) {
+		report("Choose your 6204BD in the device list.");
+		selected = await navigator.usb.requestDevice({ filters: [filter] });
+	}
+	return selected;
+}
+let finite: OutputState = "Off";
+const outputDrive = continuousOutput(chooseScope, controls, (text) => {
+	if (!controller) report(text, "Generator");
+});
+function finishBurst() {
+	if (finite !== "Unknown") finite = "Off";
+}
+function stopOutput() {
+	if (finite !== "Off") stop();
+	else outputDrive.stop();
+}
+const panel = generator(
+	available,
+	(request, continuous) => {
+		if (finite !== "Off" || !available) return;
+		if (continuous) {
+			if (controller && (!running || recording || !selected)) return;
+			void outputDrive.start(request).then(() => {
+				if (outputDrive.state === "Off" && !controller)
+					report("Generator output off.", "Stopped");
+			}, failure);
+		} else if (outputDrive.state === "Off" && !controller) void start(request);
+	},
+	stopOutput,
+);
+function switchingOutput() {
+	return outputDrive.state === "Starting" || outputDrive.state === "Stopping";
+}
 function controls() {
 	const name = node("#name");
 	name.hidden = running;
@@ -90,19 +126,25 @@ function controls() {
 	const busy = !!controller;
 	run.textContent = busy ? "Stop" : "Run";
 	run.dataset.busy = String(busy);
-	run.disabled = !available || !!controller?.signal.aborted;
+	run.disabled =
+		!available || !!controller?.signal.aborted || (!busy && switchingOutput());
 	for (const b of [single, autoset, button("check"), button("verify")])
-		b.disabled = !available || busy;
+		b.disabled = !available || busy || switchingOutput();
 	if (settings.roll) autoset.disabled = true;
 	button("open").disabled =
 		button("device").disabled =
 		button("demo").disabled =
 			busy;
-	button("forget").disabled = !selected || busy;
-	button("generator").disabled =
-		busy || button("generator").dataset.output === "Unknown";
+	button("forget").disabled = !selected || busy || outputDrive.state !== "Off";
+	panel.update(
+		finite !== "Off" ? finite : outputDrive.state,
+		outputDrive.active,
+		busy,
+		running && !recording && !!selected,
+	);
 	button("library").disabled = busy;
-	button("trigger").disabled = setup.disabled = busy && (!running || recording);
+	button("trigger").disabled = setup.disabled =
+		switchingOutput() || (busy && (!running || recording));
 	undo.disabled = !previous.length || setup.disabled;
 	save.disabled = !displayed || busy;
 	deck.controls(busy);
@@ -158,7 +200,7 @@ function stop() {
 }
 type Action = "run" | "single" | "autoset" | "check" | Generator;
 async function start(action: Action, diskLimit = 0) {
-	if (controller || !available) return;
+	if (controller || !available || switchingOutput()) return;
 	deck.pause();
 	recording = diskLimit > 0;
 	let writer: Awaited<ReturnType<typeof createRecording>> | undefined;
@@ -167,10 +209,9 @@ async function start(action: Action, diskLimit = 0) {
 	controller = new AbortController();
 	const session = controller;
 	running = action === "run";
-	controls();
 	const output = typeof action === "object" ? action : undefined;
-	const generatorButton = button("generator");
-	if (output) generatorButton.textContent = "Checking…";
+	if (output) finite = "Starting";
+	controls();
 	let s = action === "autoset" ? { ...settings, auto: true } : settings;
 	let frames = 0,
 		skips = 0,
@@ -244,16 +285,13 @@ async function start(action: Action, diskLimit = 0) {
 		}
 	}
 	try {
-		if (!selected) {
-			report("Choose your 6204BD in the device list.");
-			selected = await navigator.usb.requestDevice({ filters: [filter] });
-		}
+		const device = await chooseScope();
+		controls();
 		if (session.signal.aborted) {
 			report("No acquisition started.", "Stopped");
 			return;
 		}
 		node("#identity").textContent = "Checking board…";
-		const device = selected;
 		const progress = (text: string) => {
 			if (!session.signal.aborted)
 				report(text, text.startsWith("Armed") ? "Armed" : "Connecting");
@@ -274,8 +312,9 @@ async function start(action: Action, diskLimit = 0) {
 								progress,
 								output,
 								(state) => {
-									generatorButton.dataset.output = state;
-									generatorButton.textContent = `Output: ${state}`;
+									if (state === "Off" && finite === "Starting") return;
+									finite = state === "Off" ? "Stopping" : state;
+									controls();
 								},
 							);
 							if (samples) {
@@ -294,6 +333,7 @@ async function start(action: Action, diskLimit = 0) {
 							);
 					},
 		);
+		if (output && !frames) session.signal.throwIfAborted();
 		if (device !== selected)
 			throw new Error(
 				output
@@ -314,7 +354,7 @@ async function start(action: Action, diskLimit = 0) {
 			const summary = s.roll
 				? `Roll · ${frames} ${frames === 1 ? "block" : "blocks"}`
 				: `${frames} complete`;
-			let message = `${summary} · Scope released.`;
+			let message = `${summary} · ${outputDrive.active ? "Acquisition stopped · Generator running." : "Scope released."}`;
 			if (output) message += ` Output off · CH${output.loopback} idle.`;
 			if (writer)
 				message += ` Saved ${(savedBytes / MiB).toFixed(2)} MiB locally.`;
@@ -341,7 +381,7 @@ async function start(action: Action, diskLimit = 0) {
 			error.name === "AbortError" &&
 			session.signal.aborted
 		)
-			report("Cancelled · Scope released.", "Stopped");
+			report("Cancelled · Acquisition stopped.", "Stopped");
 		else if (recording && frames)
 			failure(
 				`${error instanceof Error ? error.message : String(error)} Recording interrupted. Check History for committed frames.`,
@@ -349,8 +389,7 @@ async function start(action: Action, diskLimit = 0) {
 		else failure(error);
 	} finally {
 		flush();
-		if (output && generatorButton.dataset.output !== "Unknown")
-			generatorButton.textContent = "Generator";
+		if (output) finishBurst();
 		controller = undefined;
 		running = false;
 		recording = false;
@@ -387,10 +426,6 @@ button("forget").onclick = () => {
 		"Ready",
 	);
 };
-button("generator").onclick = generator(
-	available,
-	(settings) => void start(settings),
-);
 for (const close of document.querySelectorAll<HTMLButtonElement>(
 	"[data-close]",
 ))
@@ -400,6 +435,7 @@ if (available) {
 		if (e.device !== selected) return;
 		selected = undefined;
 		restart = false;
+		outputDrive.stop();
 		controller?.abort();
 		report("USB disconnected. Reconnect and select the scope again.", "Error");
 		controls();
@@ -423,7 +459,11 @@ if (available) {
 		"WebUSB needs Chromium on HTTPS or localhost. Replay is available.",
 		"Offline",
 	);
+window.addEventListener("beforeunload", (event) => {
+	if (outputDrive.state !== "Off" || finite !== "Off") event.preventDefault();
+});
 window.addEventListener("pagehide", () => {
+	outputDrive.stop();
 	deck.pause();
 	restart = false;
 	controller?.abort();

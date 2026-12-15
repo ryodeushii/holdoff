@@ -36,20 +36,32 @@ Install the native build prerequisites above and Node 24 or newer. From `web/`, 
 **Live hardware:** use only the 6204BD with PCB V1.00 and FPGA E005. Other models can share the USB ID and board family. Close other scope applications and disconnect unrelated circuits. Choose **Check connection** for a read-only board, calibration marker and latency check. Select the DSO device if prompted. The app can reuse an existing browser grant. WebUSB requires localhost or HTTPS and user access to the USB interface.
 
 1. Connect the compensation output to CH4 with a ×1 probe. The default trigger is CH4 rising at 0.5 V. Leave the generator off. Use **Inputs & trigger** to switch to Auto without an edge.
-2. **Run** starts repeated acquisitions. **Single** stops after one record. Normal waits for an edge until stopped. **Stop** releases USB and leaves the current history available. A new run replaces unpinned history on its first frame.
+2. **Run** starts repeated acquisitions. **Single** stops after one record. Normal waits for an edge until stopped. **Stop** ends acquisition and leaves the current history available. USB stays claimed while continuous output is running. A new run replaces unpinned history on its first frame.
 3. Set one to four inputs, 2 mV–10 V/div at the BNC, AC/DC coupling, probe factors, 1 µs–10 ms/div, edge, threshold and sweep. Applying changes during Run stops and rearms. **Autoset** captures one Auto record and previews suggested settings. Review before applying; **Undo** restores the prior configuration.
 4. Save a stopped frame as a local JSON session with sample arrays, available raw ADC bytes and view settings, as input-voltage CSV (selection or full record), or as a plot PNG. **Open** accepts these sessions and CSV files, including native loopback CSVs. Replay does not apply settings to hardware. **Explore demo** uses synthetic signals.
 
 **Samples per input** selects 4,096 (default), 8,192 or 16,384 points. At 200 µs/div those cover 3.2768, 6.5536 or 13.1072 ms. At 10 ms/div the longest record covers 655.36 ms. Larger records take longer to acquire and transfer. The center marker is the nominal trigger position. Untriggered Auto frames exclude the first 16 stale samples. Voltage conversion uses driver estimates and the selected probe factor, not absolute calibration. Hardware coverage varies by profile.
 
-**Generator** sends one finite burst independently of Run. Preview a sine, square, triangle or rising ramp. Set 500–4,000 Hz, 0.3–1 Vpp and a DC offset that keeps both nominal peaks within ±0.5 V. Use 48–250 ms of whole cycles, up to 250 cycles. The preview shows requested values, not a measurement. Check the receiving device's voltage limits and loading. Actual peaks can exceed the nominal levels.
+### Generator
+
+Open **5 · Generator** for the full editor or use the header control for the same settings over the scope. Drag, dock or collapse the remote. On narrow screens it opens as a bottom sheet. The preview shows the draft, not a measurement. Check the receiving device's input limits and loading. Actual peaks can exceed the nominal levels.
+
+Focus a numeric field and use the arrow keys or mouse wheel for fine adjustments. Hold Shift while scrolling for ten steps. The browser remembers the draft, never the running state. The output bar shows applied settings, not pending edits.
+
+Choose sine, square with adjustable duty, triangle or rising ramp. Set 500–4,000 Hz, 0.3–1 Vpp and a DC offset that keeps both nominal peaks within ±0.5 V. Square duty accepts 1–99% in whole percent steps. The generator represents each period with 4,096 points.
+
+**Continuous** starts only on request. Use the independent output stop control before changing cables. Switching workspaces, stopping acquisition or editing the draft does not stop output. Applying changes briefly mutes output while the generator reloads. To measure it, connect OUT to an enabled input, then use **Run**, **Single** or **Autoset**. Autoset favors the largest signal in divisions, so disable unrelated inputs if necessary.
+
+**Burst** sends 48–250 ms of whole cycles, up to 250 cycles. Stop continuous output and acquisition before sending a burst.
 
 - **Send one burst** replaces the waveform table and drives the output without arming scope inputs or replacing capture history. The app sends output-off afterward but cannot measure shutdown in this mode.
 - **Measure output** defaults to **Output only**. To measure a burst, connect generator OUT directly to any one input by BNC, select that channel, confirm the wiring and choose **Send and capture**. That input triggers on a rising edge at the requested DC offset. The app checks the input before and after the burst. This short capture does not verify the full burst length.
 
 The solid trace is the measured return. Toggle **Ideal** for the dashed request or **Measured − ideal** for the voltage difference. Both follow the input's scale and position. The app aligns the ideal rising midpoint to the measured crossing nearest the record center. ΔVpp, Δf and RMS error compare the full record with the request. Phase drift measures the change from the first to the last rising edge, not absolute delay. Sine THD estimates harmonics 2–5 over complete cycles. A dash means insufficient consistent crossings. Sessions retain the request and trace choices. CSV contains only measured inputs.
 
-**Stop** cancels the operation and requests shutdown. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output. **Restore 1 kHz sine** returns to the original 64-cycle, 1 Vpp, zero-offset preset without sending anything.
+**Output safety:** Stop output before leaving the page. A closed tab, browser crash or lost USB connection can leave the generator running. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output. Restoring the 1 kHz sine preset does not send anything.
+
+### Acquisition controls
 
 Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a new capture, replaces the current unpinned history and shows proposed changes to the input ranges, timebase and trigger. Cancel leaves the settings unchanged.
 
@@ -73,7 +85,7 @@ Reopen **History** on the same origin to replay or delete a recording. Interrupt
 
 ### Workstation controls
 
-Switch between Bench, Timeline, Compare and Analyze with `1`–`4`. **Reference** holds a dashed trace for comparison. Compare overlays lanes and plots the first two inputs against each other. Analyze uses the visible input samples for a Hann-windowed FFT or software UART, I²C and SPI decoding. Configure thresholds and signal assignments, then select a decoded event to measure its interval. Check sample density before interpreting results.
+Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. **Reference** holds a dashed trace for comparison. Compare overlays lanes and plots the first two inputs against each other. Analyze uses the visible input samples for a Hann-windowed FFT or software UART, I²C and SPI decoding. Configure thresholds and signal assignments, then select a decoded event to measure its interval. Check sample density before interpreting results.
 
 Tap or click to place the time cursor. Drag its line or use the arrow keys to move it. Drag elsewhere on the waveform to measure a region, then drag either purple handle to adjust it. The selection includes its first sample and excludes the end boundary. Peak-to-peak, RMS and mean stay pinned to that region across zoom and pan. **Clear** or Escape returns to visible-range measurements. Scroll or use the zoom buttons to zoom. Choose **Pan** for touch panning, or hold Shift while dragging.
 

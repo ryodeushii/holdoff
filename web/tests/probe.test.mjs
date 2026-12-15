@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { query, send } from "../src/acquire.ts";
 import { probe } from "../src/probe.ts";
 
 function scope() {
@@ -44,6 +45,39 @@ function scope() {
 	};
 }
 const progress = () => {};
+test("Stop output waits for a pending scope reply, then runs even if the reply fails", async () => {
+	const entered = Promise.withResolvers(),
+		reply = Promise.withResolvers();
+	const commands = [];
+	const usb = {
+		controlTransferOut() {
+			return { status: "ok", bytesWritten: 10 };
+		},
+		controlTransferIn() {
+			return { status: "ok", data: new DataView(Uint8Array.of(1).buffer) };
+		},
+		transferOut(_, bytes) {
+			commands.push([...bytes]);
+			return { status: "ok", bytesWritten: bytes.length };
+		},
+		transferIn() {
+			entered.resolve();
+			return reply.promise;
+		},
+	};
+	const queryResult = query(usb, [6, 0], 2);
+	await entered.promise;
+	const stop = send(usb, [48, 0, 1, 0]);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(commands, [[6, 0]]);
+	reply.resolve({ status: "stall" });
+	await assert.rejects(queryResult, /Invalid reply/);
+	await stop;
+	assert.deepEqual(commands, [
+		[6, 0],
+		[48, 0, 1, 0],
+	]);
+});
 test("missing gain marker is not a calibrated result", async () => {
 	const usb = scope();
 	const result = await probe(usb, progress);

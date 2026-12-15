@@ -1,4 +1,4 @@
-import { transfer } from "./probe.ts";
+import { transaction, transfer, verifyOnce } from "./probe.ts";
 import profile from "./profile.json" with { type: "json" };
 import {
 	type CaptureLayout,
@@ -106,7 +106,13 @@ const vendor = {
 const preamble = new Uint8Array(profile.preamble);
 type Command = readonly number[] | Uint8Array<ArrayBuffer>;
 
-export async function send(device: USBDevice, bytes: Command): Promise<void> {
+export function send(device: USBDevice, bytes: Command, signal?: AbortSignal) {
+	return transaction(device, () => {
+		signal?.throwIfAborted();
+		return writeCommand(device, bytes);
+	});
+}
+async function writeCommand(device: USBDevice, bytes: Command): Promise<void> {
 	const pre = await transfer(
 		device.controlTransferOut({ ...vendor, request: 0xb3 }, preamble),
 	);
@@ -135,11 +141,20 @@ export async function query(
 	bytes: Command,
 	minimum: number,
 ): Promise<DataView> {
-	await send(device, bytes);
-	const { status, data } = await transfer(device.transferIn(6, 512));
-	if (status !== "ok" || !data || data.byteLength < minimum)
-		throw new Error(`Invalid reply to command ${bytes[0]}.`);
-	return data;
+	return transaction(device, async () => {
+		await writeCommand(device, bytes);
+		const { status, data } = await transfer(device.transferIn(6, 512));
+		if (status !== "ok" || !data || data.byteLength < minimum)
+			throw new Error(`Invalid reply to command ${bytes[0]}.`);
+		return data;
+	});
+}
+export function checkFpga(device: USBDevice) {
+	return verifyOnce(device, async () => {
+		const version = await query(device, profile.reset, 2);
+		if (version.getUint16(0, true) !== profile.fpga)
+			throw new Error("Expected FPGA E005. Configuration stopped.");
+	});
 }
 function delay(ms: number): Promise<void> {
 	const { promise, resolve } = Promise.withResolvers<void>();
@@ -195,16 +210,18 @@ async function readRam(
 	bytes: number,
 	readback: readonly number[],
 ) {
-	await send(device, [14, 0, start & 255, start >>> 8]);
-	if (signal.aborted) return;
-	await send(device, readback);
-	// A posted RAM readback must be drained before disarming, even on Stop.
-	const { status, data } = await transfer(device.transferIn(6, bytes));
-	if (status !== "ok" || data?.byteLength !== bytes)
-		throw new Error(
-			`Incomplete frame: ${data?.byteLength ?? 0}/${bytes} bytes.`,
-		);
-	return data;
+	return transaction(device, async () => {
+		await writeCommand(device, [14, 0, start & 255, start >>> 8]);
+		if (signal.aborted) return;
+		await writeCommand(device, readback);
+		// A posted RAM readback must be drained before disarming, even on Stop.
+		const { status, data } = await transfer(device.transferIn(6, bytes));
+		if (status !== "ok" || data?.byteLength !== bytes)
+			throw new Error(
+				`Incomplete frame: ${data?.byteLength ?? 0}/${bytes} bytes.`,
+			);
+		return data;
+	});
 }
 
 type OnFrame = (
@@ -281,9 +298,7 @@ export async function acquire(
 	validate(settings);
 	const { source, auto, falling } = settings;
 	report("Checking FPGA revision…");
-	const version = await query(device, profile.reset, 2);
-	if (version.getUint16(0, true) !== profile.fpga)
-		throw new Error("Expected FPGA E005. Configuration stopped.");
+	await checkFpga(device);
 	if (signal.aborted) return;
 	report("Configuring ADC, clock and input ranges…");
 	const { layout, steps } = configure(settings, offset, gain);

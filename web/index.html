@@ -16,14 +16,16 @@
     <button data-mode="timeline" aria-pressed="false"><kbd>2</kbd> Timeline</button>
     <button data-mode="compare" aria-pressed="false"><kbd>3</kbd> Compare</button>
     <button data-mode="analysis" aria-pressed="false"><kbd>4</kbd> Analyze</button>
+    <button data-mode="generator" aria-pressed="false"><kbd>5</kbd> Generator</button>
   </nav>
   <div class="actions">
     <button id="open">Open</button><input id="file" type="file" hidden accept=".csv,.json">
     <button id="save" disabled>Save</button>
-    <button id="generator">Generator</button>
+    <button id="generator" aria-label="Generator remote · Output off" aria-controls="generator-panel" aria-expanded="false" data-output="Off"><span aria-hidden="true">Gen <span id="generator-indicator">Off</span></span></button>
     <button id="device">Device</button>
   </div>
 </header>
+<div id="active-output" hidden><span id="output-summary"></span><button id="output-stop">Stop output</button></div>
 <main>
   <section class="transport" aria-label="Acquisition">
     <button id="run" disabled>Run</button><button id="single" disabled>Single</button>
@@ -32,6 +34,62 @@
     <div id="channels"></div><button id="trigger" title="Edit timebase and trigger for acquisition"></button>
   </section>
   <div class="notice"><span id="state" class="tag">Ready</span><span id="status" role="status">Choose Run to connect, or open a recording.</span><span id="stats"></span></div>
+  <section id="generator-panel" aria-labelledby="generator-title" hidden>
+    <div class="generator-heading">
+      <h2 id="generator-title" tabindex="-1">Signal generator</h2>
+      <div class="actions">
+        <button type="button" id="generator-place">Dock in tab</button>
+        <button type="button" id="generator-collapse" aria-controls="generator-form" aria-expanded="true">Collapse</button>
+        <button type="button" id="generator-close">Close</button>
+      </div>
+    </div>
+    <div class="generator-output">
+      <span id="generator-state" role="status" data-output="Off">Output off</span>
+      <button type="button" id="generator-stop" disabled>Stop output</button>
+    </div>
+    <form id="generator-form">
+      <div class="generator-preview">
+        <div class="wave-caption"><strong>Waveform preview</strong><span>Requested · 2 cycles</span></div>
+        <svg viewBox="0 0 512 120" role="img" aria-label="Requested waveform centered on zero volts, full scale plus or minus 0.5 V">
+          <path d="M0 10H512M0 110H512M64 0V120M128 0V120M192 0V120M256 0V120M320 0V120M384 0V120M448 0V120" stroke="var(--edge)"/>
+          <path d="M0 60H512" stroke="var(--muted)" stroke-dasharray="4 5"/>
+          <path id="wave-preview" fill="none" stroke="var(--c3)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        </svg>
+        <output id="wave-summary"></output>
+      </div>
+      <div class="generator-controls">
+        <div class="generator-fields">
+          <label>Output mode<select id="generator-mode"><option value="continuous">Continuous</option><option value="burst">Finite burst</option></select></label>
+          <label>Waveform<select id="shape"></select></label>
+          <label>Frequency (Hz)<input id="frequency" type="number" min="500" max="4000" step="1" required></label>
+          <label>Amplitude (Vpp)<input id="amplitude" type="number" min="0.3" max="1" step="0.001" required></label>
+          <label>DC offset (V)<input id="offset" type="number" min="-0.35" max="0.35" step="0.001" required></label>
+          <label id="generator-duty-field" hidden>Duty cycle (%)<input id="generator-duty" type="number" min="1" max="99" step="1" required></label>
+          <label id="generator-cycles-field" hidden>Burst cycles<input id="cycles" type="number" min="24" max="250" step="1" required></label>
+          <label id="generator-loopback-field" hidden>Measure output
+            <select id="loopback">
+              <option value="">Output only</option>
+              <option value="1">Loopback · CH1</option>
+              <option value="2">Loopback · CH2</option>
+              <option value="3">Loopback · CH3</option>
+              <option value="4">Loopback · CH4</option>
+            </select>
+          </label>
+        </div>
+        <p id="external-info">No input required. Actual peaks can exceed the preview. Stop output before closing the tab. A lost connection can leave output running.</p>
+        <div id="loopback-wiring" hidden>
+          <p>The scope triggers on this input. After capture, open Bench to compare the measured and ideal waveforms.</p>
+          <label class="wiring"><input id="wired" type="checkbox"><span id="wire-label"></span></label>
+        </div>
+        <p id="generator-offline" hidden>Preview only. Output requires WebUSB on HTTPS or localhost.</p>
+        <p id="generator-hint" hidden></p>
+        <div class="actions generator-actions">
+          <button type="button" id="generator-reset">Restore 1 kHz sine</button>
+          <button type="button" id="generator-action" class="primary" disabled>Start output</button>
+        </div>
+      </div>
+    </form>
+  </section>
   <section id="welcome">
     <div><h1>Connect your 6204BD</h1><p>Use a V1.00 / E005 board with other scope software closed. Run configures the inputs and resets acquisition. It does not start the generator.</p>
       <p>Default: CH3 and CH4, rising edge on CH4. Connect the ×1 probe to the compensation output or choose Auto in Inputs &amp; trigger.</p>
@@ -141,44 +199,6 @@
   <h2>6204BD · V1.00 / E005</h2><p id="identity">Check the board and calibration markers without starting capture.</p>
   <button id="verify">Check connection</button><button id="forget">Release device</button>
   <div class="actions"><button data-close>Close</button></div>
-</dialog>
-<dialog id="generator-panel" aria-labelledby="generator-title">
-  <form id="generator-form">
-    <h2 id="generator-title">Signal generator</h2>
-    <div class="wave-caption"><strong>Single burst</strong><span>Preview · 2 cycles</span></div>
-    <svg viewBox="0 0 512 120" role="img" aria-label="Requested waveform centered on zero volts, full scale plus or minus 0.5 V">
-      <path d="M0 10H512M0 110H512M64 0V120M128 0V120M192 0V120M256 0V120M320 0V120M384 0V120M448 0V120" stroke="var(--edge)"/>
-      <path d="M0 60H512" stroke="var(--muted)" stroke-dasharray="4 5"/>
-      <path id="wave-preview" fill="none" stroke="var(--c3)" stroke-width="2"/>
-    </svg>
-    <output id="wave-summary" aria-live="polite"></output>
-    <div class="timing">
-      <label>Waveform<select id="shape"></select></label>
-      <label>Frequency (Hz)<input id="frequency" type="number" min="500" max="4000" step="1" required></label>
-      <label>Amplitude (Vpp)<input id="amplitude" type="number" min="0.3" max="1" step="any" required></label>
-      <label>DC offset (V)<input id="offset" type="number" min="-0.35" max="0.35" step="any" required></label>
-      <label>Burst cycles<input id="cycles" type="number" min="24" max="250" step="1" required></label>
-      <button type="button" id="generator-reset">Restore 1 kHz sine</button>
-    </div>
-    <p>500–4,000 Hz · 0.3–1 Vpp · ±0.5 V nominal peaks. Sending replaces the generator waveform.</p>
-    <label class="wiring">Measure output
-      <select id="loopback">
-        <option value="">Output only</option>
-        <option value="1">Loopback · CH1</option>
-        <option value="2">Loopback · CH2</option>
-        <option value="3">Loopback · CH3</option>
-        <option value="4">Loopback · CH4</option>
-      </select>
-    </label>
-    <p id="external-info">Output only · No scope inputs required. Check the receiving device’s input limits. Actual peaks can exceed the preview.</p>
-    <p id="generator-offline" hidden>Preview only. Sending requires WebUSB in Chromium on HTTPS or localhost.</p>
-    <div id="loopback-wiring" hidden>
-      <p>The scope triggers on this input. Compare the measured return with the dashed ideal waveform and show their difference after capture.</p>
-      <label class="wiring"><input id="wired" type="checkbox"><span id="wire-label"></span></label>
-    </div>
-    <p>Use Stop to cancel. If interrupted, unplug USB power before changing cables.</p>
-    <div class="actions"><button type="button" data-close>Cancel</button><button type="button" id="burst" disabled>Send one burst</button></div>
-  </form>
 </dialog>
 <dialog id="exports"><h2>Save displayed frame</h2><p id="save-info"></p><div class="actions"><button id="session">Session</button><button id="csv">CSV</button><button id="png">Plot PNG</button><button data-close>Close</button></div></dialog>
 </body>

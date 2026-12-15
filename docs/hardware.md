@@ -63,6 +63,14 @@ For a full RAM transfer only, start at `(end + 8) & 0xfff8` for both triggered a
 
 ## Generator waveform checks
 
+### Continuous output and independent acquisition
+
+The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.
+
+On V1.00/E005 with OUT connected directly to CH3 at 0.2 V/div, Auto captured a 1 kHz, 1 Vpp sine at 1,000.0 Hz and 1.035 Vpp. Stopping Run left the generator active. Autoset detected CH3 and proposed a rising threshold of 5.15 mV. With Run active again, applying a 2 kHz, 0.5 Vpp square at 30% duty produced 2,000.5 Hz, 0.522 Vpp and 30.0% duty. After Stop output, Run continued and measured 17 mVpp with no detectable frequency. These observations do not establish uninterrupted output during edits, calibrated levels under load or shutdown after host failure.
+
+### Finite bursts
+
 On V1.00/E005, the generator fed CH3 directly. CH4 triggered on the compensation output. The browser used a 4,096-point signed waveform table with fixed nominal 1 Vpp gain and encoded amplitude and offset in the table. The 1 kHz sine requested 1 Vpp at zero offset for 64 cycles. The other shapes requested 2 kHz, 0.5 Vpp and +0.125 V offset for 96 cycles.
 
 | Shape | CH3 frequency | CH3 minimum | CH3 maximum |

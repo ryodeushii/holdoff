@@ -13,11 +13,7 @@ export async function transfer<T>(operation: Promise<T>) {
 	}
 }
 
-export async function probe(
-	device: USBDevice,
-	progress: (text: string) => void,
-	capture?: (offset: DataView, gain: DataView) => Promise<void>,
-) {
+async function connect(device: USBDevice, progress: (text: string) => void) {
 	if (
 		device.vendorId !== filter.vendorId ||
 		device.productId !== filter.productId
@@ -113,6 +109,47 @@ export async function probe(
 			offset: offset.getUint16(1152, true) === 0xfbcf,
 			gain: gain.getUint16(576, true) === 0xfacf,
 		};
+		return { result, offset, gain };
+	} catch (error) {
+		await device.close();
+		throw error;
+	}
+}
+
+// Scope and DDS can each hold one lease. A new lease waits for any pending close.
+type Session = {
+	opening: ReturnType<typeof connect>;
+	users: number;
+	closing?: Promise<void>;
+	fpga?: Promise<void>;
+};
+const sessions = new WeakMap<USBDevice, Session>();
+
+// The FPGA version request resets acquisition. Share even an in-flight check.
+export function verifyOnce(device: USBDevice, check: () => Promise<void>) {
+	const session = sessions.get(device);
+	if (!session) return check();
+	session.fpga ??= check();
+	return session.fpga;
+}
+
+export async function probe(
+	device: USBDevice,
+	progress: (text: string) => void,
+	capture?: (offset: DataView, gain: DataView) => Promise<void>,
+) {
+	let session = sessions.get(device);
+	if (session?.closing) {
+		await session.closing;
+		session = sessions.get(device);
+	}
+	if (!session) {
+		session = { opening: connect(device, progress), users: 0 };
+		sessions.set(device, session);
+	}
+	session.users++;
+	try {
+		const { result, offset, gain } = await session.opening;
 		if (capture) {
 			if (!result.offset || !result.gain)
 				throw new Error("Missing calibration marker. Capture refused.");
@@ -120,6 +157,33 @@ export async function probe(
 		}
 		return result;
 	} finally {
-		await device.close();
+		if (--session.users === 0) {
+			try {
+				if (device.opened) {
+					session.closing = device.close();
+					await session.closing;
+				}
+			} finally {
+				sessions.delete(device);
+			}
+		}
+	}
+}
+
+// A preamble, command and pending readback must never be split by another client.
+const pending = new WeakMap<USBDevice, Promise<void>>();
+export async function transaction<T>(
+	device: USBDevice,
+	work: () => Promise<T>,
+) {
+	const previous = pending.get(device);
+	const gate = Promise.withResolvers<void>();
+	pending.set(device, gate.promise);
+	try {
+		if (previous) await previous;
+		return await work();
+	} finally {
+		if (pending.get(device) === gate.promise) pending.delete(device);
+		gate.resolve();
 	}
 }

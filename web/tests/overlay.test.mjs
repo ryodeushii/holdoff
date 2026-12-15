@@ -1,11 +1,38 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { preset, shapes, voltage } from "../src/burst.ts";
+import { durationMs, preset, shapes, voltage } from "../src/burst.ts";
 import { compareBurst } from "../src/overlay.ts";
 import { load, serialize } from "../src/record.ts";
 
 const g = { ...preset, loopback: 2 };
 const series = (fn) => Float64Array.from({ length: 4096 }, (_, i) => fn(i));
+test("Square duty defaults to 50% and rounds to the nearest waveform point", () => {
+	const square = { ...g, shape: "Square" };
+	for (const [duty, highPoints] of [
+		[undefined, 2048],
+		[1, 41],
+		[99, 4055],
+	]) {
+		const request = { ...square, duty };
+		assert.equal(durationMs(request), 64);
+		assert.equal(voltage(request, (highPoints - 1) / 4096), 0.5);
+		assert.equal(voltage(request, highPoints / 4096), -0.5);
+	}
+});
+test("continuous validation ignores cycles but rejects loopback and invalid Square duty", () => {
+	const request = { ...g, shape: "Square", loopback: null, cycles: NaN };
+	assert.equal(durationMs(request, true), 0);
+	assert.throws(() => durationMs(request), /whole cycles/);
+	assert.throws(
+		() => durationMs({ ...request, loopback: 2 }, true),
+		/Loopback/,
+	);
+	for (const duty of [0, 100, 25.5, NaN, null]) {
+		const invalid = { ...request, cycles: 64, duty };
+		assert.throws(() => durationMs(invalid, true), /Duty/);
+		assert.throws(() => durationMs(invalid), /Duty/);
+	}
+});
 test("all four shapes align away from record center without fitting away gain or bias", () => {
 	for (const shape of shapes) {
 		const request = { ...g, shape };
@@ -23,6 +50,13 @@ test("all four shapes align away from record center without fitting away gain or
 				shape,
 			);
 	}
+});
+test("loopback overlay aligns an asymmetric Square without changing pulse width", () => {
+	const request = { ...g, shape: "Square", duty: 33 };
+	const samples = series((i) => ((i + 137) % 1024 < 338 ? 0.5 : -0.5));
+	const result = compareBurst(request, samples, 1000 / 1024);
+	assert.deepEqual(result.ideal, samples);
+	assert.equal(result.frequencyError, 0);
 });
 test("frequency error and accumulated drift keep their sign; THD measures the second harmonic", () => {
 	const samples = series((i) => {
@@ -53,8 +87,9 @@ test("flat, gapped and short captures do not invent phase or harmonics", () => {
 	assert.equal(compareBurst(g, samples, 1), undefined);
 });
 test("sessions preserve comparison settings and reject a different return channel", () => {
+	const request = { ...g, shape: "Square", duty: 33 };
 	const frame = {
-		generator: g,
+		generator: request,
 		channels: [2],
 		us: 1,
 		ranges: [0.2],
@@ -70,7 +105,7 @@ test("sessions preserve comparison settings and reject a different return channe
 		overlay: { ideal: false, difference: true },
 	};
 	const result = load(serialize(frame, view), "loopback.json");
-	assert.deepEqual(result.frame.generator, g);
+	assert.deepEqual(result.frame.generator, request);
 	assert.deepEqual(result.view.overlay, view.overlay);
 	assert.throws(
 		() => load(serialize({ ...frame, channels: [3] }, view), "wrong.json"),
