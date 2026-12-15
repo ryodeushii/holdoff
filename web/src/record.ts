@@ -1,9 +1,18 @@
 import { type Annotation, validNotes } from "./annotations.ts";
 import { durationMs, type Generator } from "./burst.ts";
 import type { ComparisonSettings } from "./compare-data.ts";
-import { maxSamples } from "./settings.ts";
+import { intervalUs, maxSamples, type Settings, validate } from "./settings.ts";
+
+export const conversionProfile = "6204BD V1.00/E005 · estimated volts";
+type Acquisition = {
+	profile: typeof conversionProfile;
+	settings: Settings;
+	sequence: number;
+	usbCompletedMs: number;
+};
 
 export interface Frame {
+	acquisition?: Acquisition;
 	notes?: Annotation[];
 	trigger?: {
 		channel: number;
@@ -104,6 +113,56 @@ function channelIds(ids: number[]) {
 				Number.isInteger(n) && n >= 1 && n <= 4 && (!i || n > ids[i - 1]),
 		)
 	);
+}
+function checkAcquisition(a: Acquisition, frame: Frame) {
+	const invalid = new Error(
+		"Acquisition metadata does not match the recorded frame.",
+	);
+	if (
+		!a ||
+		a.profile !== conversionProfile ||
+		!Number.isSafeInteger(a.sequence) ||
+		a.sequence < 1 ||
+		!Number.isFinite(a.usbCompletedMs) ||
+		a.usbCompletedMs < 0 ||
+		a.usbCompletedMs > 8.64e15 ||
+		!frame.raw
+	)
+		throw invalid;
+	const s = a.settings;
+	if (
+		!Array.isArray(s?.channels) ||
+		s.channels.length !== 4 ||
+		s.alternate !== undefined ||
+		(s.roll !== undefined && typeof s.roll !== "boolean")
+	)
+		throw invalid;
+	validate(s);
+	if (s.samples !== frame.values[0].length || intervalUs(s) !== frame.us)
+		throw invalid;
+	let lane = 0;
+	for (const [index, c] of s.channels.entries()) {
+		if (!c.enabled) continue;
+		if (
+			frame.channels[lane] !== index + 1 ||
+			frame.ranges[lane] !== c.volts * c.probe
+		)
+			throw invalid;
+		lane++;
+	}
+	if (lane !== frame.channels.length) throw invalid;
+	const t = frame.trigger;
+	if (s.roll) {
+		if (t || frame.triggered !== null) throw invalid;
+	} else if (
+		!t ||
+		frame.triggered === null ||
+		t.channel !== s.source + 1 ||
+		t.level !== s.level ||
+		t.falling !== s.falling ||
+		t.sample !== Math.floor((s.samples * (s.pretrigger ?? 50)) / 100)
+	)
+		throw invalid;
 }
 function session(text: string, name: string) {
 	const s = JSON.parse(text);
@@ -281,6 +340,10 @@ function unpack(s: ReturnType<typeof JSON.parse>, name: string): Frame {
 		raw,
 		setup: typeof s.setup === "string" ? s.setup.slice(0, 512) : undefined,
 	};
+	if (s.acquisition !== undefined) {
+		checkAcquisition(s.acquisition, frame);
+		frame.acquisition = s.acquisition;
+	}
 	return frame;
 }
 

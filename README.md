@@ -140,6 +140,8 @@ The status line reports acquisitions per second and median/p95 read latency for 
 
 Reopen **History** on the same origin to replay or delete a recording. Interrupted runs can retain an unfinished prefix of committed frames. Actual storage use includes database overhead; browser quota or eviction can override your limit. Clearing site data removes recordings. **Save** exports the displayed frame, not the entire recording.
 
+New hardware sessions include `acquisition.settings` (applied input ranges, probe factors, clock and trigger), `profile` (estimated voltage conversion), `sequence` and `usbCompletedMs` (host completion time in milliseconds since the Unix epoch). The trigger source in settings is zero-based; displayed channel numbers are one-based. These fields describe the recorded frame, not the next acquisition. Older sessions without this metadata remain readable. Opening a session never applies its settings to USB.
+
 **Export archive** saves a complete or unfinished recording as `.ohrec`, including raw frames, applied settings, host timestamps and trigger flags. **Import archive** validates it and adds a separate recording without applying settings to hardware. Archives are limited to 128 MiB of raw samples, 32,768 frames and 8 MiB of metadata.
 
 ### Workstation controls

@@ -1,4 +1,5 @@
 import type { Frame, View } from "./record.ts";
+import { describeMode } from "./trigger.ts";
 
 type ChannelReading = {
 	label: string;
@@ -53,7 +54,7 @@ export function plotMetadata(
 		const trigger = frame.trigger;
 		details.push(
 			trigger
-				? `Triggered · CH${trigger.channel} ${trigger.falling ? "falling" : "rising"} at ${number(trigger.level)} V · nominal T ${time(trigger.sample)}`
+				? `Triggered · CH${trigger.channel} ${describeMode(frame.acquisition?.settings.mode, trigger.falling)} at ${number(trigger.level)} V · nominal T ${time(trigger.sample)}`
 				: `Triggered · T ${time(Math.floor(size / 2))} (record center)`,
 		);
 	} else if (frame.triggered === false) details.push("Auto · untriggered");

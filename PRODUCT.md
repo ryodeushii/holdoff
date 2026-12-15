@@ -115,7 +115,7 @@ Bench is the default. Timeline adds a record navigator; Compare overlays traces 
 
 ### Live versus recorded comparison
 
-Load a known-good session or CSV as a reference without replacing the current capture, stopping acquisition or applying the file's settings. Keep the reference across runs until explicitly cleared. Choose the measured and reference channels independently.
+Load a known-good session, CSV or [local recording frame](README.md#workstation-controls) as a reference without replacing the current capture, stopping acquisition or applying the file's settings. Keep the reference across runs until explicitly cleared. Choose the measured and reference channels independently. Portable comparison sessions include the reference only on request and always reopen with automatic stopping disarmed.
 
 - Overlay a dashed reference, compare synchronized plots side by side or plot measured minus reference. Share zoom, pan, cursor and selection. Use physical time and volts, not pixel coordinates.
 - Align by nominal trigger, corresponding edge or manual offset. Show the applied shift and any interpolation. Edge alignment can hide timing faults. Never extrapolate, interpolate across gaps or infer synchronization from unrelated captures.

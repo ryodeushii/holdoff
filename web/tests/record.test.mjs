@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { csvText, demo, load, serialize } from "../src/record.ts";
+import { plotMetadata } from "../src/plot-export-data.ts";
+import {
+	conversionProfile,
+	csvText,
+	demo,
+	load,
+	serialize,
+} from "../src/record.ts";
+import { defaults, intervalUs } from "../src/settings.ts";
 
 const view = {
 	first: 0,
@@ -51,6 +59,46 @@ test("independent comparisons preserve raw samples and timing without nesting se
 		assert.throws(
 			() => load(JSON.stringify(bad), "invalid.json"),
 			/comparison/,
+		);
+	}
+});
+test("session preserves applied pulse settings, clock quality and calibrated scale semantics", () => {
+	const settings = {
+		...defaults,
+		mode: { kind: "pulse", relation: "longer than", widthNs: 100000 },
+	};
+	const acquisition = {
+		profile: conversionProfile,
+		settings,
+		sequence: 31,
+		usbCompletedMs: 123456.75,
+	};
+	const frame = {
+		...demo(),
+		acquisition,
+		us: intervalUs(settings),
+		ranges: [0.2, 0.5],
+		raw: new DataView(new ArrayBuffer(8192)),
+		triggered: true,
+		trigger: { channel: 4, level: 0.5, falling: false, sample: 2048 },
+	};
+	const saved = load(serialize(frame, view), "pulse.json").frame;
+	assert.deepEqual(saved.acquisition, acquisition);
+	assert.match(
+		plotMetadata(saved, view, { interval: "", channels: [], processing: "" })
+			.details[0],
+		/CH4 positive pulse longer than 100 µs/,
+	);
+	for (const patch of [
+		{ us: 1 },
+		{ ranges: [2, 5] },
+		{ trigger: { ...frame.trigger, sample: 45 } },
+		{ acquisition: { ...acquisition, sequence: 0 } },
+		{ acquisition: { ...acquisition, profile: "calibrated" } },
+	]) {
+		assert.throws(
+			() => load(serialize({ ...frame, ...patch }, view), "bad.json"),
+			/metadata/,
 		);
 	}
 });

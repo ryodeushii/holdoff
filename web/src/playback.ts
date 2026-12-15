@@ -3,7 +3,7 @@ import { type RecordingInfo, readRecord } from "./disk.ts";
 import { node } from "./dom.ts";
 import { HistoryRing, MiB, type RawRecord, type Retention } from "./history.ts";
 import type { DisplayFrame } from "./processing.ts";
-import type { Frame, View } from "./record.ts";
+import { conversionProfile, type Frame, type View } from "./record.ts";
 import { decode, intervalUs } from "./settings.ts";
 import { bindAudit, bindEvidence, selectInterval, show } from "./workspace.ts";
 
@@ -24,6 +24,12 @@ export function decodeFrame(record: RawRecord): DisplayFrame {
 	const setup = `${describeInputs(s).join(" · ")} · ${describe(s)}`;
 	return {
 		raw,
+		acquisition: {
+			profile: conversionProfile,
+			settings: s,
+			sequence,
+			usbCompletedMs: record.time,
+		},
 		trigger: s.roll
 			? undefined
 			: {
@@ -44,7 +50,7 @@ export function decodeFrame(record: RawRecord): DisplayFrame {
 		values: decode(raw, s, triggered),
 		us: intervalUs(s),
 		ranges: enabled.map((c) => c.volts * c.probe),
-		setup: `${setup} · V1.00/E005 profile · estimated volts · ${new Date(record.time).toISOString()} USB`,
+		setup: `${setup} · ${conversionProfile} · ${new Date(record.time).toISOString()} USB`,
 	};
 }
 
