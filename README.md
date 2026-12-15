@@ -84,7 +84,7 @@ Use output only for an external instrument. For a response measurement, connect 
 
 **Save sweep** preserves the plan, requested levels and completed points, including flagged measurements. **Open sweep** restores the plots and table without changing the draft or sending USB commands. A partial run stays partial.
 
-Arbitrary playback and stepped sweeps have software tests, not independent bench verification. Start with low amplitude and check the output before connecting a sensitive load.
+[CH3 loopback checks](docs/hardware.md#arbitrary-playback-and-stepped-sweeps) cover arbitrary playback, a five-point sweep and cancellation. Two-channel gain and phase still need a common-source check. Start with low amplitude and check the output before connecting a sensitive load.
 
 ### Acquisition controls
 

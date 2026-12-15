@@ -91,6 +91,22 @@ At 7 Vpp the measured extremes were −3.717 V and +3.571 V. Do not treat the re
 
 The 1 Hz test captured only 655.36 ms, too short to verify the period. At 1 kHz, the 20% rise triangle, falling ramp and eight-level staircase measured 1,000.0–1,000.4 Hz. A 125 µs high pulse at 2 kHz measured 25.0% duty. The input returned to idle after each setting. These tests do not establish burst count accuracy, phase synchronization or frequency response under load.
 
+### Arbitrary playback and stepped sweeps
+
+Direct OUT to CH3, V1.00/E005, 1 Vpp, zero offset. The browser sent `sin(2*pi*x)+0.35*sin(4*pi*x)` as a normalized 4,096-point table at 1 kHz for 64 requested cycles. CH3 measured 999.6 Hz and 1.035 Vpp. RMS error after fitting a circular shift was 10.33 mV. Replaying a 1,251-sample selection (1,000.8 µs, equal endpoint voltages) at 1 kHz measured 1.035 Vpp with 9.49 mV RMS error against the resampled table. Both bursts passed the post-output idle check.
+
+A logarithmic sine sweep with 100 ms dwell returned these CH3 fits at the requested frequencies. The fit does not measure frequency independently.
+
+| Requested Hz | CH3 fitted Vpp |
+| ---: | ---: |
+| 1,000 | 1.023 |
+| 3,162 | 1.022 |
+| 10,000 | 1.022 |
+| 31,623 | 1.017 |
+| 100,000 | 1.022 |
+
+CH4 had no matching return. The app flagged all five points and withheld gain and phase. A descending linear sweep stopped after one completed point out of four. A separate 4,096-sample Auto capture at 0.2 V/div showed 17 mVpp on CH3 with no resolved frequency. USB was released. This does not establish gain, phase, channel skew or exact dwell timing.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.
