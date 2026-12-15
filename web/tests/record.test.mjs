@@ -20,6 +20,52 @@ const view = {
 	voltage: { channel: 4, y1: -0.125, y2: 2, locked: true },
 };
 
+test("decoder replay keeps roles by label, including math, missing inputs and disabled SPI lines", () => {
+	const frame = demo();
+	const decoder = {
+		mode: "spi",
+		filter: "0x2a",
+		visible: true,
+		settings: {
+			sclk: "CH4",
+			mosi: "M",
+			miso: "",
+			cs: "CH1",
+			spiMode: "3",
+			spiOrder: "lsb",
+			spiCs: "high",
+			spiThreshold: "-2.25e-3",
+		},
+	};
+	const roundTrip = (d) =>
+		load(serialize(frame, { ...view, decoder: d }), "spi.json");
+	const restored = roundTrip(decoder);
+	assert.deepEqual(restored.view.decoder, decoder);
+	assert.deepEqual(restored.frame.values, frame.values);
+	assert.equal(roundTrip(undefined).view.decoder, undefined);
+	for (const patch of [
+		{ spiMode: "4" },
+		{ spiThreshold: "1e999" },
+		{ spiOrder: "bad" },
+		{ cs: "CH5" },
+		{ sclk: "" },
+		{ extra: "0" },
+		{ mosi: undefined },
+	]) {
+		assert.throws(
+			() =>
+				roundTrip({ ...decoder, settings: { ...decoder.settings, ...patch } }),
+			/decoder/,
+		);
+	}
+	for (const patch of [
+		{ mode: "constructor" },
+		{ visible: 1 },
+		{ filter: "x".repeat(4097) },
+		{ settings: null },
+	])
+		assert.throws(() => roundTrip({ ...decoder, ...patch }), /decoder/);
+});
 test("independent comparisons preserve raw samples and timing without nesting sessions", () => {
 	const frame = demo(),
 		source = demo();

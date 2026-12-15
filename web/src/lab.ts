@@ -320,9 +320,9 @@ export function lab(
 	let verdict: MaskResult | undefined;
 	const audit = auditPanel(
 		node("audit"),
-		() => {
+		(checkLimits) => {
 			if (!view) throw Error("Open a capture to set the gate.");
-			if (maskOn.checked && !mask)
+			if (checkLimits && maskOn.checked && !mask)
 				throw Error("Correct the rectangular mask or disable it.");
 			return {
 				channel: view.channel,
@@ -513,8 +513,8 @@ export function lab(
 		}
 		const channel = Number(input.value);
 		const ref = Number(reference.value) || undefined;
-		if (
-			view?.frame !== frame ||
+		if (view?.frame !== frame) audit.frameChanged();
+		else if (
 			view.channel !== channel ||
 			view.reference !== ref ||
 			view.start !== start ||
@@ -676,7 +676,7 @@ export function lab(
 			update(frame, start, end);
 		},
 		reset() {
-			audit.reset();
+			audit.frameChanged();
 			switching.reset();
 			view = undefined;
 			stats.clear();

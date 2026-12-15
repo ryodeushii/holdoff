@@ -221,6 +221,55 @@ test("clean finalization survives reopening the database", async (t) => {
 	assert.equal((await readRecord(complete.id, 0)).sequence, 17);
 });
 
+test("a time-limited run with no trigger preserves why it stopped in History and archives", async (t) => {
+	const storage = mockStorage(t);
+	const writer = await createRecording(settings, 10);
+	const timing = {
+		requestedSeconds: 2,
+		elapsedSeconds: 2.013,
+		stopReason: "duration",
+	};
+	await writer.finish(timing);
+	storage.reopen();
+	const [saved] = await listRecordings();
+	assert.deepEqual(saved.timing, timing);
+	assert.equal(saved.complete, true);
+	assert.equal(saved.count, 0);
+
+	const archive = await disk.exportRecording(saved.id);
+	const imported = await disk.importRecording(archive);
+	assert.deepEqual(imported, { ...saved, id: imported.id });
+	const corrupt = await alterArchiveHeader(archive, (header) => {
+		header.timing.elapsedSeconds = -1;
+	});
+	await assert.rejects(
+		disk.importRecording(corrupt),
+		/invalid recording timing/i,
+	);
+	assert.equal((await listRecordings()).length, 2);
+});
+
+test("a failed append records the interruption without completing the saved prefix", async (t) => {
+	const storage = mockStorage(t);
+	const { writer } = await archiveSource();
+	storage.failCommit(new DOMException("Disk is full.", "QuotaExceededError"));
+	const last = await readRecord(writer.info().id, 1);
+	await assert.rejects(writer.append(last), { name: "QuotaExceededError" });
+	const timing = { elapsedSeconds: 1.234, stopReason: "failure" };
+	await writer.finish(timing);
+	storage.reopen();
+	const [saved] = await listRecordings();
+	assert.deepEqual(saved.timing, timing);
+	assert.equal(saved.complete, false);
+	assert.equal(saved.count, 2);
+	assert.equal((await readRecord(saved.id, 1)).sequence, last.sequence);
+	await assert.rejects(readRecord(saved.id, 2), /not found/i);
+	const imported = await disk.importRecording(
+		await disk.exportRecording(saved.id),
+	);
+	assert.deepEqual(imported, { ...saved, id: imported.id });
+});
+
 test("investigation info exposes only committed frames, markers, and gaps", async (t) => {
 	const storage = mockStorage(t);
 	const seed = {

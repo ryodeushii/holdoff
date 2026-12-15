@@ -147,6 +147,51 @@ export function decodeUart(
 	return rows;
 }
 
+function i2cTransition(
+	clock: number,
+	data: number,
+	prevClock: number,
+	prevData: number,
+) {
+	if (clock < 0 || data < 0 || prevClock < 0 || prevData < 0) return "gap";
+	if (clock === 0) return;
+	if (prevClock === 0) return data === prevData ? "sample" : "ambiguous";
+	if (data !== prevData) return data ? "stop" : "start";
+}
+
+// Revisit only the already-framed byte and its ACK clock. START/STOP and
+// incomplete bytes cannot provide nine decisions.
+export function i2cByteSamples(
+	scl: Float64Array,
+	sda: Float64Array,
+	row: Decoded,
+	threshold: number,
+): number[] | undefined {
+	if (!Number.isFinite(threshold)) return;
+	const indices: number[] = [];
+	let prevClock = level(scl, row.start - 1, threshold);
+	let prevData = level(sda, row.start - 1, threshold);
+	for (let i = row.start; i < row.end; ++i) {
+		const clock = level(scl, i, threshold);
+		const data = level(sda, i, threshold);
+		const transition = i2cTransition(clock, data, prevClock, prevData);
+		if (transition === "sample") {
+			if (indices.length === 9) return;
+			indices.push(i);
+		} else if (transition) {
+			return;
+		}
+		prevClock = clock;
+		prevData = data;
+	}
+	if (
+		indices.length === 9 &&
+		indices[0] === row.start &&
+		indices[8] === row.end - 1
+	)
+		return indices;
+}
+
 export function decodeI2c(
 	scl: Float64Array,
 	sda: Float64Array,
@@ -168,10 +213,11 @@ export function decodeI2c(
 	for (let i = start + 1; i < end && rows.length < maxRows; ++i) {
 		const clock = level(scl, i, threshold);
 		const data = level(sda, i, threshold);
-		if (clock < 0 || data < 0 || prevClock < 0 || prevData < 0) {
+		const transition = i2cTransition(clock, data, prevClock, prevData);
+		if (transition === "gap") {
 			active = false;
-		} else if (clock === 1 && prevClock === 1 && data !== prevData) {
-			if (data === 0) {
+		} else if (transition === "start" || transition === "stop") {
+			if (transition === "start") {
 				rows.push({
 					start: i,
 					end: i + 1,
@@ -189,10 +235,9 @@ export function decodeI2c(
 		} else if (
 			active &&
 			phase !== "await-boundary" &&
-			clock === 1 &&
-			prevClock === 0
+			(transition === "sample" || transition === "ambiguous")
 		) {
-			if (data !== prevData) {
+			if (transition === "ambiguous") {
 				// The order of two transitions between the same samples is unknown.
 				active = false;
 			} else if (bits === 8) {
@@ -255,6 +300,11 @@ interface SpiSignals {
 	lsb: boolean;
 }
 
+export function spiSampleLevel(mode: number): number {
+	const idle = mode >> 1;
+	return mode & 1 ? idle : 1 - idle;
+}
+
 export function decodeSpi(
 	sclk: Float64Array,
 	start: number,
@@ -273,7 +323,7 @@ export function decodeSpi(
 		cs?.length ?? end,
 	);
 	const idle = mode >> 1;
-	const sampleLevel = mode & 1 ? idle : 1 - idle;
+	const sampleLevel = spiSampleLevel(mode);
 	const activeLevel = Number(csActiveHigh);
 	let prevClock = level(sclk, start, threshold);
 	let prevCs = cs ? level(cs, start, threshold) : activeLevel;

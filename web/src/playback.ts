@@ -213,18 +213,32 @@ export function playback(
 			disk = undefined;
 			ring = new HistoryRing(record, retention);
 			resetFaults();
-		} else ring?.push(record);
+		} else if (ring) {
+			ring.push(record);
+			historyRevision++;
+		}
 	}
 	function latest(reset: boolean, decoded?: Frame) {
 		if (ring)
 			display(ring.at(ring.length - 1), ring.length - 1, reset, decoded);
 	}
-	async function seek(i: number, source = disk, open = false) {
+	async function seek(
+		i: number,
+		source = disk,
+		open = false,
+		expectedSource?: number,
+	) {
 		pause();
 		const token = generation;
 		try {
 			const frame = source ? await readRecord(source.id, i) : ring?.at(i);
-			if (!frame || token !== generation) return false;
+			if (
+				!frame ||
+				token !== generation ||
+				(expectedSource !== undefined &&
+					(expectedSource !== historyRevision || busy))
+			)
+				return false;
 			if (open) {
 				disk = source;
 				resetFaults(source);
@@ -320,21 +334,56 @@ export function playback(
 			throw Error("Return to history before checking records.");
 		pause();
 		const token = generation;
+		const source = historyRevision;
+		const currentSource = () =>
+			token === generation && source === historyRevision && !busy;
 		const count = length();
+		const gaps = disk?.investigation?.gaps;
+		let nextGap = 0;
 		for (let i = 0; i < count; i++) {
 			const raw = disk ? await readRecord(disk.id, i) : ring?.at(i);
-			if (token !== generation || busy) return false;
+			if (!currentSource()) return false;
 			const frame = raw ? decodeFrame(raw) : imported?.frame;
-			if (!frame || !visit(frame)) return false;
+			if (!frame) return false;
+			const gap = gaps?.[nextGap];
+			let skipped = 0;
+			if (gap?.index === i) {
+				skipped = gap.skipped;
+				nextGap++;
+			}
+			if (!visit(frame, i, skipped)) return false;
 			if (i % 16 === 15) {
 				progress(i + 1);
-				await new Promise<void>((resolve) => setTimeout(resolve, 0));
-				if (token !== generation || busy) return false;
+				const { promise, resolve } = Promise.withResolvers<void>();
+				setTimeout(resolve, 0);
+				await promise;
+				if (!currentSource()) return false;
 			}
 		}
 		return true;
 	};
-	bindAudit(visitHistory);
+	const historySource = () => historyRevision;
+	async function inspect(i: number, expectedSource = historyRevision) {
+		if (
+			busy ||
+			expectedSource !== historyRevision ||
+			!Number.isInteger(i) ||
+			i < 0 ||
+			i >= length()
+		)
+			return false;
+		if (imported) {
+			if (bookmarks.value) returnToHistory();
+			return true;
+		}
+		return seek(i, disk, false, expectedSource);
+	}
+	bindAudit({
+		visitHistory,
+		historySource,
+		inspect,
+		unfinished: () => disk?.complete === false,
+	});
 	// Read one frame at a time. Any transport action invalidates an in-flight search.
 	async function find<T>(
 		match: (frame: Frame, first: boolean) => T | undefined,
@@ -373,15 +422,8 @@ export function playback(
 		controls,
 		find,
 		visitHistory,
-		historySource: () => historyRevision,
-		async inspect(i: number) {
-			if (busy) return false;
-			if (imported) {
-				if (bookmarks.value) returnToHistory();
-				return true;
-			}
-			return seek(i);
-		},
+		historySource,
+		inspect,
 		pause,
 		push,
 		latest,

@@ -69,6 +69,22 @@
 	opacity: 0.65;
 }
 
+.spi-guide {
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--muted);
+}
+.spi-guide summary {
+	cursor: pointer;
+	color: var(--c3);
+}
+.spi-guide p {
+	margin: 5px 0;
+}
+.spi-clock {
+	font: 11px / 1.5 var(--mono);
+	color: var(--c4);
+}
 .signal-summary {
 	color: var(--muted);
 	flex: none;
@@ -280,6 +296,8 @@
 .signal-inspection {
 	flex: none;
 	display: grid;
+	min-width: 0;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 5px;
 	padding: 7px 9px;
 	border: 1px solid var(--edge);

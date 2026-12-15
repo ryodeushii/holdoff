@@ -1,4 +1,9 @@
-import type { Decoded, decodeSpi } from "./decode.ts";
+import {
+	type Decoded,
+	type decodeSpi,
+	i2cByteSamples,
+	spiSampleLevel,
+} from "./decode.ts";
 
 const hex = (value: number, digits = 2) =>
 	`0x${value.toString(16).toUpperCase().padStart(digits, "0")}`;
@@ -32,7 +37,7 @@ function* edges(
 	}
 }
 
-type SignalRole = "RX" | "SCLK" | "MOSI" | "MISO" | "CS";
+type SignalRole = "RX" | "SCL" | "SDA" | "SCLK" | "MOSI" | "MISO" | "CS";
 type BitSignal = [role: SignalRole, samples: Float64Array];
 
 interface BitDecision {
@@ -92,6 +97,47 @@ export function inspectUart(
 	return { threshold, samplesPerBit, roles: ["RX"], bits };
 }
 
+// Use a row decoded with the current threshold and signal assignments.
+export function inspectI2c(
+	scl: Float64Array,
+	sda: Float64Array,
+	row: Decoded,
+	threshold: number,
+): BitInspection | undefined {
+	const { kind } = row;
+	if (
+		kind !== "Address" &&
+		kind !== "10-bit header" &&
+		kind !== "Address low byte" &&
+		kind !== "Data"
+	)
+		return;
+	const indices = i2cByteSamples(scl, sda, row, threshold);
+	if (!indices) return;
+	const signals: BitSignal[] = [
+		["SCL", scl],
+		["SDA", sda],
+	];
+	const bits = indices.map((at, i) => {
+		let label: string;
+		if (i === 8) label = logic(sda, at, threshold) ? "NACK" : "ACK";
+		else if (kind === "Data") label = `Data bit ${7 - i}`;
+		else if (kind === "Address low byte") label = `Address bit ${7 - i}`;
+		else if (i === 7) label = "R/W";
+		else if (kind === "Address") label = `Address bit ${6 - i}`;
+		else if (i < 5) label = `Prefix bit ${7 - i}`;
+		else label = `Address bit ${14 - i}`;
+		return bitDecision(label, at, threshold, signals);
+	});
+	return {
+		threshold,
+		samplesPerBit: (indices[8] - indices[0]) / 8,
+		edge: "rising",
+		roles: ["SCL", "SDA"],
+		bits,
+	};
+}
+
 // The decoder established byte alignment. Inspect only the eight edges it used.
 export function inspectSpi(
 	clock: Float64Array,
@@ -108,8 +154,7 @@ export function inspectSpi(
 		signals.some(([, samples]) => !coversRange(samples, row.start, row.end))
 	)
 		return;
-	const idle = mode >> 1;
-	const sampleLevel = mode & 1 ? idle : 1 - idle;
+	const sampleLevel = spiSampleLevel(mode);
 	const bits: BitDecision[] = [];
 	for (const { at, bit } of edges(clock, row.start - 1, row.end, threshold)) {
 		if (bit !== sampleLevel) continue;
@@ -135,6 +180,131 @@ export function inspectSpi(
 		roles: signals.map(([role]) => role),
 		bits,
 	};
+}
+
+export interface SpiClockEvidence {
+	edge: "rising" | "falling";
+	hz: number;
+	samplesPerBit: number;
+	minSamples: number;
+	maxSamples: number;
+	intervals: number;
+	omittedIntervals: number;
+	sparse: boolean;
+}
+
+export function spiClockEvidence(
+	clock: Float64Array,
+	start: number,
+	end: number,
+	threshold: number,
+	us: number,
+	{
+		cs,
+		csActiveHigh,
+		mode,
+	}: Pick<Parameters<typeof decodeSpi>[4], "cs" | "csActiveHigh" | "mode">,
+): SpiClockEvidence | undefined {
+	if (!(Number.isFinite(us) && us > 0 && Number.isFinite(threshold))) return;
+	const sampleLevel = spiSampleLevel(mode);
+	const activeLevel = Number(csActiveHigh);
+	const periods = new Map<number, { count: number; minPhase: number }>();
+	let count = 0;
+	let previous = -1;
+	let lastSampleEdge = -1;
+	let oppositeEdge = -1;
+	end = Math.min(end, clock.length, cs?.length ?? end);
+	for (let i = Math.max(0, start); i < end; ++i) {
+		if (
+			!Number.isFinite(clock[i]) ||
+			(cs &&
+				(!Number.isFinite(cs[i]) || logic(cs, i, threshold) !== activeLevel))
+		) {
+			previous = lastSampleEdge = oppositeEdge = -1;
+			continue;
+		}
+		const bit = logic(clock, i, threshold);
+		if (previous >= 0 && bit !== previous) {
+			if (bit === sampleLevel) {
+				if (lastSampleEdge >= 0) {
+					const width = i - lastSampleEdge;
+					const phase = Math.min(
+						i - oppositeEdge,
+						oppositeEdge - lastSampleEdge,
+					);
+					const bucket = periods.get(width);
+					if (bucket) {
+						++bucket.count;
+						bucket.minPhase = Math.min(bucket.minPhase, phase);
+					} else {
+						periods.set(width, { count: 1, minPhase: phase });
+					}
+					++count;
+				}
+				lastSampleEdge = i;
+			} else {
+				oppositeEdge = i;
+			}
+		}
+		previous = bit;
+	}
+
+	// A fixed rate can quantize to two neighboring sample counts. Use a
+	// unique majority cluster; do not blend isolated pauses or other rates.
+	let minSamples = 0;
+	let maxSamples = 0;
+	let intervals = 0;
+	let totalSamples = 0;
+	let minPhase = Infinity;
+	let tied = false;
+	for (const [width, bucket] of periods) {
+		const next = periods.get(width + 1);
+		const hits = bucket.count + (next?.count ?? 0);
+		if (hits < intervals) continue;
+		if (hits === intervals) {
+			tied = true;
+			continue;
+		}
+		tied = false;
+		minSamples = width;
+		maxSamples = next ? width + 1 : width;
+		intervals = hits;
+		totalSamples = width * bucket.count + maxSamples * (next?.count ?? 0);
+		minPhase = Math.min(bucket.minPhase, next?.minPhase ?? Infinity);
+	}
+	if (tied || intervals < 2 || intervals * 2 <= count) return;
+	const samplesPerBit = totalSamples / intervals;
+	return {
+		edge: sampleLevel ? "rising" : "falling",
+		hz: 1e6 / (us * samplesPerBit),
+		samplesPerBit,
+		minSamples,
+		maxSamples,
+		intervals,
+		omittedIntervals: count - intervals,
+		sparse: minPhase < 2,
+	};
+}
+
+export function spiRoleGuidance({
+	sclk,
+	mosi,
+	miso,
+	cs,
+}: Partial<Record<"sclk" | "mosi" | "miso" | "cs", string>>): string[] {
+	const hints = [
+		"SCLK carries repeating clock pulses during transfers. Confirm the role against the wiring; activity alone cannot identify it.",
+		"MOSI carries controller-to-peripheral data. MISO carries peripheral-to-controller data. Leave uncaptured data lines unassigned.",
+		cs
+			? "CS selects the peripheral. Match active polarity to the level held during the transfer."
+			: "Assign CS if captured to establish byte boundaries. Without CS, alignment starts at the first sampling edge and may be wrong.",
+	];
+	if (!sclk || (!mosi && !miso))
+		hints.push("Choose SCLK and at least one captured data line to decode.");
+	const assigned = [sclk, mosi, miso, cs].filter(Boolean);
+	if (new Set(assigned).size !== assigned.length)
+		hints.push("Assign each role to a different trace.");
+	return hints;
 }
 
 export function decodePwm(

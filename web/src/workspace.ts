@@ -1034,6 +1034,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 		advanced.reset();
 		units = [];
 		if (view) processor.restore(view.processing);
+		analysis.restore(view?.decoder);
 		bounds.fill(0);
 		clearReference();
 		if (view?.reference) {
@@ -1082,9 +1083,16 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 		selectButton.setAttribute("aria-pressed", "true");
 	}
 	refreshTraces();
+	if (
+		view?.decoder &&
+		view.decoder.visible !== false &&
+		document.body.dataset.mode !== "analysis"
+	)
+		node<HTMLButtonElement>('nav [data-mode="analysis"]').click();
 }
 export function snapshot(includeReference = false): View {
 	return {
+		decoder: analysis.decoder(document.body.dataset.mode === "analysis"),
 		xy: data.length >= 2 ? [xSource.value, ySource.value] : undefined,
 		first,
 		span,

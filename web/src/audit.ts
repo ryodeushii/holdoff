@@ -9,7 +9,7 @@ import {
 import type { Frame } from "./record.ts";
 
 export type VisitHistory = (
-	visit: (frame: Frame) => boolean,
+	visit: (frame: Frame, index: number, skipped: number) => boolean,
 	progress: (count: number) => void,
 ) => Promise<boolean>;
 export type AuditSpec = {
@@ -23,31 +23,73 @@ export type AuditSpec = {
 	mask?: Mask;
 };
 export const auditLimit = 32768;
-export function auditFrame(frame: Frame, spec: AuditSpec) {
-	const {
-		channel,
-		reference,
-		startUs,
-		endUs,
-		mask,
-		lower,
-		upper,
-		metric: [key],
-	} = spec;
+
+function auditGate(frame: Frame, { channel, startUs, endUs }: AuditSpec) {
 	const index = frame.channels.indexOf(channel);
-	if (index < 0)
-		return { state: "incomplete", reason: "Input absent" } as const;
+	if (index < 0) return "Input absent";
 	// A gate includes A but not B, even when a replay uses another sample interval.
 	const boundary = (us: number) => {
 		const tick = us / frame.us;
 		return Math.ceil(tick - Number.EPSILON * Math.max(1, tick));
 	};
 	const values = frame.values[index];
-	const start = boundary(startUs),
-		end = Math.min(values.length, boundary(endUs));
-	if (start >= end)
-		return { state: "incomplete", reason: "Gate outside record" } as const;
-	const contact = mask ? testMask(frame, start, end, channel, mask) : undefined;
+	const start = boundary(startUs);
+	const requestedEnd = boundary(endUs);
+	const end = Math.min(values.length, requestedEnd);
+	if (start >= end) return "Gate outside record";
+	return { values, start, end, partial: end < requestedEnd };
+}
+
+export type AuditEstimate = string | { value: number; count: number };
+
+export function auditEstimate(
+	frame: Frame,
+	spec: AuditSpec,
+	gate = auditGate(frame, spec),
+): AuditEstimate {
+	if (typeof gate === "string") return gate;
+	const { start, end, partial, values } = gate;
+	const {
+		channel,
+		reference,
+		metric: [key],
+	} = spec;
+	if (partial) return "Partial gate";
+	const paired = key === "delay" || key === "phase";
+	const other =
+		paired && reference
+			? frame.values[frame.channels.indexOf(reference)]
+			: undefined;
+	if (paired && !other) return "Reference absent";
+	for (let i = start; i < end; i++)
+		if (!Number.isFinite(values[i]) || (other && !Number.isFinite(other[i])))
+			return "Gap in gate";
+	const reading = measureLab(
+		frame,
+		start,
+		end,
+		channel,
+		paired ? reference : undefined,
+	)[key];
+	return reading && Number.isFinite(reading.value)
+		? reading
+		: "Unresolved estimate";
+}
+
+export function auditFrame(
+	frame: Frame,
+	spec: AuditSpec,
+	estimate?: AuditEstimate,
+) {
+	const { channel, mask, lower, upper } = spec;
+	const gate =
+		mask || estimate === undefined ? auditGate(frame, spec) : undefined;
+	if (typeof gate === "string")
+		return { state: "incomplete", reason: gate } as const;
+	const contact =
+		mask && gate
+			? testMask(frame, gate.start, gate.end, channel, mask)
+			: undefined;
 	if (contact?.state === "fail")
 		return {
 			state: "fail",
@@ -61,27 +103,9 @@ export function auditFrame(frame: Frame, spec: AuditSpec) {
 		return contact?.state === "pass"
 			? ({ state: "pass", reason: "No contact" } as const)
 			: incomplete;
-	if (end < boundary(endUs))
-		return { state: "incomplete", reason: "Partial gate" } as const;
-	const paired = key === "delay" || key === "phase";
-	const other =
-		paired && reference
-			? frame.values[frame.channels.indexOf(reference)]
-			: undefined;
-	if (paired && !other)
-		return { state: "incomplete", reason: "Reference absent" } as const;
-	for (let i = start; i < end; i++)
-		if (!Number.isFinite(values[i]) || (other && !Number.isFinite(other[i])))
-			return { state: "incomplete", reason: "Gap in gate" } as const;
-	const reading = measureLab(
-		frame,
-		start,
-		end,
-		channel,
-		paired ? reference : undefined,
-	)[key];
-	if (!reading)
-		return { state: "incomplete", reason: "Unresolved estimate" } as const;
+	const reading = estimate ?? auditEstimate(frame, spec, gate);
+	if (typeof reading === "string")
+		return { state: "incomplete", reason: reading } as const;
 	const fail =
 		(lower !== undefined && reading.value < lower) ||
 		(upper !== undefined && reading.value > upper);
@@ -132,12 +156,12 @@ export function auditReport(spec: AuditSpec) {
 	}
 	return {
 		summary,
-		visit(frame: Frame) {
+		visit(frame: Frame, estimate?: AuditEstimate) {
 			if (total >= auditLimit)
 				throw Error(
 					`Report exceeds ${auditLimit.toLocaleString("en-US")} frames. No partial verdict issued.`,
 				);
-			const result = auditFrame(frame, spec);
+			const result = auditFrame(frame, spec, estimate);
 			counts[result.state]++;
 			total++;
 			const reading = "reading" in result ? result.reading : undefined;

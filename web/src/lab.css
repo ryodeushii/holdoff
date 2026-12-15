@@ -279,6 +279,40 @@
 		min-height: 40px;
 	}
 }
+.measurement-lab .lab-audit-trend {
+	max-width: 780px;
+}
+.measurement-lab .lab-audit-trend :is(figure, .lab-toolbar) {
+	margin-top: 6px;
+}
+.measurement-lab .lab-audit-trend svg {
+	cursor: crosshair;
+}
+.measurement-lab .lab-audit-trend input[type="range"] {
+	width: min(10rem, 42vw);
+	accent-color: var(--c3);
+}
+.measurement-lab .lab-audit-dots {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 3;
+	stroke-linecap: round;
+}
+.measurement-lab .lab-audit-missing {
+	stroke: var(--muted);
+}
+.measurement-lab .lab-audit-gap {
+	stroke: var(--muted);
+	stroke-dasharray: 3 3;
+}
+.measurement-lab .lab-audit-selection {
+	stroke: var(--c4);
+	stroke-opacity: 0.6;
+}
+.measurement-lab .lab-audit-trend :is(button, input):focus-visible {
+	outline: 2px solid var(--c4);
+	outline-offset: 2px;
+}
 .measurement-lab .lab-export {
 	padding: 7px 0;
 }

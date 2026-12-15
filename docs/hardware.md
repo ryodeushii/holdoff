@@ -66,6 +66,18 @@ On V1.00/E005 in headed Chromium, CH3 idle and CH4 compensation, Normal rising a
 
 The lesson fixture is a separate 4,096-byte CH4-only capture of the scope's compensation output, ×1 DC at 0.5 V/div and 800 ns/sample. ADC codes range from 125 to 231. The fixture contains no timestamp or device identifiers.
 
+### Time and storage limits
+
+On V1.00/E005 in headed Chromium with generator output off, CH3 and CH4 at 4,096 samples per input, 200 µs/div, CH4 rising at 0.5 V:
+
+| Sweep | Time limit | Raw limit | Elapsed | Complete frames | Stop reason |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Normal, no trigger | 2 s | 16 MiB | 2.01 s | 0 | Time |
+| Auto | 3 s | 16 MiB | 3.00 s | 40 | Time |
+| Auto | 20 s | 1 MiB | 8.27 s | 128 | Size |
+
+The scope was released after each run. History retained the elapsed time and reason, including the empty Normal run. The 1 MiB recording reopened at frame 1. Its CH3 period scan reported 128 unresolved estimates and no numerical periods; keyboard navigation opened frame 128. These elapsed times include setup and waiting, not just recorded samples. They do not establish deadline precision during OS suspension or sustained storage pressure.
+
 ### Interruption and display checks
 
 With output off, unplugging USB during disk recording left an **unfinished** recording with 66 committed frames. The last frame replayed at 1 kHz on CH4 before the browser granted access again. After reconnection Chromium required a new device selection. A fresh Single measured 1 kHz on CH4. Cancelling a later chooser left the previous frame visible. A second tab’s connection check failed to claim interface 0 while the owner kept acquiring. Acquisition succeeded again after release.

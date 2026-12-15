@@ -27,6 +27,11 @@ import { decodeFrame, playback } from "./playback.ts";
 import { filter, probe } from "./probe.ts";
 import { pulseGuide } from "./pulse-guide.ts";
 import { demo, type Frame, load, sessionMiB, type View } from "./record.ts";
+import {
+	type RecordingTiming,
+	recordingStopLabel,
+} from "./recording-duration.ts";
+import { recordingSession } from "./recording-session.ts";
 import { referencePicker } from "./reference-picker.ts";
 import {
 	captureLayout,
@@ -78,11 +83,11 @@ button("switch-welcome").onclick = button("switch-lab").onclick = () => {
 };
 const search = eventSearch(
 	deck,
-	(condition, plan) => void start("run", 0, condition, plan),
+	(condition, plan) => void start("run", { condition, plan }),
 	() => captureLayout(settings).bytes,
 );
 const storage = library(
-	(bytes) => void start("run", bytes),
+	(diskLimit, diskSeconds) => void start("run", { diskLimit, diskSeconds }),
 	async (info) => {
 		if (await deck.open(info)) {
 			offline = true;
@@ -400,9 +405,17 @@ function showInvestigation(investigation: Investigation) {
 }
 async function start(
 	action: Action,
-	diskLimit = 0,
-	condition?: Condition,
-	plan?: CapturePlan,
+	{
+		diskLimit = 0,
+		diskSeconds,
+		condition,
+		plan,
+	}: {
+		diskLimit?: number;
+		diskSeconds?: number;
+		condition?: Condition;
+		plan?: CapturePlan;
+	} = {},
 ) {
 	if (controller || !available || switchingOutput()) return;
 	if (plan && baseline.armed()) {
@@ -413,8 +426,9 @@ async function start(
 	recording = diskLimit > 0 || !!plan;
 	searching = !!condition;
 	let writer: Awaited<ReturnType<typeof createRecording>> | undefined;
-	let savedBytes = 0,
-		reachedLimit = false;
+	let savedBytes = 0;
+	let recordingClock: ReturnType<typeof recordingSession> | undefined;
+	let timing: RecordingTiming | undefined;
 	controller = new AbortController();
 	const session = controller;
 	running = action === "run";
@@ -457,7 +471,7 @@ async function start(
 		triggered: boolean,
 		applied = s,
 	) {
-		if (session.signal.aborted) return;
+		if (session.signal.aborted || recordingClock?.expired()) return;
 		const now = performance.now();
 		const record: RawRecord = {
 			generator: output,
@@ -493,7 +507,9 @@ async function start(
 				}
 			}
 		} else matchedFrame = undefined;
-		if (!running || hit || mask?.done || investigation?.done) session.abort();
+		if (mask?.done && recordingClock) recordingClock.stop("comparison");
+		else if (!running || hit || mask?.done || investigation?.done)
+			session.abort();
 		const summary = delivery?.observe(now, elapsed, !!pending);
 		if (!pending) pending = requestAnimationFrame(paintLatest);
 		const source = `CH${applied.source + 1} ${describeMode(applied.mode, applied.falling)}`;
@@ -525,10 +541,8 @@ async function start(
 			writer ??= await createRecording(s, diskLimit);
 			await writer.append(record, mask?.sample);
 			savedBytes += raw.byteLength;
-			if (savedBytes + raw.byteLength > diskLimit) {
-				reachedLimit = true;
-				session.abort();
-			}
+			if (!recordingClock?.expired() && savedBytes + raw.byteLength > diskLimit)
+				recordingClock?.stop("bytes");
 		}
 	}
 	try {
@@ -569,16 +583,26 @@ async function start(
 								s = samples.settings;
 								await capture(samples.raw, 0, true);
 							}
-						} else
-							await acquire(
-								device,
-								offset,
-								gain,
-								session.signal,
-								capture,
-								progress,
-								s,
-							);
+						} else {
+							// A timed wait can expire without any trigger. Keep that outcome in History.
+							if (diskSeconds !== undefined)
+								writer = await createRecording(s, diskLimit);
+							if (diskLimit)
+								recordingClock = recordingSession(session, diskSeconds);
+							try {
+								await acquire(
+									device,
+									offset,
+									gain,
+									session.signal,
+									capture,
+									progress,
+									s,
+								);
+							} finally {
+								timing = recordingClock?.finish();
+							}
+						}
 					},
 		);
 		if (output && !frames) session.signal.throwIfAborted();
@@ -588,7 +612,7 @@ async function start(
 					? "Generator disconnected. Unplug USB power before changing cables."
 					: "Scope disconnected. Select it again to resume.",
 			);
-		if (writer) await writer.finish();
+		if (writer) await writer.finish(timing);
 		const identity = `6000 / V1.00 · Offset ${result.offset ? "present" : "missing"} · Gain ${result.gain ? "present" : "missing"} · USB median ${result.median.toFixed(2)} ms / p95 ${result.p95.toFixed(2)} ms`;
 		node("#identity").textContent = identity;
 		if (investigation) {
@@ -620,7 +644,8 @@ async function start(
 			if (output) message += ` Output off · CH${output.loopback} idle.`;
 			if (writer)
 				message += ` Saved ${(savedBytes / MiB).toFixed(2)} MiB locally.`;
-			if (reachedLimit) message += " Disk limit reached.";
+			if (timing)
+				message += ` ${recordingStopLabel[timing.stopReason]} · ${timing.elapsedSeconds.toFixed(2)} s elapsed.`;
 			if (marked) message += ` ${marked} failing frames marked.`;
 			report(message, "Stopped");
 			if (action === "autoset" && frames) {
@@ -631,6 +656,10 @@ async function start(
 		}
 	} catch (error) {
 		restart = false;
+		if (writer && timing) {
+			// A failed storage transaction may also prevent writing the stop reason.
+			await writer.finish({ ...timing, stopReason: "failure" }).catch(() => {});
+		}
 		if (!frames)
 			node("#identity").textContent =
 				"Check the USB connection before retrying.";

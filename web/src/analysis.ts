@@ -8,6 +8,7 @@ import {
 	matchesDecoded,
 	overlapsRegion,
 } from "./decode.ts";
+import { type DecoderView, decoderFields } from "./decoder-view.ts";
 import {
 	type BitInspection,
 	decodeCan,
@@ -15,8 +16,11 @@ import {
 	decodeManchester,
 	decodeOneWire,
 	decodePwm,
+	inspectI2c,
 	inspectSpi,
 	inspectUart,
+	spiClockEvidence,
+	spiRoleGuidance,
 } from "./protocol.ts";
 import { spectrogram } from "./spectrogram.ts";
 import {
@@ -200,6 +204,12 @@ export function createAnalysis(
 				<output class="signal-export-status"></output>
 			</div>
 		</div>
+		<details class="spi-guide" hidden>
+			<summary>SPI setup and clock evidence</summary>
+			<p class="spi-roles"></p>
+			<p class="spi-clock"></p>
+			<p>For a new capture, trigger on CS assertion (falling for active low, rising for active high). Leave pre-trigger space to see idle SCLK. Choose mode 0/1 for idle low or 2/3 for idle high. Modes 0/2 sample on the first edge, 1/3 on the second. Verify the mode and bit order against the peripheral’s data sheet.</p>
+		</details>
  		<div class="signal-summary"></div>
  		<p class="signal-spectrum-diagnostics" hidden></p>
  		<div class="signal-spectrum-plot" hidden>
@@ -238,7 +248,7 @@ export function createAnalysis(
 			<div class="signal-results" role="group" aria-label="Decoded events; choose an event to select it in the waveform"></div>
 		</div>
 		<p class="signal-inspection-hint" hidden></p>
-		<section class="signal-inspection" aria-label="Bit inspection" hidden>
+		<section class="signal-inspection signal-bits" aria-label="Bit inspection" hidden>
 			<div class="signal-inspection-heading">
 				<h3 tabindex="-1"></h3>
 				<button type="button" class="signal-byte-range">Select byte range</button>
@@ -454,6 +464,47 @@ export function createAnalysis(
 	const spiThreshold = numeric("1.65");
 	spiThreshold.title = "Applied in each input trace's units.";
 	field(spiFields, "Threshold", spiThreshold);
+	filter.maxLength = 4096;
+	const controls: Record<string, HTMLSelectElement | HTMLInputElement> = {
+		uart,
+		baud,
+		uartThreshold,
+		scl,
+		sda,
+		i2cThreshold,
+		sclk,
+		mosi,
+		miso,
+		cs,
+		spiMode,
+		spiOrder,
+		spiCs,
+		spiThreshold,
+		wire,
+		threshold,
+		rate,
+		polarity,
+		dominant,
+		direction,
+		alignment,
+		bytes,
+		checksum,
+	};
+	let pending: DecoderView | undefined;
+	function decoder(visible: boolean): DecoderView | undefined {
+		if (pending) return { ...pending, visible };
+		if (!labels || !Object.hasOwn(decoderFields, mode.value)) return;
+		const kind = mode.value as DecoderView["mode"];
+		const settings: Record<string, string> = {};
+		for (const key of Object.keys(decoderFields[kind])) {
+			const control = controls[key];
+			settings[key] =
+				control instanceof HTMLInputElement && control.value !== ""
+					? String(control.valueAsNumber)
+					: control.value;
+		}
+		return { mode: kind, settings, filter: filter.value, visible };
+	}
 
 	const summary = element(".signal-summary");
 	const empty = element(".signal-empty");
@@ -478,15 +529,29 @@ export function createAnalysis(
 	const events = element(".signal-events");
 	const results = element(".signal-results");
 	const inspectionHint = element(".signal-inspection-hint");
-	const inspectionPanel = element(".signal-inspection");
-	const inspectionTitle = element(".signal-inspection h3");
-	const inspectionSummary = element(".signal-inspection-summary");
-	const inspectionHead = element(".signal-inspection thead tr");
-	const inspectionBody = element(".signal-inspection tbody");
+	const inspectionPanel = element(".signal-bits");
+	const inspectionTitle = element(".signal-bits h3");
+	const inspectionSummary = element(".signal-bits .signal-inspection-summary");
+	const inspectionHead = element(".signal-bits thead tr");
+	const inspectionBody = element(".signal-bits tbody");
 	const byteRange = element<HTMLButtonElement>(".signal-byte-range");
-	const roleInput = { RX: uart, SCLK: sclk, MOSI: mosi, MISO: miso, CS: cs };
+	const roleInput = {
+		RX: uart,
+		SCLK: sclk,
+		MOSI: mosi,
+		MISO: miso,
+		CS: cs,
+		SCL: scl,
+		SDA: sda,
+	};
+	const spiGuide = element<HTMLDetailsElement>(".spi-guide");
+	const spiRoles = element(".spi-roles");
+	const spiClock = element(".spi-clock");
+	spiGuide.ontoggle = () => {
+		if (spiGuide.open && mode.value === "spi") render();
+	};
 	let inspect: ((row: Decoded) => BitInspection | undefined) | undefined;
-	let inspected: { start: number; kind: string } | undefined;
+	let inspected: { start: number; mode: string } | undefined;
 	let chart: Spectrum | undefined;
 	let fftGate: SpectrumGate | undefined;
 	let fftSignal: Float64Array | undefined;
@@ -677,7 +742,7 @@ export function createAnalysis(
 		inspectionSummary.textContent =
 			`Threshold ${number(threshold, 8)}${thresholdUnit} (at or above is 1) · ` +
 			(edge
-				? `${edge === "rising" ? "Rising" : "Falling"} SCLK edges · ≈${number(samplesPerBit)} samples/bit (mean edge interval)`
+				? `${edge === "rising" ? "Rising" : "Falling"} ${roles[0] === "SCL" ? "SCL" : "SCLK"} edges · ≈${number(samplesPerBit)} samples/bit (mean edge interval)`
 				: `Center samples · ${number(samplesPerBit)} samples/bit (configured)`);
 		const header = (text: string) => {
 			const cell = document.createElement("th");
@@ -772,8 +837,8 @@ export function createAnalysis(
 		const kind = mode.value;
 		const waterfallMode = kind === "waterfall";
 		const spectral = kind === "fft" || waterfallMode;
-		if (inspected && kind.toUpperCase() !== inspected.kind)
-			inspected = undefined;
+		if (inspected && kind !== inspected.mode) inspected = undefined;
+		spiGuide.hidden = kind !== "spi";
 		inspect = undefined;
 		inspectionPanel.hidden = true;
 		inspectionHint.hidden = true;
@@ -1038,10 +1103,13 @@ export function createAnalysis(
 					"Choose different captured traces for SCL and SDA and enter a threshold.",
 				);
 			} else {
+				inspectionHint.textContent =
+					"Choose an I²C address or data byte to inspect all nine SCL edges, including ACK/NACK.";
 				renderRows(
 					(start, end) => decodeI2c(clock, line, start, end, level),
 					frame,
 					info,
+					(row) => inspectI2c(clock, line, row, level),
 				);
 			}
 		} else {
@@ -1052,6 +1120,28 @@ export function createAnalysis(
 			const level = spiThreshold.valueAsNumber;
 			const signals = [clock, tx, rx, chip].filter(Boolean);
 			const info = `SPI · 8-bit${chip ? "" : " · No CS: align at first clock edge after each gap"}`;
+			if (spiGuide.open) {
+				spiRoles.textContent = spiRoleGuidance({
+					sclk: sclk.value,
+					mosi: mosi.value,
+					miso: miso.value,
+					cs: cs.value,
+				}).join(" ");
+				const evidence =
+					clock &&
+					(!cs.value || chip) &&
+					clock !== chip &&
+					Number.isFinite(level)
+						? spiClockEvidence(clock, start, end, level, us, {
+								cs: chip,
+								csActiveHigh: spiCs.value === "high",
+								mode: Number(spiMode.value),
+							})
+						: undefined;
+				spiClock.textContent = evidence
+					? `Visible SCLK · ≈${hz(evidence.hz)} · ${evidence.edge} edges · ${evidence.intervals} intervals of ${evidence.minSamples}–${evidence.maxSamples} samples (${number(evidence.samplesPerBit)} samples/bit) · ${evidence.omittedIntervals} omitted (pauses or other rates). ${evidence.sparse ? "Sparse sampling: capture faster before trusting this estimate." : "Estimate only. No settings changed."}`
+					: "No recurring clock interval resolved. Check SCLK, CS, threshold and visible range.";
+			}
 			if ((mosi.value && !tx) || (miso.value && !rx) || (cs.value && !chip)) {
 				unavailable(
 					info,
@@ -1097,7 +1187,7 @@ export function createAnalysis(
 		const row = rows[Number(button?.dataset.event)];
 		if (!row) return;
 		if (inspect) {
-			inspected = { start: row.start, kind: row.kind };
+			inspected = { start: row.start, mode: mode.value };
 			renderInspection(row);
 			if (!inspectionPanel.hidden) inspectionTitle.focus();
 		}
@@ -1114,6 +1204,11 @@ export function createAnalysis(
 	});
 
 	return {
+		decoder,
+		restore(saved?: DecoderView) {
+			pending = saved;
+			inspected = undefined;
+		},
 		update(
 			data: Float64Array[],
 			channelLabels: string[],
@@ -1134,15 +1229,28 @@ export function createAnalysis(
 				frame.data.every((buffer, i) => buffer === data[i]);
 			if (!sameSamples) inspected = undefined;
 			if (
+				pending ||
 				!labels ||
 				labels.length !== channelLabels.length ||
 				labels.some((label, i) => label !== channelLabels[i])
 			) {
+				const restored = new Map<HTMLElement, string>();
+				if (pending) {
+					mode.value = pending.mode;
+					filter.value = pending.filter;
+					for (const [name, value] of Object.entries(pending.settings)) {
+						const field = controls[name];
+						restored.set(field, value);
+						field.value = value;
+					}
+					pending = undefined;
+				}
 				for (const { input, initial, optional } of mappings) {
 					const initialLabel =
 						channelLabels[initial] ??
 						(optional ? "" : (channelLabels[0] ?? ""));
-					const current = labels ? input.value : initialLabel;
+					const current =
+						restored.get(input) ?? (labels ? input.value : initialLabel);
 					input.replaceChildren();
 					if (optional) input.add(new Option("Off", ""));
 					for (const label of channelLabels)

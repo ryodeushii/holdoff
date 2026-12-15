@@ -806,6 +806,8 @@ main:has(#state[data-state="Replay"]) #channels::before {
 #save,
 #verify,
 #learn,
+#learn-missing,
+#learn-spi,
 #demo {
 	border: 1px solid #49453e;
 	color: #eeeae2;
@@ -824,10 +826,25 @@ main:has(#state[data-state="Replay"]) #channels::before {
 	flex-basis: 100%;
 	color: var(--muted);
 }
+#lesson-hint.lesson-correct {
+	color: var(--c3);
+}
+#lesson-challenge:not([hidden]) {
+	display: flex;
+	flex: 1 0 100%;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+:where(#lesson-challenge) p {
+	flex-basis: 100%;
+	margin: 0 0 2px;
+}
 #lesson-close {
 	margin-left: auto;
 }
-#learn {
+#learn,
+#learn-missing,
+#learn-spi {
 	margin: 6px;
 }
 #generator {

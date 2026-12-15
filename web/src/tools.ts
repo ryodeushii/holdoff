@@ -79,6 +79,8 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 		["Undo input settings", "#undo"],
 		["Reset channel positions", "#reset"],
 		["Measure a recorded pulse · Probe, period and clipping lesson", "#learn"],
+		["Find a missing pulse · Offline timing lesson", "#learn-missing"],
+		["Decode a synthetic SPI burst · Offline bus lesson", "#learn-spi"],
 		["Explore synthetic demo", "#demo"],
 	].map(([label, selector, detail]) => {
 		const target = document.querySelector<HTMLButtonElement>(
@@ -95,7 +97,10 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 			const item = document.createElement("button");
 			item.textContent = label;
 			item.disabled =
-				target.disabled || !!target.closest("#record[hidden],#welcome[hidden]");
+				target.disabled ||
+				!!target.closest("#record[hidden]") ||
+				(!!target.closest("#welcome[hidden]") &&
+					!target.id.startsWith("learn"));
 			item.onclick = () => {
 				palette.close();
 				target.click();

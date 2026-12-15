@@ -1,32 +1,58 @@
 import { type AuditSpec, auditReport, type VisitHistory } from "./audit.ts";
+import { recordingTrend } from "./audit-trend.ts";
+import { showRecordingTrend } from "./audit-trend-panel.ts";
 import { metrics } from "./lab-data.ts";
+
+type AuditHistory = {
+	visitHistory: VisitHistory;
+	historySource: () => number;
+	inspect: (index: number, source: number) => Promise<boolean>;
+	unfinished: () => boolean;
+};
 
 export function auditPanel(
 	root: HTMLElement,
-	context: () => Omit<AuditSpec, "metric" | "lower" | "upper">,
+	context: (
+		checkLimits: boolean,
+	) => Omit<AuditSpec, "metric" | "lower" | "upper">,
 	download: (csv: string) => void,
 ) {
 	const controls = document.createElement("div");
 	controls.innerHTML = `
- <p class="lab-note">Check all retained frames or the open recording, not just displayed frames. Use the current input and time gate. Enter inclusive limits or enable the forbidden mask above.</p>
+ <p class="lab-note">Scan all retained frames using the current input and time gate. To include a verdict, enter inclusive limits or enable the forbidden mask above, then choose Check history.</p>
  <div class="lab-toolbar">
  <label>Metric <select>${metrics.map(([key, title, unit]) => `<option value="${key}" ${key === "period" ? "selected" : ""}>${title} (${unit})</option>`).join("")}</select></label>
  <label>Minimum <input type="number" step="any" placeholder="No lower limit"></label>
  <label>Maximum <input type="number" step="any" placeholder="No upper limit"></label>
+ <button type="button" data-lab="scan-trend">Scan trend</button>
  <button type="button" data-lab="check">Check history</button>
  <button type="button" data-lab="audit-csv" disabled>Save results CSV</button></div><p class="lab-note" role="status"></p>`;
-	root.append(controls);
+	const plot = document.createElement("div");
+	plot.className = "lab-audit-trend";
+	const navigation = document.createElement("p");
+	navigation.className = "lab-note";
+	navigation.setAttribute("role", "status");
+	root.append(controls, plot, navigation);
 	const metric = controls.querySelector("select") as HTMLSelectElement;
 	const [min, max] = controls.querySelectorAll("input");
-	const [run, save] = controls.querySelectorAll("button");
+	const [scan, check, save] = controls.querySelectorAll("button");
 	const status = controls.querySelector("[role=status]") as HTMLElement;
-	let scan: VisitHistory | undefined,
-		serial = 0,
+	let history: AuditHistory | undefined;
+	let serial = 0;
+	let source: number | undefined;
+	let running = false;
+	function idle() {
 		running = false;
+		scan.textContent = "Scan trend";
+		check.textContent = "Check history";
+		scan.disabled = check.disabled = false;
+	}
 	function reset() {
-		running = false;
+		idle();
 		serial++;
-		run.textContent = "Check history";
+		source = undefined;
+		plot.replaceChildren();
+		navigation.textContent = "";
 		save.disabled = true;
 		save.onclick = null;
 		status.textContent = "";
@@ -36,70 +62,109 @@ export function auditPanel(
 		min.value = max.value = "";
 		reset();
 	};
-	run.onclick = async () => {
-		if (!scan) return;
+	async function run(checkLimits: boolean) {
+		if (!history) return;
+		const deck = history;
 		const cancel = running;
 		reset();
 		if (cancel) {
-			status.textContent = "Cancelled. No verdict.";
+			status.textContent = "Cancelled. No results.";
 			return;
 		}
 		const id = serial;
+		const revision = deck.historySource();
+		source = revision;
 		try {
 			const spec: AuditSpec = {
-				...context(),
+				...context(checkLimits),
 				metric: metrics[metric.selectedIndex],
-				lower: min.value ? min.valueAsNumber : undefined,
-				upper: max.value ? max.valueAsNumber : undefined,
+				lower: checkLimits && min.value ? min.valueAsNumber : undefined,
+				upper: checkLimits && max.value ? max.valueAsNumber : undefined,
 			};
 			if (
-				!min.validity.valid ||
-				!max.validity.valid ||
-				min.valueAsNumber > max.valueAsNumber
+				checkLimits &&
+				(!min.validity.valid ||
+					!max.validity.valid ||
+					min.valueAsNumber > max.valueAsNumber)
 			)
 				throw Error("Use numeric limits with minimum ≤ maximum.");
-			if (!min.value && !max.value && !spec.mask)
+			if (checkLimits && !min.value && !max.value && !spec.mask)
 				throw Error("Enter at least one limit or enable a valid mask.");
-			const report = auditReport(spec);
+			const report = checkLimits ? auditReport(spec) : undefined;
+			const trend = recordingTrend(spec);
 			running = true;
-			run.textContent = "Cancel";
-			const complete = await scan(
-				(frame) => {
+			(checkLimits ? check : scan).textContent = "Cancel";
+			(checkLimits ? scan : check).disabled = true;
+			const complete = await deck.visitHistory(
+				(frame, index, skipped) => {
 					if (id !== serial) return false;
-					report.visit(frame);
+					const estimate = trend.visit(frame, index, skipped);
+					report?.visit(frame, estimate);
 					return true;
 				},
 				(count) => {
-					if (id === serial) status.textContent = `Checking frame ${count}…`;
+					if (id === serial) status.textContent = `Scanning frame ${count}…`;
 				},
 			);
 			if (id !== serial) return;
-			if (!complete) {
-				status.textContent = "History changed. No verdict.";
+			if (!complete || revision !== deck.historySource()) {
+				status.textContent = "History changed. No results.";
 				return;
 			}
-			const limits =
-				min.value || max.value
-					? `${spec.metric[1]} ${min.value || "−∞"} to ${max.value || "∞"} ${spec.metric[2]}`
-					: "";
-			status.textContent = `${report.summary()} · CH${spec.channel} · ${spec.startUs}–${spec.endUs} µs · ${limits}${spec.mask ? " · mask enabled" : ""}`;
-			save.disabled = false;
-			save.onclick = () => download(report.csv());
+			const result = trend.result();
+			if (!result.points.length) {
+				status.textContent = "No retained frames.";
+				return;
+			}
+			let openRequest = 0;
+			showRecordingTrend(plot, result, spec, async (index) => {
+				if (id !== serial || invalidateSource()) return;
+				const request = ++openRequest;
+				const opened = await deck.inspect(index, revision);
+				if (id !== serial || request !== openRequest || invalidateSource())
+					return;
+				navigation.textContent = opened
+					? `Opened retained frame #${index + 1}.`
+					: `Could not open frame #${index + 1}. Stop acquisition and try again.`;
+			});
+			const coverage = deck.unfinished()
+				? " · Unfinished recording; retained frames only."
+				: "";
+			if (report) {
+				const limits =
+					min.value || max.value
+						? ` · ${spec.metric[1]} ${min.value || "−∞"} to ${max.value || "∞"} ${spec.metric[2]}`
+						: "";
+				status.textContent = `${report.summary()} · CH${spec.channel} · ${spec.startUs}–${spec.endUs} µs${limits}${spec.mask ? " · mask enabled" : ""}${coverage}`;
+				save.disabled = false;
+				save.onclick = () => {
+					if (!invalidateSource()) download(report.csv());
+				};
+			} else {
+				status.textContent = `Scanned ${result.points.length} retained frames${coverage || "."}`;
+			}
 		} catch (error) {
 			if (id === serial)
 				status.textContent =
 					error instanceof Error ? error.message : String(error);
 		} finally {
-			if (id === serial) {
-				running = false;
-				run.textContent = "Check history";
-			}
+			if (id === serial) idle();
 		}
-	};
+	}
+	function invalidateSource() {
+		if (source === undefined || source === history?.historySource())
+			return false;
+		reset();
+		status.textContent = "History changed. Scan again.";
+		return true;
+	}
+	scan.onclick = () => run(false);
+	check.onclick = () => run(true);
 	return {
 		reset,
-		bind(visit: VisitHistory) {
-			scan = visit;
+		frameChanged: invalidateSource,
+		bind(deck: AuditHistory) {
+			history = deck;
 		},
 	};
 }

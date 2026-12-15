@@ -1,11 +1,17 @@
 import type { EventMarker, Investigation } from "./event-capture.ts";
 import { failureLimit } from "./failure-quota.ts";
 import { MiB, type RawRecord } from "./history.ts";
+import {
+	type RecordingTiming,
+	recordingStopLabel,
+	validRecordingSeconds,
+} from "./recording-duration.ts";
 import { captureLayout, type Settings, validate } from "./settings.ts";
 
 export type RecordingInfo = {
 	faults?: { index: number; sample: number }[];
 	investigation?: Investigation;
+	timing?: RecordingTiming;
 	id: string;
 	started: number;
 	count: number;
@@ -24,10 +30,12 @@ function recordingInfo({
 	complete,
 	faults,
 	investigation,
+	timing,
 }: Recording): RecordingInfo {
 	return {
 		...(faults && { faults }),
 		...(investigation && { investigation }),
+		...(timing && { timing }),
 		id,
 		started,
 		count,
@@ -159,7 +167,7 @@ export async function createRecording(
 		failureSample?: number,
 		events?: readonly FrameEvent[],
 	): Promise<void>;
-	finish(): Promise<void>;
+	finish(timing?: RecordingTiming): Promise<void>;
 	info(): RecordingInfo;
 }> {
 	if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)
@@ -191,6 +199,7 @@ export async function createRecording(
 	async function update(
 		stores: string | string[],
 		change: (entry: Recording, tx: IDBTransaction) => void,
+		allowFailed = false,
 	): Promise<void> {
 		committed = await transact<Recording>(
 			stores,
@@ -198,9 +207,12 @@ export async function createRecording(
 			(tx, after, result) => {
 				const store = tx.objectStore(recordings);
 				after(store.get(id), (entry: Recording | undefined) => {
-					if (failed)
-						throw new Error("Disk recording failed and remains incomplete.");
 					if (!entry) throw new Error("Disk recording was deleted.");
+					if (
+						!allowFailed &&
+						(failed || entry.timing?.stopReason === "failure")
+					)
+						throw new Error("Disk recording failed and remains incomplete.");
 					change(entry, tx);
 					store.put(entry);
 					result(entry);
@@ -285,10 +297,16 @@ export async function createRecording(
 				throw error;
 			}
 		},
-		finish() {
-			return update(recordings, (entry) => {
-				entry.complete = true;
-			});
+		finish(timing) {
+			const interrupted = timing?.stopReason === "failure";
+			return update(
+				recordings,
+				(entry) => {
+					if (timing) entry.timing = timing;
+					entry.complete = !interrupted;
+				},
+				interrupted,
+			);
 		},
 	};
 }
@@ -355,7 +373,7 @@ type ArchiveFrame = Pick<RawRecord, "time" | "sequence" | "triggered"> & {
 	settings: number;
 	bytes: number;
 };
-type Archive = Pick<RecordingInfo, "faults" | "investigation"> & {
+type Archive = Pick<RecordingInfo, "faults" | "investigation" | "timing"> & {
 	started: number;
 	complete: boolean;
 	settings: Settings[]; // entry zero is the acquisition's initial settings
@@ -549,6 +567,25 @@ function checkInvestigation(
 		invalidArchive("invalid investigation gap.");
 }
 
+function checkRecordingTiming(value: unknown, complete: boolean): void {
+	if (!fields(value, ["requestedSeconds", "elapsedSeconds", "stopReason"]))
+		invalidArchive("invalid recording timing.");
+	const { requestedSeconds, elapsedSeconds, stopReason } = value;
+	if (
+		(requestedSeconds !== undefined &&
+			!validRecordingSeconds(requestedSeconds)) ||
+		typeof elapsedSeconds !== "number" ||
+		!Number.isFinite(elapsedSeconds) ||
+		elapsedSeconds < 0 ||
+		typeof stopReason !== "string" ||
+		!Object.hasOwn(recordingStopLabel, stopReason) ||
+		complete !== (stopReason !== "failure") ||
+		(stopReason === "duration" &&
+			(requestedSeconds === undefined || elapsedSeconds < requestedSeconds))
+	)
+		invalidArchive("invalid recording timing.");
+}
+
 function checkArchive(
 	value: unknown,
 	payloadBytes: number,
@@ -561,6 +598,7 @@ function checkArchive(
 			"frames",
 			"faults",
 			"investigation",
+			"timing",
 		]) ||
 		!validTime(value.started) ||
 		!Number.isSafeInteger(value.started) ||
@@ -572,6 +610,8 @@ function checkArchive(
 		value.settings.length > value.frames.length + 1
 	)
 		invalidArchive("invalid recording metadata.");
+	if (value.timing !== undefined)
+		checkRecordingTiming(value.timing, value.complete);
 
 	const lengths = value.settings.map((settings: unknown) => {
 		checkSettings(settings);
@@ -652,6 +692,7 @@ export async function exportRecording(id: string): Promise<Blob> {
 				const metadata: Archive = {
 					faults: entry.faults,
 					investigation: entry.investigation,
+					timing: entry.timing,
 					started,
 					complete,
 					settings: [settings],
@@ -750,6 +791,7 @@ export async function importRecording(file: Blob): Promise<RecordingInfo> {
 	const info: RecordingInfo = {
 		...(metadata.faults && { faults: metadata.faults }),
 		...(metadata.investigation && { investigation: metadata.investigation }),
+		...(metadata.timing && { timing: metadata.timing }),
 		id: crypto.randomUUID(),
 		started,
 		complete,

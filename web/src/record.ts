@@ -1,6 +1,7 @@
 import { type Annotation, validNotes } from "./annotations.ts";
 import { durationMs, type Generator } from "./burst.ts";
 import type { ComparisonSettings } from "./compare-data.ts";
+import { type DecoderView, validDecoder } from "./decoder-view.ts";
 import {
 	type Divisions,
 	type MathLabel,
@@ -45,6 +46,7 @@ export type SavedComparison = ComparisonSettings & {
 	post: number;
 };
 export interface View {
+	decoder?: DecoderView;
 	xy?: [string, string];
 	comparison?: SavedComparison;
 	expression?: string;
@@ -293,6 +295,8 @@ function unpack(s: ReturnType<typeof JSON.parse>, name: string): Frame {
 				))
 		)
 			throw invalid;
+		if (view.decoder !== undefined && !validDecoder(view.decoder))
+			throw Error("Invalid session decoder settings.");
 		const activeMath = new Set<string>();
 		if (view.math) activeMath.add("M");
 		if (view.extraMath?.[0]) activeMath.add("M2");

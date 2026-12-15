@@ -9,6 +9,7 @@ import {
 } from "./disk.ts";
 import { node } from "./dom.ts";
 import { MiB, type Retention, standard, validRetention } from "./history.ts";
+import { recordingStopLabel } from "./recording-duration.ts";
 import { captureLayout, type Settings } from "./settings.ts";
 
 const key = "open-hantek.retention";
@@ -22,7 +23,7 @@ function preferences(): Retention {
 	return standard;
 }
 export function library(
-	record: (limit: number) => void,
+	record: (limitBytes: number, requestedSeconds?: number) => void,
 	open: (info: RecordingInfo) => void,
 ) {
 	let retention = preferences();
@@ -31,7 +32,8 @@ export function library(
 		list = node("#recordings");
 	const seconds = node<HTMLInputElement>("#seconds"),
 		memory = node<HTMLInputElement>("#memory"),
-		quota = node<HTMLInputElement>("#quota");
+		quota = node<HTMLInputElement>("#quota"),
+		duration = node<HTMLInputElement>("#record-duration");
 	const start = node<HTMLButtonElement>("#record-disk");
 	const form = node<HTMLFormElement>("#retention");
 	const read = () => ({
@@ -68,7 +70,12 @@ export function library(
 	};
 	node("#reset-history").onclick = () => populate(standard);
 	start.onclick = () => {
-		if (quota.reportValidity() && apply()) record(quota.valueAsNumber * MiB);
+		if (!quota.reportValidity() || !duration.reportValidity()) return;
+		if (apply())
+			record(
+				quota.valueAsNumber * MiB,
+				duration.value ? duration.valueAsNumber : undefined,
+			);
 	};
 	const archiveTools = document.createElement("div");
 	archiveTools.className = "recording-archive-tools";
@@ -136,6 +143,10 @@ export function library(
 		details.textContent = `${new Date(info.started).toLocaleString()} · ${info.count} ${info.count === 1 ? "frame" : "frames"} · ${(info.bytes / MiB).toFixed(2)} MiB${info.complete ? "" : " · unfinished"}`;
 		if (info.investigation)
 			details.textContent += ` · ${info.investigation.markers.length}/${info.investigation.count} events · ${info.investigation.description}`;
+		if (info.timing) {
+			const { requestedSeconds, elapsedSeconds, stopReason } = info.timing;
+			details.textContent += ` · ${elapsedSeconds.toFixed(2)} s elapsed · ${requestedSeconds === undefined ? "No time limit" : `${requestedSeconds} s limit`} · ${recordingStopLabel[stopReason]}`;
+		}
 		const actions = document.createElement("div");
 		actions.className = "recording-row-actions";
 		const load = document.createElement("button");
