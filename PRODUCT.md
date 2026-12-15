@@ -10,7 +10,7 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 
 ## Web release priorities
 
-**Next milestone: [general fault capture](#general-fault-capture-and-workstation-improvements).** [Transient and settling analysis](#transient-and-settling-analysis) is available in Events. Real contact and independent analog qualification remain open.
+**Next milestone: analysis across traces and ranges.** [General fault capture](README.md#capture-multiple-events-with-context) and [transient analysis](#transient-and-settling-analysis) are available in Events. Real contact and independent analog qualification remain open.
 
 1. **Verify acquisition on the 6204BD.** Start with CH3 generator loopback and CH4 compensation. Check alternating sources, pulse width and pre-trigger position against known signals. Test hardware zero and bandwidth limiting, then video sync with a suitable source. Investigate faster timebases and whether fewer inputs allow deeper records. Document measured limits by input count.
 2. **Make routine adjustments direct.** [Direct input ranges, a draggable trigger and engineering-unit entry](README.md#acquisition-controls) are available. Bench remembers the readings pane layout. Continue checking touch controls and layout stability during live updates.
@@ -124,7 +124,7 @@ Answer two questions: **How long did the signal take to settle? What did it do b
 
 ## General fault capture and workstation improvements
 
-1. **Capture the next N events.** Extend automatic stopping beyond comparison failures to any configured event. Distinguish event counts from matching frame counts. Retain configurable pre-event and post-event context within bounded memory or local storage. Include missing pulses, excessive jitter, voltage excursions, settling failures and protocol errors. Provide a searchable fault timeline, direct evidence navigation and a portable investigation export with raw captures, settings, measurements and gap markers.
+1. **Capture the next N events.** [Events](README.md#capture-multiple-events-with-context) collects any configured software match with bounded context, distinguishing matches from matching frames. Local recordings and `.ohrec` archives preserve the timeline, raw captures, measurements, settings and omission counts. [CH4 checks](docs/hardware.md#multi-event-capture-checks) cover shared frames, overlapping windows, interrupted collection, sparse replay and archive import. Acquisitions are not gapless.
 2. **Analysis across traces and ranges.** Support multiple simultaneous math traces, shunt-derived current, instantaneous power and integrated energy with units. Add frequency and duty trends. Name and pin independent measurement regions. Export just the selected interval, including decoded transactions with original timestamps and partial-transaction flags. Adjacent ranges must not duplicate boundary samples.
 3. **Workspace customization.** Save resizable pane layouts, channel names and colors, favorite measurements and task presets for power, digital and analog work. Keep controls accessible by keyboard and touch. Restoring a workspace must not start acquisition or generator output.
 4. **Bench qualification.** Continue the [remaining qualification checks](#remaining-qualification-boundaries), including matched-cable skew, a known RC filter, independent voltage and generator timing references, and real UART, SPI, I²C and CAN traffic.

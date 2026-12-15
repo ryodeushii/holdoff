@@ -28,6 +28,16 @@ const frame = {
 	sequence: 17,
 };
 
+const investigation = {
+	count: 3,
+	before: 2,
+	after: 1,
+	description: "Pulse width outside threshold",
+	settings: '{"minimumUs":8,"maximumUs":10}',
+	markers: [],
+	gaps: [],
+};
+
 function useIndexedDB(t, factory) {
 	const original = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
 	Object.defineProperty(globalThis, "indexedDB", {
@@ -211,7 +221,74 @@ test("clean finalization survives reopening the database", async (t) => {
 	assert.equal((await readRecord(complete.id, 0)).sequence, 17);
 });
 
-async function archiveSource() {
+test("investigation info exposes only committed frames, markers, and gaps", async (t) => {
+	const storage = mockStorage(t);
+	const seed = {
+		...investigation,
+		markers: [{ index: 0, start: 5, end: 9, detail: "Not acquired here" }],
+		gaps: [{ index: 0, skipped: 50 }],
+	};
+	const writer = await createRecording(settings, 10, seed);
+	const initial = writer.info();
+	assert.deepEqual(initial.investigation, investigation);
+	const first = { start: 0, end: 4, detail: "Short pulse" };
+	const commit = storage.holdCommit();
+	const appending = writer.append(frame, 0, [first]);
+	const release = await commit;
+	assert.deepEqual(writer.info(), initial);
+	release();
+	await appending;
+	await writer.append({ ...frame, sequence: 18 });
+
+	const saved = {
+		...initial,
+		count: 2,
+		bytes: 6,
+		faults: [{ index: 0, sample: 0 }],
+		investigation: {
+			...investigation,
+			markers: [{ ...first, index: 0 }],
+			gaps: [{ index: 0, skipped: 16 }],
+		},
+	};
+	storage.failCommit(new DOMException("Disk is full.", "QuotaExceededError"));
+	await assert.rejects(
+		writer.append({ ...frame, sequence: 20 }, undefined, [first]),
+		{ name: "QuotaExceededError" },
+	);
+	await assert.rejects(writer.finish(), /failed/i);
+	assert.deepEqual(writer.info(), saved);
+	assert.deepEqual(await listRecordings(), [saved]);
+	assert.equal((await readRecord(saved.id, 0)).sequence, 17);
+	assert.equal((await readRecord(saved.id, 1)).sequence, 18);
+	await assert.rejects(readRecord(saved.id, 2), /not found/i);
+});
+
+test("an invalid event aborts its entire frame even after a valid event", async (t) => {
+	mockStorage(t);
+	const writer = await createRecording(settings, 10, investigation);
+	const empty = writer.info();
+	await assert.rejects(
+		writer.append(frame, undefined, [
+			{ start: 7, end: 8, detail: "Valid range" },
+			{ start: 4095, end: 4097, detail: "Past last sample" },
+		]),
+		/invalid event marker/i,
+	);
+	assert.deepEqual(writer.info(), empty);
+	assert.deepEqual(await listRecordings(), [empty]);
+	await assert.rejects(readRecord(empty.id, 0), /not found/i);
+});
+
+const archiveEvents = [
+	[
+		{ start: 42, end: 43, detail: "Short pulse" },
+		{ start: 42, end: 45, detail: "Coincident match" },
+	],
+	[{ start: 8191, end: 8192, detail: "Last sample" }],
+];
+
+async function archiveSource(eventCapture) {
 	const firstSettings = {
 		...settings,
 		channels: settings.channels.map((channel, i) =>
@@ -239,9 +316,17 @@ async function archiveSource() {
 			sequence: 17 + i * 2,
 		};
 	});
-	const writer = await createRecording(firstSettings, 1024 * 1024);
+	const writer = await createRecording(
+		firstSettings,
+		1024 * 1024,
+		eventCapture,
+	);
 	for (const [i, item] of captured.entries())
-		await writer.append(item, i === 1 ? 0 : undefined);
+		await writer.append(
+			item,
+			i === 1 ? 0 : undefined,
+			eventCapture && archiveEvents[i],
+		);
 	return { writer, captured, source: (await listRecordings())[0] };
 }
 
@@ -252,6 +337,7 @@ test("archives replay all committed raw frames and applied settings without repl
 	const imported = await disk.importRecording(archive);
 	assert.notEqual(imported.id, source.id);
 	assert.deepEqual(imported.faults, [{ index: 1, sample: 0 }]);
+	assert.equal(imported.investigation, undefined);
 	assert.deepEqual(imported, { ...source, id: imported.id });
 	assert.equal(imported.complete, false);
 	assert.deepEqual(
@@ -306,6 +392,106 @@ async function alterArchiveHeader(file, change) {
 	view.setUint32(8, replacement.byteLength, true);
 	return new Blob([prefix, replacement, file.slice(end)]);
 }
+
+test("investigation archives preserve coincident markers, applied sample bounds, gaps and absolute sequence", async (t) => {
+	const storage = mockStorage(t);
+	const { writer } = await archiveSource(investigation);
+	const committing = storage.holdCommit();
+	const finishing = writer.finish();
+	const release = await committing;
+	assert.equal(writer.info().complete, false);
+	release();
+	await finishing;
+	const finished = writer.info();
+	assert.equal(finished.complete, true);
+	assert.equal(finished.count, 2);
+	assert.deepEqual(finished.investigation, {
+		...investigation,
+		markers: [
+			{ index: 0, ...archiveEvents[0][0] },
+			{ index: 0, ...archiveEvents[0][1] },
+			{ index: 1, ...archiveEvents[1][0] },
+		],
+		gaps: [
+			{ index: 0, skipped: 16 },
+			{ index: 1, skipped: 1 },
+		],
+	});
+	storage.reopen();
+	assert.deepEqual(await listRecordings(), [finished]);
+	const archive = await disk.exportRecording(finished.id);
+	const imported = await disk.importRecording(archive);
+	assert.deepEqual(imported, { ...finished, id: imported.id });
+	assert.equal((await readRecord(imported.id, 0)).sequence, 17);
+	assert.equal((await readRecord(imported.id, 1)).sequence, 19);
+	assert.deepEqual(
+		await (await disk.exportRecording(imported.id)).arrayBuffer(),
+		await archive.arrayBuffer(),
+	);
+});
+
+test("archive import rejects malformed investigation metadata without adding a recording", async (t) => {
+	mockStorage(t);
+	const { source } = await archiveSource(investigation);
+	const archive = await disk.exportRecording(source.id);
+	for (const change of [
+		(meta) => {
+			meta.count = 129;
+		},
+		(meta) => {
+			meta.count = 2;
+		},
+		(meta) => {
+			meta.before = -1;
+		},
+		(meta) => {
+			meta.after = 129;
+		},
+		(meta) => {
+			meta.description = 42;
+		},
+		(meta) => {
+			meta.settings = "not JSON";
+		},
+		(meta) => {
+			meta.settings = JSON.stringify("x".repeat(65536));
+		},
+		(meta) => {
+			meta.markers[0].detail = "x".repeat(8192);
+		},
+		(meta) => {
+			meta.markers[1].start = 41;
+		},
+		(meta) => {
+			meta.markers[1].end = meta.markers[1].start;
+		},
+		(meta) => {
+			meta.markers[2].index = 2;
+		},
+		(meta) => {
+			meta.markers[2].end = 8193;
+		},
+		(meta) => {
+			meta.gaps.shift();
+		},
+		(meta) => {
+			meta.gaps[1].skipped = 2;
+		},
+		(meta) => {
+			meta.gaps.push({ index: 2, skipped: 1 });
+		},
+	]) {
+		await assert.rejects(
+			disk.importRecording(
+				await alterArchiveHeader(archive, ({ investigation }) => {
+					change(investigation);
+				}),
+			),
+			/invalid recording archive/i,
+		);
+	}
+	assert.deepEqual(await listRecordings(), [source]);
+});
 
 test("invalid settings or a malformed later frame prevents import of the entire archive", async (t) => {
 	mockStorage(t);

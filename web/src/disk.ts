@@ -1,9 +1,11 @@
+import type { EventMarker, Investigation } from "./event-capture.ts";
 import { failureLimit } from "./failure-quota.ts";
 import { MiB, type RawRecord } from "./history.ts";
 import { captureLayout, type Settings, validate } from "./settings.ts";
 
 export type RecordingInfo = {
 	faults?: { index: number; sample: number }[];
+	investigation?: Investigation;
 	id: string;
 	started: number;
 	count: number;
@@ -11,7 +13,29 @@ export type RecordingInfo = {
 	complete: boolean;
 };
 
-type Recording = RecordingInfo & { settings: Settings };
+type Recording = RecordingInfo & { settings: Settings; lastSequence?: number };
+type FrameEvent = Omit<EventMarker, "index">;
+
+function recordingInfo({
+	id,
+	started,
+	count,
+	bytes,
+	complete,
+	faults,
+	investigation,
+}: Recording): RecordingInfo {
+	return {
+		...(faults && { faults }),
+		...(investigation && { investigation }),
+		id,
+		started,
+		count,
+		bytes,
+		complete,
+	};
+}
+
 type StoredFrame = Pick<RawRecord, "time" | "sequence" | "triggered"> & {
 	raw: ArrayBuffer;
 	settings?: Settings;
@@ -128,16 +152,23 @@ async function transact<T = void>(
 export async function createRecording(
 	settings: Settings,
 	maxBytes: number,
+	investigation?: Investigation,
 ): Promise<{
-	append(frame: RawRecord, failureSample?: number): Promise<void>;
+	append(
+		frame: RawRecord,
+		failureSample?: number,
+		events?: readonly FrameEvent[],
+	): Promise<void>;
 	finish(): Promise<void>;
+	info(): RecordingInfo;
 }> {
 	if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)
 		throw new RangeError(
 			"Disk recording size limit must be a positive whole number of bytes.",
 		);
+	const sizeLimit = investigation ? Math.min(maxBytes, maxPayload) : maxBytes;
 	const id = crypto.randomUUID();
-	const metadata: Recording = {
+	let committed: Recording = {
 		id,
 		started: Date.now(),
 		count: 0,
@@ -145,38 +176,80 @@ export async function createRecording(
 		complete: false,
 		settings,
 	};
+	if (investigation !== undefined) {
+		const { count, before, after, description, settings } = investigation;
+		const seed = { count, before, after, description, settings };
+		if (!validInvestigationPlan(seed))
+			throw new Error("Invalid investigation plan.");
+		committed.investigation = { ...seed, markers: [], gaps: [] };
+	}
 	await transact(recordings, "readwrite", (tx) => {
-		tx.objectStore(recordings).add(metadata);
+		tx.objectStore(recordings).add(committed);
 	});
 
 	let failed = false;
-	function update(
+	async function update(
 		stores: string | string[],
 		change: (entry: Recording, tx: IDBTransaction) => void,
 	): Promise<void> {
-		return transact(stores, "readwrite", (tx, after) => {
-			const store = tx.objectStore(recordings);
-			after(store.get(id), (entry: Recording | undefined) => {
-				if (failed)
-					throw new Error("Disk recording failed and remains incomplete.");
-				if (!entry) throw new Error("Disk recording was deleted.");
-				change(entry, tx);
-				store.put(entry);
-			});
-		});
+		committed = await transact<Recording>(
+			stores,
+			"readwrite",
+			(tx, after, result) => {
+				const store = tx.objectStore(recordings);
+				after(store.get(id), (entry: Recording | undefined) => {
+					if (failed)
+						throw new Error("Disk recording failed and remains incomplete.");
+					if (!entry) throw new Error("Disk recording was deleted.");
+					change(entry, tx);
+					store.put(entry);
+					result(entry);
+				});
+			},
+		);
 	}
 	return {
+		info: () => structuredClone(recordingInfo(committed)),
 		async append(
 			{ raw, triggered, time, sequence, settings: applied },
 			failureSample,
+			events,
 		) {
 			try {
 				await update(bothStores, (entry, tx) => {
 					if (entry.complete)
 						throw new Error("Disk recording is already complete.");
 					const { buffer, byteOffset, byteLength } = raw;
-					if (byteLength > maxBytes - entry.bytes)
+					const investigation = entry.investigation;
+					if (
+						byteLength > sizeLimit - entry.bytes ||
+						(investigation && entry.count >= maxFrames)
+					)
 						throw new Error("Disk recording size limit reached.");
+					if (investigation) {
+						const previous = entry.lastSequence ?? 0;
+						if (!Number.isSafeInteger(sequence) || sequence <= previous)
+							throw new Error("Invalid investigation frame sequence.");
+						const skipped = sequence - previous - 1;
+						if (skipped > 0)
+							investigation.gaps.push({ index: entry.count, skipped });
+						entry.lastSequence = sequence;
+					}
+					if (events?.length) {
+						if (!investigation)
+							throw new Error("Event markers require an investigation.");
+						const { markers, count } = investigation;
+						if (events.length > count - markers.length)
+							throw new Error("Investigation event limit reached.");
+						let previousStart = 0;
+						for (const event of events) {
+							if (!validEvent(event, applied.samples, previousStart))
+								throw new Error("Invalid event marker.");
+							const { start, end, detail } = event;
+							markers.push({ index: entry.count, start, end, detail });
+							previousStart = start;
+						}
+					}
 					// Cloning a DataView directly would also store bytes outside the view.
 					const payload =
 						buffer instanceof ArrayBuffer &&
@@ -227,16 +300,7 @@ export function listRecordings(): Promise<RecordingInfo[]> {
 		(tx, after, result) => {
 			after(tx.objectStore(recordings).getAll(), (entries: Recording[]) => {
 				result(
-					entries
-						.map(({ id, started, count, bytes, complete, faults }) => ({
-							...(faults && { faults }),
-							id,
-							started,
-							count,
-							bytes,
-							complete,
-						}))
-						.sort((a, b) => b.started - a.started),
+					entries.map(recordingInfo).sort((a, b) => b.started - a.started),
 				);
 			});
 		},
@@ -278,6 +342,10 @@ export const archiveLimitMiB = 128;
 const maxPayload = archiveLimitMiB * MiB;
 const maxMetadata = 8 * MiB;
 const maxFrames = 32768;
+const maxEvents = 128;
+const maxContextFrames = 128;
+const maxInvestigationText = 4096;
+const maxInvestigationSettings = 65536;
 
 // V1: eight magic bytes, a little-endian uint32 JSON length, UTF-8 metadata,
 // then contiguous ADC payloads in frame order. IDs are local, not portable.
@@ -287,7 +355,7 @@ type ArchiveFrame = Pick<RawRecord, "time" | "sequence" | "triggered"> & {
 	settings: number;
 	bytes: number;
 };
-type Archive = Pick<RecordingInfo, "faults"> & {
+type Archive = Pick<RecordingInfo, "faults" | "investigation"> & {
 	started: number;
 	complete: boolean;
 	settings: Settings[]; // entry zero is the acquisition's initial settings
@@ -295,6 +363,17 @@ type Archive = Pick<RecordingInfo, "faults"> & {
 };
 
 const frameFields = ["time", "sequence", "triggered", "settings", "bytes"];
+const investigationFields = [
+	"count",
+	"before",
+	"after",
+	"description",
+	"settings",
+	"markers",
+	"gaps",
+];
+const markerFields = ["index", "start", "end", "detail"];
+const gapFields = ["index", "skipped"];
 const settingsFields = [
 	"channels",
 	"timeUs",
@@ -371,12 +450,118 @@ function validTime(value: unknown): value is number {
 	return typeof value === "number" && value >= 0 && value <= 8.64e15;
 }
 
+function wholeInRange(
+	value: unknown,
+	min: number,
+	max: number,
+): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= min &&
+		value <= max
+	);
+}
+
+function validInvestigationPlan(
+	value: Record<string, unknown>,
+): value is Record<string, unknown> & Omit<Investigation, "markers" | "gaps"> {
+	if (
+		!wholeInRange(value.count, 1, maxEvents) ||
+		!wholeInRange(value.before, 0, maxContextFrames) ||
+		!wholeInRange(value.after, 0, maxContextFrames) ||
+		typeof value.description !== "string" ||
+		value.description.length > maxInvestigationText ||
+		typeof value.settings !== "string" ||
+		value.settings.length > maxInvestigationSettings
+	)
+		return false;
+	try {
+		JSON.parse(value.settings);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function validEvent(
+	event: Record<string, unknown>,
+	samples: number,
+	previousStart: number,
+): event is FrameEvent {
+	return (
+		wholeInRange(event.start, previousStart, samples - 1) &&
+		wholeInRange(event.end, event.start + 1, samples) &&
+		typeof event.detail === "string" &&
+		event.detail.length <= maxInvestigationText
+	);
+}
+
+function checkInvestigation(
+	value: unknown,
+	entries: ArchiveFrame[],
+	settings: Settings[],
+): void {
+	if (
+		!fields(value, investigationFields) ||
+		!validInvestigationPlan(value) ||
+		!Array.isArray(value.markers) ||
+		!Array.isArray(value.gaps) ||
+		value.markers.length > value.count ||
+		value.gaps.length > entries.length
+	)
+		invalidArchive("invalid investigation metadata.");
+
+	let lastIndex = 0;
+	let lastStart = 0;
+	for (const marker of value.markers) {
+		if (!fields(marker, markerFields)) invalidArchive("invalid event marker.");
+		const { index } = marker;
+		if (
+			!wholeInRange(index, lastIndex, entries.length - 1) ||
+			!validEvent(
+				marker,
+				settings[entries[index].settings].samples,
+				index === lastIndex ? lastStart : 0,
+			)
+		)
+			invalidArchive("invalid event marker.");
+		lastIndex = index;
+		lastStart = marker.start;
+	}
+
+	let gapIndex = 0;
+	let previous = 0;
+	for (let index = 0; index < entries.length; index++) {
+		const { sequence } = entries[index];
+		const skipped = sequence - previous - 1;
+		previous = sequence;
+		if (skipped === 0) continue;
+		const gap: unknown = value.gaps[gapIndex++];
+		if (
+			!fields(gap, gapFields) ||
+			gap.index !== index ||
+			gap.skipped !== skipped
+		)
+			invalidArchive("invalid investigation gap.");
+	}
+	if (gapIndex !== value.gaps.length)
+		invalidArchive("invalid investigation gap.");
+}
+
 function checkArchive(
 	value: unknown,
 	payloadBytes: number,
 ): asserts value is Archive {
 	if (
-		!fields(value, ["started", "complete", "settings", "frames", "faults"]) ||
+		!fields(value, [
+			"started",
+			"complete",
+			"settings",
+			"frames",
+			"faults",
+			"investigation",
+		]) ||
 		!validTime(value.started) ||
 		!Number.isSafeInteger(value.started) ||
 		typeof value.complete !== "boolean" ||
@@ -439,6 +624,8 @@ function checkArchive(
 	}
 	if (remaining !== 0)
 		invalidArchive("raw data length does not match the frames.");
+	if (value.investigation !== undefined)
+		checkInvestigation(value.investigation, value.frames, value.settings);
 }
 
 function archiveTooLarge(): never {
@@ -464,6 +651,7 @@ export async function exportRecording(id: string): Promise<Blob> {
 				const { started, complete, settings } = entry;
 				const metadata: Archive = {
 					faults: entry.faults,
+					investigation: entry.investigation,
 					started,
 					complete,
 					settings: [settings],
@@ -561,6 +749,7 @@ export async function importRecording(file: Blob): Promise<RecordingInfo> {
 	const { started, complete, frames: entries, settings } = metadata;
 	const info: RecordingInfo = {
 		...(metadata.faults && { faults: metadata.faults }),
+		...(metadata.investigation && { investigation: metadata.investigation }),
 		id: crypto.randomUUID(),
 		started,
 		complete,

@@ -129,6 +129,8 @@ export function eventEditor(
 		switch (mode) {
 			case "edge":
 				return { kind: mode, ...edge(input) };
+			case "jitter":
+				return { kind: mode, ...edge(input), maxUs: number("max-jitter-us") };
 			case "period":
 				return {
 					kind: mode,

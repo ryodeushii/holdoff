@@ -1,5 +1,7 @@
 import { node } from "./dom.ts";
+import { type CapturePlan, captureBudget } from "./event-capture.ts";
 import { eventEditor } from "./event-editor.ts";
+import { eventTimeline } from "./event-timeline.ts";
 import {
 	type Condition,
 	describeCondition,
@@ -7,6 +9,7 @@ import {
 	matches,
 	validateCondition,
 } from "./events.ts";
+import { MiB } from "./history.ts";
 import type { playback } from "./playback.ts";
 import { physicalChannels, uartUndersampled } from "./protocol-events.ts";
 import type { Frame } from "./record.ts";
@@ -15,7 +18,8 @@ import { selectInterval } from "./workspace.ts";
 
 export function eventSearch(
 	deck: ReturnType<typeof playback>,
-	arm: (condition: Condition) => void,
+	arm: (condition: Condition, plan?: CapturePlan) => void,
+	frameBytes: () => number,
 ) {
 	const query = node("#event-query"),
 		result = node("#event-result");
@@ -32,6 +36,38 @@ export function eventSearch(
 		busy = false,
 		available = false;
 	const panel = transientPanel(deck);
+	const timeline = eventTimeline(
+		node("#event-timeline"),
+		deck.inspect,
+		selectInterval,
+	);
+	const capture = node<HTMLButtonElement>("#capture-start");
+	const context = node<HTMLFieldSetElement>("#capture-fields");
+	const count = node<HTMLInputElement>("#capture-count"),
+		before = node<HTMLInputElement>("#capture-before"),
+		after = node<HTMLInputElement>("#capture-after");
+	const budget = node("#capture-budget");
+	const plan = () => ({
+		count: count.valueAsNumber,
+		before: before.valueAsNumber,
+		after: after.valueAsNumber,
+	});
+	function preview() {
+		capture.disabled = true;
+		try {
+			const bytes = captureBudget(plan(), frameBytes());
+			budget.textContent = `Up to ${bytes < MiB ? `${bytes / 1024} KiB` : `${(bytes / MiB).toFixed(2)} MiB`} raw`;
+			capture.disabled = run.disabled;
+		} catch (error) {
+			budget.textContent =
+				error instanceof Error ? error.message : String(error);
+		}
+	}
+	context.oninput = preview;
+	capture.onclick = () => {
+		cancel();
+		arm(editor.read(), plan());
+	};
 	const editor = eventEditor(query, () => {
 		panel.clear();
 		last = undefined;
@@ -89,6 +125,9 @@ export function eventSearch(
 			description.textContent =
 				error instanceof Error ? error.message : String(error);
 		}
+		context.disabled = busy;
+		preview();
+		timeline.update(deck.recording, busy);
 		panel.update(
 			condition?.kind === "bounce" || condition?.kind === "settling"
 				? condition
@@ -105,7 +144,7 @@ export function eventSearch(
 				? ` · A→B ${time(match.end - 1 - match.start)} µs`
 				: "";
 		const location =
-			c.kind === "period"
+			c.kind === "period" || c.kind === "jitter"
 				? `${time(match.start)}–${time(match.end - 1)} µs evidence`
 				: c.kind === "protocol"
 					? `${time(match.start)}–${time(match.end)} µs`

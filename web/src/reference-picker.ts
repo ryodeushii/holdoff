@@ -17,7 +17,8 @@ export function referencePicker(
 	function choose() {
 		const entry = entries[recording.selectedIndex];
 		submit.disabled = !entry;
-		node("#reference-markers").hidden = !entry?.faults?.length;
+		node("#reference-markers").hidden =
+			!entry?.faults?.length && !entry?.investigation?.markers.length;
 		marker.replaceChildren(new Option("Choose a marked frame", ""));
 		if (!entry) {
 			status.textContent =
@@ -31,6 +32,13 @@ export function referencePicker(
 				new Option(
 					`Frame ${fault.index + 1} · sample ${fault.sample}`,
 					String(fault.index + 1),
+				),
+			);
+		for (const [i, event] of (entry.investigation?.markers ?? []).entries())
+			marker.add(
+				new Option(
+					`Event ${i + 1} · frame ${event.index + 1} · ${event.detail}`,
+					String(event.index + 1),
 				),
 			);
 		status.textContent = `Frames 1–${entry.count}. Only the selected frame is loaded. Acquisition is unchanged.`;
@@ -56,7 +64,7 @@ export function referencePicker(
 			for (const r of entries)
 				recording.add(
 					new Option(
-						`${new Date(r.started).toLocaleString()} · ${r.count} frames${r.complete ? "" : " · unfinished"}`,
+						`${new Date(r.started).toLocaleString()} · ${r.count} frames${r.investigation ? ` · ${r.investigation.markers.length} events` : ""}${r.complete ? "" : " · unfinished"}`,
 						r.id,
 					),
 				);

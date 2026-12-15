@@ -5,6 +5,11 @@ import { describe, describeInputs, editor, suggest } from "./controls.ts";
 import { DeliveryStats } from "./delivery.ts";
 import { createRecording } from "./disk.ts";
 import { node } from "./dom.ts";
+import {
+	type CapturePlan,
+	captureEvents,
+	type Investigation,
+} from "./event-capture.ts";
 import { eventSearch } from "./event-search.ts";
 import {
 	type Condition,
@@ -23,7 +28,13 @@ import { filter, probe } from "./probe.ts";
 import { pulseGuide } from "./pulse-guide.ts";
 import { demo, type Frame, load, sessionMiB, type View } from "./record.ts";
 import { referencePicker } from "./reference-picker.ts";
-import { defaults, ranges, type Settings, validate } from "./settings.ts";
+import {
+	captureLayout,
+	defaults,
+	ranges,
+	type Settings,
+	validate,
+} from "./settings.ts";
 import { type SweepPlan, type SweepPoint, sweep } from "./sweep.ts";
 import { describeMode } from "./trigger.ts";
 import {
@@ -61,7 +72,8 @@ const deck = playback((frame) => {
 }, failure);
 const search = eventSearch(
 	deck,
-	(condition) => void start("run", 0, condition),
+	(condition, plan) => void start("run", 0, condition, plan),
+	() => captureLayout(settings).bytes,
 );
 const storage = library(
 	(bytes) => void start("run", bytes),
@@ -70,6 +82,7 @@ const storage = library(
 			offline = true;
 			updateThreshold();
 			node("#stats").textContent = "";
+			if (info.investigation) showInvestigation(info.investigation);
 			report(
 				`${info.complete ? "Saved" : "Unfinished"} recording · ${info.count} separate frames · No USB commands.`,
 				"Replay",
@@ -368,10 +381,28 @@ function stop() {
 	controls();
 }
 type Action = "run" | "single" | "autoset" | "check" | Generator;
-async function start(action: Action, diskLimit = 0, condition?: Condition) {
+function showInvestigation(investigation: Investigation) {
+	const first = investigation.markers[0];
+	if (first) selectInterval(first.start, first.end);
+	if (node("#dock").hidden || node("#events").hidden)
+		button("event-toggle").click();
+	requestAnimationFrame(() =>
+		node("#event-timeline").scrollIntoView({ block: "nearest" }),
+	);
+}
+async function start(
+	action: Action,
+	diskLimit = 0,
+	condition?: Condition,
+	plan?: CapturePlan,
+) {
 	if (controller || !available || switchingOutput()) return;
+	if (plan && baseline.armed()) {
+		failure("Disarm comparison stopping before capturing events.");
+		return;
+	}
 	deck.pause();
-	recording = diskLimit > 0;
+	recording = diskLimit > 0 || !!plan;
 	searching = !!condition;
 	let writer: Awaited<ReturnType<typeof createRecording>> | undefined;
 	let savedBytes = 0,
@@ -386,6 +417,7 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 		action === "autoset" || (condition && !settings.roll)
 			? { ...settings, auto: true, alternate: undefined, mode: undefined }
 			: settings;
+	let investigation: ReturnType<typeof captureEvents> | undefined;
 	let hit: Match | undefined;
 	let mask: ReturnType<typeof baseline.monitor>;
 	let marked = 0;
@@ -433,12 +465,17 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 			session.abort();
 			return;
 		}
+		// A pending paint may run during disk I/O. Publish the raw and decoded
+		// frame together only after committing its event evidence.
+		const decoded = investigation ? decodeFrame(record) : undefined;
+		if (investigation && decoded) await investigation.observe(record, decoded);
 		deck.push(record, storage.retention);
-		const monitor = running && baseline.armed();
+		const monitor = running && !investigation && baseline.armed();
 		mask = undefined;
 		if (condition || monitor) {
-			matchedFrame = decodeFrame(record);
-			if (condition) hit = matches(matchedFrame, condition, 1)[0];
+			matchedFrame = decoded ?? decodeFrame(record);
+			if (condition && !investigation)
+				hit = matches(matchedFrame, condition, 1)[0];
 			if (monitor) {
 				mask = baseline.monitor(matchedFrame, marked);
 				if (mask?.sample !== undefined) {
@@ -448,7 +485,7 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 				}
 			}
 		} else matchedFrame = undefined;
-		if (!running || hit || mask?.done) session.abort();
+		if (!running || hit || mask?.done || investigation?.done) session.abort();
 		const summary = delivery?.observe(now, elapsed, !!pending);
 		if (!pending) pending = requestAnimationFrame(paintLatest);
 		const source = `CH${applied.source + 1} ${describeMode(applied.mode, applied.falling)}`;
@@ -458,9 +495,11 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 				? `${source}${applied.mode ? "" : " edge"}`
 				: `${source} · Auto, untriggered · First 16 samples excluded`;
 		report(
-			condition
-				? `Software · ${describeCondition(condition)}`
-				: `${s.alternate ? "Alternating acquisitions · " : ""}${hardware}`,
+			investigation
+				? investigation.progress
+				: condition
+					? `Software · ${describeCondition(condition)}`
+					: `${s.alternate ? "Alternating acquisitions · " : ""}${hardware}`,
 			condition
 				? "Searching"
 				: recording
@@ -474,7 +513,7 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 				? `${output.shape} · ${output.hz} Hz · ${output.vpp} Vpp · ${output.offset} V offset · ${output.cycles} cycles`
 				: `Single record · ${elapsed.toFixed(1)} ms`;
 		else if (summary) stats.textContent = summary;
-		if (recording) {
+		if (diskLimit > 0) {
 			writer ??= await createRecording(s, diskLimit);
 			await writer.append(record, mask?.sample);
 			savedBytes += raw.byteLength;
@@ -485,6 +524,7 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 		}
 	}
 	try {
+		if (condition && plan) investigation = captureEvents(s, condition, plan);
 		const device = await chooseScope();
 		controls();
 		if (session.signal.aborted) {
@@ -543,6 +583,20 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 		if (writer) await writer.finish();
 		const identity = `6000 / V1.00 · Offset ${result.offset ? "present" : "missing"} · Gain ${result.gain ? "present" : "missing"} · USB median ${result.median.toFixed(2)} ms / p95 ${result.p95.toFixed(2)} ms`;
 		node("#identity").textContent = identity;
+		if (investigation) {
+			flush();
+			const info = await investigation.finish();
+			if (info?.investigation) {
+				if (!(await deck.open(info))) return;
+				offline = true;
+				showInvestigation(info.investigation);
+			}
+			report(
+				`${investigation.progress} · ${frames} frames checked · ${info ? `${info.count} saved locally${info.complete ? "" : " · unfinished"}` : "No matches saved"}${outputDrive.active ? " · Generator running" : ""}`,
+				investigation.done ? "Matched" : "Stopped",
+			);
+			return;
+		}
 		if (action === "check")
 			report(identity, result.offset && result.gain ? "Checked" : "Error");
 		else if (output && !output.loopback) {

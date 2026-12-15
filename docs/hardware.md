@@ -104,6 +104,14 @@ With the CH4 compensation signal at 0.5 V/div and a rising threshold of 0.5 V, *
 
 A 26-frame run reported a constant estimated amplitude of 2.132505 V with zero spread. Switching to period jitter retained all 26 observations. This tests histogram averaging and frame retention, not absolute voltage accuracy or oscillator stability. The 0.8 µs sampling interval, noise and interpolation all affect the timing estimate.
 
+### Multi-event capture checks
+
+Using the CH4 compensation signal at 0.5 V rising, CH3 and CH4 enabled, 200 µs/div and 16,384 samples per input:
+
+- A quota of 17 rising edges filled in two frames. The first frame already contained matches, so no earlier context was available. Two post-event frames brought the total to four. Exporting and importing the `.ohrec` preserved the 17 markers. Filtering for saved frame 2 found four events; jumping to one selected the same sample after import.
+- A 0.29 µs adjacent-period difference limit produced six matches in 75 frames. Two frames before and one after each match required 21 unique frames. The timeline reported omitted runs of 17, 22 and 15 frames. The last event opened saved frame 20. This exercises the software detector, not the physical jitter of the compensation source: the 0.8 µs sample spacing exceeds the chosen threshold.
+- Stopping after one of 128 requested post-event frames retained two frames marked unfinished after reload. A separate 135-frame run with no match created no recording. These checks do not establish coverage between acquisitions.
+
 ### Transient analysis checks
 
 With CH3 and CH4 enabled at 200 µs/div, 16,384 samples, CH4 rising at 0.5 V, the sample interval was 0.8 µs. The compensation signal provided repeated edges, not mechanical bounce.

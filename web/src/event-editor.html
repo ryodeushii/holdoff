@@ -5,6 +5,7 @@
 			<option value="edge">Edge</option>
 			<option value="pulse">Pulse width</option>
 			<option value="period">Period outside limits</option>
+			<option value="jitter">Cycle-to-cycle jitter</option>
 			<option value="bounce">Contact bounce</option>
 			<option value="settling">Analog settling</option>
 			<option value="logic">Logic</option>
@@ -22,7 +23,7 @@
 			<option value="or">Either edge (OR)</option>
 		</select>
 	</label>
-	<label data-event-for="edge pulse period logic sequence window runt timeout bounce settling">
+	<label data-event-for="edge pulse period jitter logic sequence window runt timeout bounce settling">
 		<span id="event-channel-label">Input</span>
 		<select id="event-channel" disabled><option value="">No inputs</option></select>
 	</label>
@@ -47,7 +48,7 @@
 	<label data-event-for="bounce settling" hidden>Search for<select id="event-verdict"><option value="all">Confirmed</option><option value="fault">Failures only</option></select></label>
 	<p class="event-editor-hint" data-event-for="bounce" hidden>Time from first contact to final entry. Each extra edge counts as one reversal. Leave filtering at 0 to see all resolved glitches. Allow enough capture time for the stable window after the last bounce.</p>
 	<p class="event-editor-hint" data-event-for="settling" hidden>Measure from a threshold crossing to entry into the target band. The stable window confirms entry; it does not add to settling time. Use a simultaneous reference for an independent start.</p>
-	<label data-event-for="edge period logic sequence">
+	<label data-event-for="edge period jitter logic sequence">
 		Edge
 		<select id="event-edge">
 			<option value="rising">Rising</option>
@@ -68,7 +69,7 @@
 			<option value="low">Low</option>
 		</select>
 	</label>
-	<label data-event-for="edge pulse period logic sequence timeout">
+	<label data-event-for="edge pulse period jitter logic sequence timeout">
 		Threshold (V)
 		<input id="event-level" type="number" step="any" value="0.2" />
 	</label>
@@ -80,6 +81,10 @@
 		Max period (µs)
 		<input id="event-max-period-us" type="number" step="any" min="0" value="150" />
 	</label>
+	<label data-event-for="jitter" hidden>Max difference (µs)
+		<input id="event-max-jitter-us" type="number" step="any" min="0" value="1">
+	</label>
+	<p class="event-editor-hint" data-event-for="jitter" hidden>Compare adjacent periods using three interpolated crossings. Sampling and threshold noise also affect this estimate.</p>
 	<p class="event-editor-hint" data-event-for="period" hidden>
 		Estimates the time between consecutive edges in the selected direction. Periods equal to either limit do not match. Gaps and capture boundaries reset the measurement.
 	</p>

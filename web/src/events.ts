@@ -29,6 +29,7 @@ export type Condition =
 	| ({ kind: "edge" } & Edge)
 	| ({ kind: "pulse"; polarity: Polarity; width: Width } & Threshold)
 	| ({ kind: "period" } & Edge & TimeRange)
+	| ({ kind: "jitter"; maxUs: number } & Edge)
 	| { kind: "logic"; operator: "and"; first: Edge; second: Level }
 	| { kind: "logic"; operator: "or"; first: Edge; second: Edge }
 	| ({ kind: "sequence"; first: Edge; second: Edge } & TimeRange)
@@ -100,6 +101,10 @@ export function validateCondition(
 			if (c.width.comparison === "range") bounds(c.width, "width");
 			else time(c.width.us, "pulse width");
 			break;
+		case "jitter":
+			threshold(c, "the threshold");
+			time(c.maxUs, "maximum cycle difference", true);
+			break;
 		case "period":
 			threshold(c, "the threshold");
 			bounds(c, "period");
@@ -156,6 +161,8 @@ export function describeCondition(c: Condition): string {
 					: `${width.comparison === "above" ? "longer" : "shorter"} than ${width.us} µs`;
 			return `CH${c.channel} ${c.polarity} pulse at ${c.level} V, ${duration}`;
 		}
+		case "jitter":
+			return `${edgeText(c)}, adjacent periods differ by more than ${c.maxUs} µs`;
 		case "period":
 			return `${edgeText(c)}, period outside ${c.minUs}–${c.maxUs} µs (inclusive limits)`;
 		case "logic":
@@ -232,13 +239,16 @@ export function matches(
 			for (let i = 1; i < values.length && result.length < limit; i++)
 				if (crossed(values, i, c)) result.push({ start: i, end: i + 1 });
 			break;
+		case "jitter":
 		case "period": {
 			let previous = values[0];
+			let priorPeriod = 0,
+				priorStart = -1;
 			let lastCrossing = -1;
 			let lastFraction = 0;
 			for (let i = 1; i < values.length && result.length < limit; i++) {
 				const value = values[i];
-				if (!Number.isFinite(value)) lastCrossing = -1;
+				if (!Number.isFinite(value)) lastCrossing = priorStart = -1;
 				else if (
 					Number.isFinite(previous) &&
 					crossesLevel(previous, value, c)
@@ -249,17 +259,36 @@ export function matches(
 							(i - lastCrossing + (fraction - lastFraction)) * us;
 						// Ignore roundoff at inclusive limits, not fractions of a sample.
 						const roundoff = 2 * Number.EPSILON * periodUs;
-						const short = c.minUs - periodUs > roundoff;
-						if (short || periodUs - c.maxUs > roundoff) {
-							const rounded = Number(periodUs.toPrecision(8));
-							const displayUs = (short ? rounded < c.minUs : rounded > c.maxUs)
-								? rounded
-								: periodUs;
-							result.push({
-								start: lastCrossing - 1,
-								end: i + 1,
-								detail: `Period ${displayUs} µs (${short ? "below minimum" : "above maximum"})`,
-							});
+						if (c.kind === "jitter") {
+							const delta = Math.abs(periodUs - priorPeriod);
+							if (
+								priorStart >= 0 &&
+								delta - c.maxUs > roundoff + 2 * Number.EPSILON * priorPeriod
+							)
+								result.push({
+									start: priorStart,
+									end: i + 1,
+									detail: `Cycle difference ${Number(delta.toPrecision(8))} µs (${Number(priorPeriod.toPrecision(8))} → ${Number(periodUs.toPrecision(8))} µs)`,
+								});
+							priorPeriod = periodUs;
+							priorStart = lastCrossing - 1;
+						} else {
+							const short = c.minUs - periodUs > roundoff;
+							if (short || periodUs - c.maxUs > roundoff) {
+								const rounded = Number(periodUs.toPrecision(8));
+								const displayUs = (
+									short
+										? rounded < c.minUs
+										: rounded > c.maxUs
+								)
+									? rounded
+									: periodUs;
+								result.push({
+									start: lastCrossing - 1,
+									end: i + 1,
+									detail: `Period ${displayUs} µs (${short ? "below minimum" : "above maximum"})`,
+								});
+							}
 						}
 					}
 					lastCrossing = i;

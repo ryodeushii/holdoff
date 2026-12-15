@@ -134,6 +134,8 @@ export function library(
 		const row = document.createElement("section");
 		const details = document.createElement("small");
 		details.textContent = `${new Date(info.started).toLocaleString()} · ${info.count} ${info.count === 1 ? "frame" : "frames"} · ${(info.bytes / MiB).toFixed(2)} MiB${info.complete ? "" : " · unfinished"}`;
+		if (info.investigation)
+			details.textContent += ` · ${info.investigation.markers.length}/${info.investigation.count} events · ${info.investigation.description}`;
 		const actions = document.createElement("div");
 		actions.className = "recording-row-actions";
 		const load = document.createElement("button");

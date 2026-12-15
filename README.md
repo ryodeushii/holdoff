@@ -156,6 +156,20 @@ Open **Measurements → Signal quality** to check the selected interval or visib
 
 **Period outside limits** finds early or late cycles. Choose the input, edge direction and voltage threshold, then enter the shortest and longest acceptable periods in µs. A period exactly on either limit is acceptable. The result reports the interpolated time between consecutive crossings. The highlighted samples bracket both crossings, so the selected interval can be slightly longer. Gaps and record boundaries reset the search.
 
+**Cycle-to-cycle jitter** compares the periods between three consecutive crossings in the selected direction. It matches when the absolute difference exceeds the limit, not when it equals the limit. The result includes both measured periods. For a missed pulse, use **Period outside limits** if the next edge arrives, or **Timeout** if the signal stays high or low. None of these checks spans a gap or record boundary.
+
+#### Capture multiple events with context
+
+1. Choose any **Events** condition. Use **Find next** to check it against retained data. **Run until match** still stops on the first match without creating a recording.
+2. Expand **Capture multiple events with context**. Choose 1–128 events and 0–128 frames before and after each matching frame. These are whole acquisitions, not samples within a trigger record. The preview assumes the windows never overlap. Reduce the counts if the worst case exceeds 128 MiB raw or 32,768 frames.
+3. Choose **Capture events**. The app checks each acquired frame before display throttling. Several matches in one frame count separately. It saves overlapping context once, stops counting at the requested event, then collects the remaining post-event frames. Pre-event history starts when you arm, so early events can have less context.
+4. Search the event timeline and choose a match to inspect its samples. Use the history slider to step through adjacent saved frames. Playback skips waits over omitted frames. An omission count describes acquired frames deliberately left out, not time the scope missed between reads.
+5. Use **History → Export archive** to share raw samples, acquisition settings, the condition, measurements, event intervals and omitted-frame counts. Importing an `.ohrec` adds a local copy. It never arms the saved condition. **From history** can also load a marked frame as a comparison reference.
+
+Storage starts at the first match. **Stop** before completion leaves the committed portion marked unfinished. No match means no event recording. Check History after an interruption. Browser quotas still apply; saving context can increase acquisition gaps. This is not continuous or unattended monitoring.
+
+#### Transient analysis
+
 **Contact bounce** measures switches and relay contacts. Select the input and wiring (active low means pressing pulls the signal low). Set thresholds between the observed rails. The state changes at or below Low and at or above High. Each extra edge after first contact counts as a reversal. **Ignore below** excludes closed pulses strictly shorter than the chosen width. Start at zero and compare against the original trace before filtering.
 
 - Leave room for the entire transient plus the stable window in one capture. A contact that returns for the last time 3 ms after the first edge and stays there for 5 ms has **3 ms bounce**, confirmed after 8 ms. A reading of zero means no bounce resolved at this sample interval.
@@ -168,6 +182,8 @@ Open **Measurements → Signal quality** to check the selected interval or visib
 - To use a known plateau, stop capture, select it on the trace and choose **Use selection as target**. Set a voltage tolerance first. The app rejects gaps or samples outside that tolerance around the mean. It copies the mean into the fixed target; later cursor moves do not change it.
 - Same-input detection requires a dwell on the new side before rearming. A separate reference uses selected edges to delimit steps. **Stable window** finds the first sustained entry and counts later excursions. **To end of step** requires a final uninterrupted interval. A gap cannot establish a pass.
 - The shaded band shows the accepted range. Ringing counts alternations between opposite out-of-band excursions after reaching the target, not full cycles. AC RMS removes the mean. Both noise estimates use the labeled sample interval, excluding its right endpoint. These measurements include instrument noise.
+
+#### Protocol events
 
 Choose a protocol byte to search UART 8N1, SPI MOSI/MISO or I²C data and address bytes. Select the physical inputs and decoder settings. The match selects the decoded interval; an incomplete transaction across a gap does not match.
 

@@ -1,0 +1,116 @@
+#event-timeline {
+	margin-block-start: 10px;
+	padding-block-start: 8px;
+	border-block-start: 1px solid var(--edge);
+	overflow-wrap: anywhere;
+}
+#event-timeline :is(h3, p, pre, ol, fieldset) {
+	margin: 0;
+}
+.event-timeline-heading,
+.event-timeline-meta,
+.event-timeline-search {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+}
+#event-timeline h3 {
+	font-size: inherit;
+	font-weight: 650;
+}
+.event-timeline-summary,
+.event-timeline-meta,
+.event-timeline-results {
+	color: var(--muted);
+	font-size: 12px;
+}
+.event-timeline-summary,
+.event-timeline-range {
+	font-variant-numeric: tabular-nums;
+}
+#event-timeline .event-timeline-condition,
+#event-timeline .event-timeline-meta {
+	margin-block-start: 4px;
+}
+#event-timeline summary {
+	color: inherit;
+	cursor: pointer;
+}
+#event-timeline details[open] {
+	flex: 1 1 100%;
+	min-inline-size: 0;
+}
+#event-timeline pre {
+	max-block-size: 8rem;
+	overflow: auto;
+	padding: 4px 8px;
+	background: var(--base);
+	font: 11px / 1.5 var(--mono);
+	white-space: pre-wrap;
+}
+.event-timeline-search {
+	margin-block: 6px 4px;
+}
+.event-timeline-search input {
+	inline-size: min(100%, 26ch);
+	flex: 0 1 26ch;
+	min-inline-size: 0;
+	min-height: 32px;
+	border: 1px solid var(--edge);
+	background: var(--base);
+	border-radius: 4px;
+	color: inherit;
+	font: inherit;
+	padding: 4px 8px;
+}
+#event-timeline fieldset {
+	min-inline-size: 0;
+	border: 0;
+	padding: 0;
+}
+.event-timeline-rows {
+	list-style: none;
+	padding: 0;
+	max-block-size: 9rem;
+	overflow: auto;
+	border-block-start: 1px solid var(--edge);
+}
+.event-timeline-rows li {
+	display: grid;
+	grid-template-columns: minmax(0, 27ch) minmax(0, 1fr) auto;
+	align-items: baseline;
+	gap: 2px 8px;
+	padding: 2px 4px;
+	border-block-end: 1px solid var(--edge);
+}
+.event-timeline-range {
+	color: var(--muted);
+	font: 12px var(--mono);
+}
+.event-timeline-detail {
+	white-space: pre-wrap;
+}
+.event-timeline-rows button {
+	justify-self: end;
+}
+.event-timeline-jump-status {
+	font-size: 12px;
+	color: var(--c3);
+}
+@media (max-width: 580px) {
+	.event-timeline-search input {
+		min-height: 44px;
+		font-size: 16px;
+	}
+	.event-timeline-rows button {
+		min-height: 44px;
+	}
+	.event-timeline-rows li {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+	.event-timeline-detail {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+}

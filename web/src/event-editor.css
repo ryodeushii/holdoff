@@ -1,3 +1,27 @@
+#event-capture {
+	margin-top: 8px;
+	border-top: 1px solid var(--edge);
+}
+#event-capture summary {
+	cursor: pointer;
+	padding: 9px 0;
+	font-weight: 600;
+}
+#capture-fields {
+	border: 0;
+	min-width: 0;
+	margin: 0;
+	padding: 0 0 6px;
+}
+#capture-budget {
+	font-family: var(--mono);
+}
+@media (pointer: coarse) {
+	#capture-start,
+	#event-capture summary {
+		min-height: 44px;
+	}
+}
 #transients {
 	border-top: 1px solid var(--edge);
 	margin-top: 8px;
@@ -66,6 +90,11 @@
 .event-editor label:first-child {
 	flex-basis: 210px;
 	max-width: 240px;
+}
+
+#capture-fields label {
+	flex: 1 1 124px;
+	max-width: 164px;
 }
 
 .event-editor :is(select, input) {

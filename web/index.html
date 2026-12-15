@@ -53,6 +53,19 @@
       <fieldset id="event-fields"><legend>Software condition</legend><div id="event-query"></div></fieldset>
       <div class="event-actions"><span id="event-description"></span><button id="event-prev">Previous</button><button id="event-next">Find next</button><button id="event-arm" class="primary">Run until match</button></div>
       <div class="event-actions"><small>Search raw samples in each record. Auto capture can miss events between records.</small><output id="event-result" role="status"></output></div>
+      <details id="event-capture">
+        <summary>Capture multiple events with context</summary>
+        <fieldset id="capture-fields">
+          <div class="event-editor">
+            <label>Events to collect<input id="capture-count" type="number" min="1" max="128" value="10"></label>
+            <label>Frames before<input id="capture-before" type="number" min="0" max="128" value="2"></label>
+            <label>Frames after<input id="capture-after" type="number" min="0" max="128" value="2"></label>
+            <button type="button" class="primary" id="capture-start" disabled>Capture events</button>
+          </div>
+          <div class="event-actions"><output id="capture-budget"></output><small>Save matches and nearby frames locally in History. Matches in one frame count separately. Gaps between captures are unknown.</small></div>
+        </fieldset>
+      </details>
+      <section id="event-timeline" hidden></section>
       <section id="transients" hidden aria-label="Transient characterization">
         <div class="event-actions">
           <button id="transient-scan">Analyze history</button>
@@ -345,7 +358,7 @@
   <form id="reference-form">
     <label>Local recording<select id="reference-recording" required></select></label>
     <label>Frame number<input id="reference-index" type="number" step="1" min="1" value="1" required></label>
-    <label id="reference-markers" hidden>Marked failure<select id="reference-failure"></select></label>
+    <label id="reference-markers" hidden>Marked event or failure<select id="reference-failure"></select></label>
     <p id="reference-status" role="status"></p>
     <div class="actions"><button type="button" data-close>Cancel</button><button class="primary" disabled>Compare frame</button></div>
   </form>

@@ -134,8 +134,12 @@ export function playback(
 		position.textContent = bookmarks.value
 			? "Pinned"
 			: `${index + 1} / ${length()}`;
+		const omitted =
+			disk?.investigation && !bookmarks.value
+				? disk.investigation.gaps.find((gap) => gap.index === index)?.skipped
+				: undefined;
 		stamp.textContent = current
-			? `${clock(current.time)} UTC · ${current.settings.roll ? "Roll" : "gaps unknown"}`
+			? `${clock(current.time)} UTC · ${omitted ? `${omitted} omitted · ` : ""}${current.settings.roll ? "Roll" : "gaps unknown"}`
 			: "";
 		usage.textContent = bookmarks.value
 			? "Pinned in this tab"
@@ -175,7 +179,12 @@ export function playback(
 		pause();
 		const token = generation;
 		const sequence = Number(/^(?:Frame|Block) ([0-9]+)$/.exec(name)?.[1]);
-		const i = sequence - (ring?.at(0).sequence ?? 1);
+		let i = sequence - (ring?.at(0).sequence ?? 1);
+		// Event recordings keep acquisition sequences, not contiguous frame IDs.
+		for (const gap of disk?.investigation?.gaps ?? []) {
+			if (i < gap.index) break;
+			i -= gap.skipped;
+		}
 		const unavailable = "This trend frame is no longer in the active history.";
 		if (!Number.isInteger(i) || i < 0 || i >= length()) {
 			fail(unavailable);
@@ -241,6 +250,13 @@ export function playback(
 		try {
 			const frame = disk ? await readRecord(disk.id, i) : ring?.at(i);
 			if (!frame || token !== generation) return;
+			// Don't make replay wait through hours deliberately excluded from an investigation.
+			if (
+				disk?.investigation &&
+				current &&
+				frame.sequence > current.sequence + 1
+			)
+				origin = frame.time - performance.now();
 			const delay = Math.max(0, frame.time - origin - performance.now());
 			timer = window.setTimeout(
 				() => {
@@ -371,7 +387,11 @@ export function playback(
 		latest,
 		mark,
 		replay,
-		open: (info: RecordingInfo) => seek(0, info, true),
+		open: (info: RecordingInfo) =>
+			seek(info.investigation?.markers[0]?.index ?? 0, info, true),
+		get recording() {
+			return disk;
+		},
 		get diskId() {
 			return disk?.id;
 		},
