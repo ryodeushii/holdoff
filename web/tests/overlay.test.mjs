@@ -33,7 +33,7 @@ test("continuous validation ignores cycles but rejects loopback and invalid Squa
 		assert.throws(() => durationMs(invalid), /Duty/);
 	}
 });
-test("all four shapes align away from record center without fitting away gain or bias", () => {
+test("all shapes align away from record center without fitting away gain or bias", () => {
 	for (const shape of shapes) {
 		const request = { ...g, shape };
 		const samples = series(
@@ -57,6 +57,56 @@ test("loopback overlay aligns an asymmetric Square without changing pulse width"
 	const result = compareBurst(request, samples, 1000 / 1024);
 	assert.deepEqual(result.ideal, samples);
 	assert.equal(result.frequencyError, 0);
+});
+test("loopback overlay does not apply the generator start phase twice", () => {
+	const request = { ...g, phase: 90 };
+	const samples = series((i) => Math.cos((2 * Math.PI * (i + 137)) / 1000) / 2);
+	const result = compareBurst(request, samples, 1);
+	assert.ok(result.rms < 1e-12);
+	assert.ok(Math.abs(result.frequencyError) < 1e-9);
+});
+test("loopback overlay aligns the rising midpoint of an asymmetric Triangle", () => {
+	const request = { ...g, shape: "Triangle", symmetry: 20 };
+	const samples = series((i) => {
+		const p = (i + 137) % 1000;
+		return p < 200 ? p / 200 - 0.5 : 0.5 - (p - 200) / 800;
+	});
+	const result = compareBurst(request, samples, 1);
+	assert.ok(result.rms < 1e-12);
+});
+test("loopback overlay aligns a Falling ramp at its upward reset", () => {
+	const request = { ...g, shape: "Falling ramp", phase: 90 };
+	const samples = series((i) => 0.5 - ((i + 387.25) % 1000) / 1000);
+	const result = compareBurst(request, samples, 1);
+	assert.ok(result.rms < 0.0003);
+	assert.equal(result.frequencyError, 0);
+});
+test("loopback overlay aligns to the leading edge of an odd Staircase midpoint", () => {
+	const request = { ...g, shape: "Staircase", steps: 5, phase: 45 };
+	const samples = series(
+		(i) => 0.25 * Math.floor(((i + 265.25) % 1024) / 204.8) - 0.5,
+	);
+	const result = compareBurst(request, samples, 1000 / 1024);
+	// A sampled jump can be off by one sample; plateau interiors still agree.
+	for (let i = 0; i < samples.length; i++) {
+		const p = ((i + 265.25) % 1024) / 204.8;
+		if (Math.abs(p - Math.round(p)) * 204.8 > 1)
+			assert.equal(result.ideal[i], samples[i]);
+	}
+	assert.equal(result.frequencyError, 0);
+});
+test("loopback overlay skips captures that cannot resolve waveform features", () => {
+	const samples = series((i) => (i % 32 < 16 ? 0.5 : -0.5));
+	for (const shape of [
+		{ shape: "Square", duty: 1 },
+		{ shape: "Triangle", symmetry: 1 },
+		{ shape: "Staircase", steps: 64 },
+	]) {
+		assert.equal(
+			compareBurst({ ...g, ...shape }, samples, 1000 / 32),
+			undefined,
+		);
+	}
 });
 test("frequency error and accumulated drift keep their sign; THD measures the second harmonic", () => {
 	const samples = series((i) => {

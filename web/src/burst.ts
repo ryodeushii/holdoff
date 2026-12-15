@@ -1,17 +1,36 @@
 import { acquire, checkFpga, send } from "./acquire.ts";
 import { transaction, transfer } from "./probe.ts";
-import { decode, defaults, type Settings } from "./settings.ts";
+import { decode, defaults, ranges, type Settings, times } from "./settings.ts";
 
 const off = [0x30, 0, 1, 0];
 const burstMode = [0x34, 0, 5, 0];
 // SDK DDS sample: ddsSetCmd(0) for infinite output; E005 adds mode bit 0.
 const continuousMode = [0x34, 0, 1, 0];
 const points = 4096;
-const idleLimit = 0.15;
+export const minHz = 1,
+	maxHz = 25_000_000,
+	minVpp = 0.1,
+	maxPeak = 3.5,
+	maxCycles = 65535;
+const clockHz = 409400000000 / 2048;
+
+export function cycleLimits(hz: number, loopback: boolean) {
+	return {
+		min: loopback ? Math.max(8, Math.ceil((hz * 48) / 1000)) : 1,
+		max: Math.min(maxCycles, Math.floor(hz / 4)),
+	};
+}
 
 type CapturedFrame = { raw: DataView; triggered: boolean };
 
-export const shapes = ["Sine", "Square", "Triangle", "Ramp"] as const;
+export const shapes = [
+	"Sine",
+	"Square",
+	"Triangle",
+	"Ramp",
+	"Falling ramp",
+	"Staircase",
+] as const;
 export type Generator = {
 	loopback: number | null;
 	shape: (typeof shapes)[number];
@@ -20,6 +39,9 @@ export type Generator = {
 	offset: number;
 	cycles: number;
 	duty?: number;
+	symmetry?: number;
+	phase?: number;
+	steps?: number;
 };
 
 const defaultDuty = 50;
@@ -50,23 +72,53 @@ export function durationMs(g: Generator, continuous = false) {
 		(!Number.isInteger(duty) || duty < 1 || duty > 99)
 	)
 		throw new Error("Duty must be 1–99 whole percent.");
-	if (!Number.isInteger(g.hz) || g.hz < 500 || g.hz > 4000)
-		throw new Error("Frequency must be 500–4,000 whole Hz.");
-	if (!Number.isFinite(g.vpp) || g.vpp < 0.3 || g.vpp > 1)
-		throw new Error("Amplitude must be 0.3–1 Vpp.");
-	if (!Number.isFinite(g.offset) || Math.abs(g.offset) + g.vpp / 2 > 0.5)
+	const { symmetry = 50, phase = 0, steps = 8 } = g;
+	if (!Number.isInteger(phase) || phase < 0 || phase > 359)
+		throw new Error("Phase must be 0–359 whole degrees.");
+	if (
+		g.shape === "Triangle" &&
+		(!Number.isInteger(symmetry) || symmetry < 1 || symmetry > 99)
+	)
+		throw new Error("Triangle rise must be 1–99 whole percent.");
+	if (
+		g.shape === "Staircase" &&
+		(!Number.isInteger(steps) || steps < 2 || steps > 64)
+	)
+		throw new Error("Use 2–64 whole steps.");
+	if (!Number.isInteger(g.hz) || g.hz < minHz || g.hz > maxHz)
+		throw new Error("Frequency must be 1 Hz–25 MHz in whole Hz.");
+	const fraction =
+		g.shape === "Square"
+			? Math.min(duty, 100 - duty) / 100
+			: g.shape === "Triangle"
+				? Math.min(symmetry, 100 - symmetry) / 100
+				: g.shape === "Staircase"
+					? 1 / steps
+					: 1;
+	if (fraction * clockHz < g.hz)
 		throw new Error(
-			"Keep both peaks within ±0.5 V. Reduce amplitude or offset.",
+			"This segment is shorter than one DAC sample. Lower the frequency or widen the segment.",
+		);
+	if (!Number.isFinite(g.vpp) || g.vpp < minVpp || g.vpp > 2 * maxPeak)
+		throw new Error("Amplitude must be 0.1–7 Vpp.");
+	if (!Number.isFinite(g.offset) || Math.abs(g.offset) + g.vpp / 2 > maxPeak)
+		throw new Error(
+			"Keep both peaks within ±3.5 V. Reduce amplitude or offset.",
 		);
 	if (continuous) return 0;
-	const min = Math.ceil((g.hz * 48) / 1000),
-		max = Math.min(250, Math.floor(g.hz / 4));
+	const { min, max } = cycleLimits(g.hz, g.loopback !== null);
+	if (min > max)
+		throw new Error(
+			"No valid burst cycle count. Use Continuous or change frequency.",
+		);
 	if (!Number.isInteger(g.cycles) || g.cycles < min || g.cycles > max)
 		throw new Error(`Use ${min}–${max} whole cycles at ${g.hz} Hz.`);
 	return (1000 * g.cycles) / g.hz;
 }
 
 export function voltage(g: Generator, phase: number) {
+	phase += (g.phase ?? 0) / 360;
+	phase -= Math.floor(phase);
 	let y: number;
 	switch (g.shape) {
 		case "Sine":
@@ -77,9 +129,19 @@ export function voltage(g: Generator, phase: number) {
 			y = phase * points < highPoints ? 1 : -1;
 			break;
 		}
-		case "Triangle":
-			y = 1 - 4 * Math.abs(phase - 0.5);
+		case "Triangle": {
+			const rise = (g.symmetry ?? 50) / 100;
+			y = 2 * (phase < rise ? phase / rise : (1 - phase) / (1 - rise)) - 1;
 			break;
+		}
+		case "Falling ramp":
+			y = 1 - 2 * phase;
+			break;
+		case "Staircase": {
+			const levels = g.steps ?? 8;
+			y = (2 * Math.floor(phase * levels)) / (levels - 1) - 1;
+			break;
+		}
 		case "Ramp":
 			y = 2 * phase - 1;
 			break;
@@ -87,7 +149,12 @@ export function voltage(g: Generator, phase: number) {
 	return g.offset + (g.vpp * y) / 2;
 }
 
-async function parameters(device: USBDevice, g: Generator) {
+async function parameters(
+	device: USBDevice,
+	g: Generator,
+	fullScaleMv: number,
+	continuous: boolean,
+) {
 	const { status, data } = await transfer(
 		device.controlTransferIn(
 			{
@@ -112,8 +179,8 @@ async function parameters(device: USBDevice, g: Generator) {
 	const increment = ((BigInt(g.hz) << 48n) * 2048n) / 409400000000n;
 	view.setBigUint64(2, increment, true); // The next field replaces the top 16 bits.
 	view.setUint32(8, 1 << 22, true);
-	view.setUint16(12, (500 * 2048 * trim) / (3500 * 1024), true);
-	bytes[14] = g.cycles - 1;
+	view.setUint16(12, (fullScaleMv * 2048 * trim) / (3500 * 1024), true);
+	view.setUint16(14, continuous ? 0 : g.cycles - 1, true);
 	view.setUint32(16, 1 << 21, true);
 	view.setUint16(20, 1023, true);
 	bytes[26] = 1;
@@ -156,6 +223,11 @@ export async function burst(
 ): Promise<{ raw: DataView; settings: Settings } | undefined> {
 	const duration = durationMs(g, continuous);
 	const input = g.loopback;
+	const peak = Math.abs(g.offset) + g.vpp / 2;
+	// Keep the bench-tested 500 mV gain for small signals. Larger tables
+	// use the smallest whole-mV gain that fits both peaks without clipping.
+	const fullScaleMv = Math.max(500, Math.ceil(peak * 1000));
+	const idleLimit = Math.min(0.15, g.vpp * 0.4);
 	const settings: Settings | undefined =
 		input === null
 			? undefined
@@ -164,8 +236,13 @@ export async function burst(
 					channels: defaults.channels.map((channel, i) => ({
 						...channel,
 						enabled: i === input - 1,
-						volts: 0.2,
+						volts: ranges.find((r) => 3 * r >= peak) ?? 2,
 					})),
+					timeUs: times.reduce((best, t) =>
+						Math.abs(t - 200000 / g.hz) < Math.abs(best - 200000 / g.hz)
+							? t
+							: best,
+					),
 					source: input - 1,
 					level: g.offset,
 				};
@@ -227,8 +304,10 @@ export async function burst(
 		await disable();
 	}
 	signal.throwIfAborted();
-	const params = await transaction(device, () => parameters(device, g));
-	if (continuous) params[14] = 0;
+	const params = await transaction(device, () =>
+		parameters(device, g, fullScaleMv, continuous),
+	);
+	const codesPerVolt = 2047000 / fullScaleMv;
 	let touched = false;
 	async function write(bytes: number[] | Uint8Array<ArrayBuffer>) {
 		signal.throwIfAborted();
@@ -250,10 +329,9 @@ export async function burst(
 			const count = Math.min(points - start, 250);
 			packet[1] = count;
 			for (let i = 0; i < count; i++) {
-				// Keep the verified 1 Vpp gain and midpoint. Encode both level and
-				// offset in the signed table; full scale is ±0.5 V nominal.
 				const code =
-					Math.trunc(2048 - 4094 * voltage(g, (start + i) / points)) - 2048;
+					Math.trunc(2048 - codesPerVolt * voltage(g, (start + i) / points)) -
+					2048;
 				waveform.setInt16(2 + 2 * i, code, true);
 			}
 			await write(packet.subarray(0, 2 + 2 * count));

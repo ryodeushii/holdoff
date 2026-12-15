@@ -32,7 +32,42 @@ function sineThd(
 
 export function compareBurst(g: Generator, samples: Float64Array, us: number) {
 	const period = 1e6 / (us * g.hz);
-	if (period < 16 || samples.length < period) return;
+	if (!(period >= 16 && samples.length >= period)) return;
+	let edgePhase = 0,
+		jump = false,
+		midpointStep = 0;
+	switch (g.shape) {
+		case "Square": {
+			const duty = g.duty ?? 50;
+			if ((period * Math.min(duty, 100 - duty)) / 100 < 1) return;
+			jump = true;
+			break;
+		}
+		case "Triangle": {
+			const symmetry = g.symmetry ?? 50;
+			// Interpolation needs a sample on each side of the midpoint
+			// within the rising segment, not across the peak or reset.
+			if ((period * Math.min(symmetry, 100 - symmetry)) / 100 < 2) return;
+			edgePhase = symmetry / 200;
+			break;
+		}
+		case "Ramp":
+			edgePhase = 0.5;
+			break;
+		case "Falling ramp":
+			jump = true;
+			break;
+		case "Staircase": {
+			const steps = g.steps ?? 8;
+			if (period < steps) return;
+			edgePhase = Math.floor(steps / 2) / steps;
+			// With an odd number of steps, detect the entrance to the zero
+			// plateau using a threshold halfway from the previous level.
+			if (steps % 2) midpointStep = 1 / (2 * (steps - 1));
+			jump = true;
+			break;
+		}
+	}
 	let min = Infinity,
 		max = -Infinity;
 	for (const v of samples) {
@@ -42,17 +77,24 @@ export function compareBurst(g: Generator, samples: Float64Array, us: number) {
 	const swing = max - min;
 	if (!(swing >= g.vpp * 0.5)) return;
 	const mid = (max + min) / 2,
-		margin = swing * 0.1;
+		margin = swing * 0.1,
+		threshold = mid - swing * midpointStep,
+		rearm = Math.min(mid - margin, threshold);
 	let armed = false,
 		crossing = -1;
 	const edges: number[] = [];
-	for (let i = 0; i < samples.length; i++) {
-		const v = samples[i];
-		if (v < mid - margin) armed = true;
-		if (!armed || v < mid) continue;
-		if (samples[i - 1] < mid)
-			crossing = i - 1 + (mid - samples[i - 1]) / (v - samples[i - 1]);
-		if (v >= mid + margin) {
+	for (let i = 1; i < samples.length; i++) {
+		const prev = samples[i - 1],
+			v = samples[i];
+		if (prev < rearm) {
+			armed = true;
+			crossing = -1;
+		}
+		if (!armed || v < threshold) continue;
+		// A jump is only known to occur between its two bracketing samples.
+		if (prev < threshold)
+			crossing = i - 1 + (jump ? 0.5 : (threshold - prev) / (v - prev));
+		if (crossing >= 0 && v >= mid + margin) {
 			edges.push(crossing);
 			armed = false;
 		}
@@ -63,11 +105,10 @@ export function compareBurst(g: Generator, samples: Float64Array, us: number) {
 			? a
 			: b,
 	);
-	const phase = g.shape === "Triangle" ? 0.25 : g.shape === "Ramp" ? 0.5 : 0;
-	const ideal = Float64Array.from(samples, (_, i) => {
-		const p = (i - anchor) / period + phase;
-		return voltage(g, p - Math.floor(p));
-	});
+	const phase = edgePhase - (g.phase ?? 0) / 360;
+	const ideal = Float64Array.from(samples, (_, i) =>
+		voltage(g, (i - anchor) / period + phase),
+	);
 	const difference = arithmetic(samples, ideal, "-");
 	let sum = 0;
 	for (const v of difference) sum += v * v;

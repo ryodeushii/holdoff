@@ -63,6 +63,34 @@ For a full RAM transfer only, start at `(end + 8) & 0xfff8` for both triggered a
 
 ## Generator waveform checks
 
+### Expanded generator range
+
+[Hantek's 6004BD specifications](https://www.hantek.com/products/detail/10164) list DC–25 MHz, ±3.5 V maximum, 50 Ω output impedance and 50 mA peak current. The SDK manual, section 32, defines sine amplitude in **peak** millivolts. `ddsSetFAOC` uses a 48-bit phase increment, peak gain in millivolts and a 16-bit cycles-minus-one field. The app uses a minimum 500 mV peak gain and scales the signed table to include offset. It does not infer a 50 Ω load or compensate automatically for attenuation.
+
+Continuous sine, direct OUT to CH3, V1.00/E005, no external termination. These are scope readings, not an independent calibration.
+
+| Request at 1 kHz | Measured Vpp |
+| --- | ---: |
+| 0.1 Vpp | 0.104 |
+| 2 Vpp | 2.050 |
+| 4 Vpp | 4.099 |
+| 6 Vpp | 6.170 |
+| 7 Vpp | 7.288 |
+| 4 Vpp at +1.5 V or −1.5 V offset | 4.141 |
+
+At 7 Vpp the measured extremes were −3.717 V and +3.571 V. Do not treat the requested peaks as clamps.
+
+| Frequency at 1 Vpp | Measured Vpp |
+| --- | ---: |
+| 10 Hz | 1.019 |
+| 10 kHz | 1.035 |
+| 100 kHz | 1.035 |
+| 1 MHz | 1.052 |
+| 10 MHz | 1.019 |
+| 25 MHz | 0.787 |
+
+The 1 Hz test captured only 655.36 ms, too short to verify the period. At 1 kHz, the 20% rise triangle, falling ramp and eight-level staircase measured 1,000.0–1,000.4 Hz. A 125 µs high pulse at 2 kHz measured 25.0% duty. The input returned to idle after each setting. These tests do not establish burst count accuracy, phase synchronization or frequency response under load.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.

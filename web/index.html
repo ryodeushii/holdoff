@@ -49,8 +49,8 @@
     </div>
     <form id="generator-form">
       <div class="generator-preview">
-        <div class="wave-caption"><strong>Waveform preview</strong><span>Requested · 2 cycles</span></div>
-        <svg viewBox="0 0 512 120" role="img" aria-label="Requested waveform centered on zero volts, full scale plus or minus 0.5 V">
+        <div class="wave-caption"><strong>Requested waveform</strong><span id="wave-scale"></span></div>
+        <svg id="wave-plot" viewBox="0 0 512 120" preserveAspectRatio="none" role="img" aria-label="Requested waveform">
           <path d="M0 10H512M0 110H512M64 0V120M128 0V120M192 0V120M256 0V120M320 0V120M384 0V120M448 0V120" stroke="var(--edge)"/>
           <path d="M0 60H512" stroke="var(--muted)" stroke-dasharray="4 5"/>
           <path id="wave-preview" fill="none" stroke="var(--c3)" stroke-width="2" vector-effect="non-scaling-stroke"/>
@@ -61,11 +61,24 @@
         <div class="generator-fields">
           <label>Output mode<select id="generator-mode"><option value="continuous">Continuous</option><option value="burst">Finite burst</option></select></label>
           <label>Waveform<select id="shape"></select></label>
-          <label>Frequency (Hz)<input id="frequency" type="number" min="500" max="4000" step="1" required></label>
-          <label>Amplitude (Vpp)<input id="amplitude" type="number" min="0.3" max="1" step="0.001" required></label>
-          <label>DC offset (V)<input id="offset" type="number" min="-0.35" max="0.35" step="0.001" required></label>
+          <div class="generator-frequency">
+            <label for="frequency">Frequency</label>
+            <div class="frequency-entry">
+              <input id="frequency" type="number" aria-describedby="frequency-limits frequency-mapped" required>
+              <select id="frequency-unit" aria-label="Frequency unit"></select>
+            </div>
+            <small id="frequency-limits"></small>
+            <small id="frequency-mapped"></small>
+          </div>
+          <label>Amplitude (Vpp)<input id="amplitude" type="number" step="0.001" aria-describedby="voltage-limits" required></label>
+          <label>DC offset (V)<input id="offset" type="number" step="0.001" aria-describedby="voltage-limits" required></label>
+          <small id="voltage-limits"></small>
           <label id="generator-duty-field" hidden>Duty cycle (%)<input id="generator-duty" type="number" min="1" max="99" step="1" required></label>
-          <label id="generator-cycles-field" hidden>Burst cycles<input id="cycles" type="number" min="24" max="250" step="1" required></label>
+          <label id="generator-pulse-field" hidden>Pulse width (µs)<input id="generator-pulse-width" type="number" aria-describedby="generator-pulse-hint" required><small id="generator-pulse-hint">Rounds to whole % duty</small></label>
+          <label id="generator-symmetry-field" hidden>Triangle rise (%)<input id="generator-symmetry" type="number" min="1" max="99" step="1" required></label>
+          <label>Phase advance (°)<input id="generator-phase" type="number" min="0" max="359" step="1" required></label>
+          <label id="generator-steps-field" hidden>Staircase steps<input id="generator-steps" type="number" min="2" max="64" step="1" required></label>
+          <label id="generator-cycles-field" hidden>Burst cycles<input id="cycles" type="number" step="1" aria-describedby="generator-cycle-limit" required></label>
           <label id="generator-loopback-field" hidden>Measure output
             <select id="loopback">
               <option value="">Output only</option>
@@ -75,6 +88,7 @@
               <option value="4">Loopback · CH4</option>
             </select>
           </label>
+          <small id="generator-cycle-limit" hidden></small>
         </div>
         <p id="external-info">No input required. Actual peaks can exceed the preview. Stop output before closing the tab. A lost connection can leave output running.</p>
         <div id="loopback-wiring" hidden>

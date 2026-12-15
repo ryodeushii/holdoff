@@ -722,6 +722,7 @@ body[data-mode="generator"] .transport {
 #generator-form svg {
 	display: block;
 	width: 100%;
+	height: clamp(100px, 17vw, 210px);
 	background: var(--base);
 	border: 1px solid var(--edge);
 	border-radius: 5px;
@@ -749,10 +750,39 @@ body[data-mode="generator"] .transport {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 8px 10px;
 }
-.generator-fields label:where(:not([hidden])) {
+.generator-fields label:where(:not([hidden])),
+.generator-frequency {
 	display: grid;
 	gap: 4px;
+	align-content: start;
+	min-width: 0;
 	font-size: 12px;
+}
+.generator-frequency,
+#voltage-limits,
+#generator-cycle-limit {
+	grid-column: 1 / -1;
+}
+.frequency-entry {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 5.4rem;
+	gap: 6px;
+}
+.generator-fields small {
+	color: var(--muted);
+	font: 11px / 1.4 var(--mono);
+}
+#frequency-mapped {
+	color: var(--c3);
+}
+.generator-fields small:empty {
+	display: none;
+}
+#generator-form :is(input[type="number"], select) {
+	min-width: 0;
+}
+#generator-panel[data-surface="remote"] #wave-plot {
+	height: 100px;
 }
 .generator-actions {
 	flex-wrap: wrap;
@@ -772,7 +802,7 @@ body[data-mode="generator"] .transport {
 :where(.wiring) input {
 	margin: 2px 0 0;
 }
-@media (min-width: 900px) {
+@media (min-width: 760px) {
 	#generator-panel[data-surface="tab"] #generator-form {
 		grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
 		gap: 24px;
@@ -795,8 +825,12 @@ body[data-mode="generator"] .transport {
 	}
 }
 @media (pointer: coarse) {
-	#generator-panel button {
+	#generator-panel button,
+	#generator-form :is(input[type="number"], select) {
 		min-height: 40px;
+	}
+	#generator-form :is(input[type="number"], select) {
+		font-size: 16px;
 	}
 }
 #comparison:not([hidden]) {

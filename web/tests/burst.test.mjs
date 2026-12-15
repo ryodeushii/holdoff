@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { acquire } from "../src/acquire.ts";
-import { burst, preset } from "../src/burst.ts";
+import {
+	burst,
+	cycleLimits,
+	durationMs,
+	preset,
+	voltage,
+} from "../src/burst.ts";
 import { continuousOutput } from "../src/output.ts";
 import { probe } from "../src/probe.ts";
 import { defaults } from "../src/settings.ts";
@@ -207,16 +213,19 @@ test("returns the selected loopback frame between verified idle captures and use
 
 test("unsafe levels, short or unbounded bursts and invalid frequencies cannot touch USB", async () => {
 	for (const change of [
-		{ vpp: 1.01 },
-		{ vpp: 0.1 },
-		{ offset: 0.001 },
+		{ vpp: 7.001 },
+		{ vpp: 0.099 },
+		{ vpp: 4, offset: 1.501 },
+		{ vpp: 6, offset: -0.501 },
 		{ offset: NaN },
 		{ vpp: NaN },
 		{ shape: "Unknown" },
 		{ hz: 0 },
-		{ hz: 4001 },
+		{ hz: 25000001 },
 		{ hz: 501.5 },
-		{ cycles: 47 },
+		{ cycles: 0 },
+		{ loopback: 2, cycles: 47 },
+		{ hz: 25000000, cycles: 65536 },
 		{ cycles: 251 },
 		{ cycles: Infinity },
 		{ hz: 500, cycles: 126 },
@@ -230,6 +239,67 @@ test("unsafe levels, short or unbounded bursts and invalid frequencies cannot to
 	}
 });
 
+test("expanded gain keeps positive and negative peaks in the signed 12-bit table", async () => {
+	for (const [vpp, offset, low, high] of [
+		[7, 0, -2047, 2047],
+		[4, 1.5, -2047, 292],
+		[4, -1.5, -293, 2047],
+		[0.1, 0, -205, 204],
+	]) {
+		const f = fixture();
+		await f.run({ ...preset, vpp, offset, hz: 25000000, cycles: 65535 });
+		const cmds = dds(f);
+		const params = new DataView(Uint8Array.from(cmds[2]).buffer);
+		assert.equal(params.getUint16(12, true), vpp === 0.1 ? 292 : 2048);
+		assert.equal(params.getUint16(14, true), 65534);
+		assert.equal(
+			params.getBigUint64(2, true) & ((1n << 48n) - 1n),
+			((25000000n << 48n) * 2048n) / 409400000000n,
+		);
+		const bytes = Uint8Array.from(
+			cmds.filter((c) => c[0] === 0x32).flatMap((c) => c.slice(2)),
+		);
+		const samples = new Int16Array(bytes.buffer);
+		assert.equal(Math.min(...samples), low);
+		assert.equal(Math.max(...samples), high);
+	}
+});
+test("duration and pulse limits distinguish continuous, burst and input capture", () => {
+	assert.equal(durationMs({ ...preset, hz: 1 }, true), 0);
+	assert.equal(durationMs({ ...preset, hz: 4, cycles: 1 }), 250);
+	assert.deepEqual(cycleLimits(100000, true), { min: 4800, max: 25000 });
+	assert.throws(() => durationMs({ ...loopback, hz: 25000000 }), /cycle/);
+	assert.throws(
+		() =>
+			durationMs({ ...preset, shape: "Square", duty: 1, hz: 25000000 }, true),
+		/DAC/,
+	);
+	assert.throws(
+		() =>
+			durationMs(
+				{ ...preset, shape: "Staircase", steps: 64, hz: 25000000 },
+				true,
+			),
+		/DAC/,
+	);
+	for (const invalid of [
+		{ phase: 360 },
+		{ phase: -1 },
+		{ shape: "Triangle", symmetry: 0 },
+		{ shape: "Staircase", steps: 65 },
+	])
+		assert.throws(
+			() => durationMs({ ...preset, ...invalid }),
+			/Phase|Triangle|steps/,
+		);
+	assert.equal(voltage({ ...preset, phase: 90 }, 0), 0.5);
+	assert.equal(
+		voltage({ ...preset, shape: "Triangle", symmetry: 25 }, 0.25),
+		0.5,
+	);
+	assert.equal(voltage({ ...preset, shape: "Falling ramp" }, 0), 0.5);
+	assert.equal(voltage({ ...preset, shape: "Staircase", steps: 5 }, 0.41), 0);
+});
 test("signed tables encode offset, amplitude and shape while the DDS times the burst", async () => {
 	for (const [shape, quarterCodes] of [
 		["Square", [-1536, -1536, 511, 511]],

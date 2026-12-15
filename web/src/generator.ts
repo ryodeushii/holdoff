@@ -1,6 +1,12 @@
 import {
+	cycleLimits,
 	durationMs,
 	type Generator,
+	maxCycles,
+	maxHz,
+	maxPeak,
+	minHz,
+	minVpp,
 	preset,
 	shapes,
 	voltage,
@@ -9,6 +15,28 @@ import type { OutputState } from "./output.ts";
 import { node } from "./workspace.ts";
 
 const draftKey = "hantek.generator";
+const frequencyUnits = ["Hz", "kHz", "MHz"] as const;
+
+function shiftDecimal(value: string, places: number) {
+	if (!value) return NaN;
+	const [digits, exponent = "0"] = value.toLowerCase().split("e");
+	return Number(`${digits}e${Number(exponent) + places}`);
+}
+
+function frequencyText(hz: number) {
+	const index = hz >= 1e6 ? 2 : hz >= 1e3 ? 1 : 0;
+	return `${hz / 10 ** (index * 3)} ${frequencyUnits[index]}`;
+}
+
+function durationText(ms: number) {
+	if (ms >= 1000) return `${Number((ms / 1000).toPrecision(6))} s`;
+	if (ms >= 1) return `${Number(ms.toPrecision(6))} ms`;
+	if (ms >= 0.001) return `${Number((ms * 1000).toPrecision(6))} µs`;
+	return `${Number((ms * 1e6).toPrecision(6))} ns`;
+}
+
+const wholeHz = (hz: number) =>
+	Number.isInteger(hz) && hz >= minHz && hz <= maxHz;
 const outputLabels = {
 	Off: "Output off",
 	Starting: "Output starting",
@@ -23,26 +51,65 @@ function sameWaveform(a: Generator, b: Generator) {
 		a.hz === b.hz &&
 		a.vpp === b.vpp &&
 		a.offset === b.offset &&
-		(a.shape !== "Square" || (a.duty ?? 50) === (b.duty ?? 50))
+		(a.phase ?? 0) === (b.phase ?? 0) &&
+		(a.shape !== "Square" || (a.duty ?? 50) === (b.duty ?? 50)) &&
+		(a.shape !== "Triangle" || (a.symmetry ?? 50) === (b.symmetry ?? 50)) &&
+		(a.shape !== "Staircase" || (a.steps ?? 8) === (b.steps ?? 8))
 	);
 }
 
-function previewPath(g: Generator) {
-	const y = (phase: number) => (60 - 100 * voltage(g, phase)).toFixed(2);
-	if (g.shape === "Square") {
-		const high = y(0),
-			low = y(1),
-			edge = (256 * (g.duty ?? 50)) / 100;
-		return `M0 ${high}H${edge}V${low}H256V${high}H${256 + edge}V${low}H512V${high}`;
+function previewPath(g: Generator, scale: number) {
+	const x = (t: number) => (256 * t).toFixed(3);
+	const y = (t: number) => (60 - (50 * voltage(g, t)) / scale).toFixed(2);
+	if (g.shape === "Sine") {
+		let path = `M0 ${y(0)}`;
+		for (let i = 1; i <= 256; i++) path += `L${2 * i} ${y(i / 128)}`;
+		return path;
 	}
-	let path = `M0 ${y(0)}`;
-	for (let cycle = 0; cycle < 2; cycle++) {
-		const start = cycle * 256;
-		if (cycle) path += `L${start} ${y(0)}`;
-		for (let i = 2; i < 256; i += 2) path += `L${start + i} ${y(i / 256)}`;
-		path += `L${start + 256} ${y(1)}`;
+
+	const shift = (g.phase ?? 0) / 360;
+	const corners = [0];
+	if (g.shape === "Square") corners.push((g.duty ?? 50) / 100);
+	if (g.shape === "Triangle") corners.push((g.symmetry ?? 50) / 100);
+	if (g.shape === "Staircase") {
+		const steps = g.steps ?? 8;
+		for (let i = 1; i < steps; i++) corners.push(i / steps);
 	}
+	const stops = [0, 2];
+	for (const corner of corners) {
+		const edge = corner < shift ? 1 + corner - shift : corner - shift;
+		if (edge > 0) stops.push(edge, 1 + edge);
+		else stops.push(1);
+	}
+	stops.sort((a, b) => a - b);
+
+	const flat = g.shape === "Square" || g.shape === "Staircase";
+	// Sample just inside each sloped segment to draw both sides of a wrap.
+	const inset = 1e-10;
+	const level = (from: number, to: number) =>
+		flat ? y((from + to) / 2) : y(from + inset);
+	const first = level(0, stops[1]);
+	let path = `M0 ${first}`;
+	for (let i = 1; i < stops.length; i++) {
+		const to = stops[i];
+		if (i > 1) path += `V${level(stops[i - 1], to)}`;
+		path += flat ? `H${x(to)}` : `L${x(to)} ${y(to - inset)}`;
+	}
+	if (g.shape !== "Triangle" && corners.includes(shift)) path += `V${first}`;
 	return path;
+}
+
+function waveformDetails(g: Generator) {
+	let details = ` · ${g.phase ?? 0}° phase`;
+	if (g.shape === "Square") {
+		const duty = g.duty ?? 50;
+		details += ` · ${duty}% duty · ${durationText((10 * duty) / g.hz)} high`;
+	} else if (g.shape === "Triangle") {
+		details += ` · ${g.symmetry ?? 50}% rise`;
+	} else if (g.shape === "Staircase") {
+		details += ` · ${g.steps ?? 8} steps`;
+	}
+	return details;
 }
 
 export function generator(
@@ -56,41 +123,143 @@ export function generator(
 	const shape = node<HTMLSelectElement>("#shape");
 	const input = (id: string) => node<HTMLInputElement>(`#${id}`);
 	const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
-	const hz = input("frequency"),
+	const frequency = input("frequency"),
+		unit = node<HTMLSelectElement>("#frequency-unit"),
 		vpp = input("amplitude"),
 		offset = input("offset"),
 		duty = input("generator-duty"),
+		pulse = input("generator-pulse-width"),
+		symmetry = input("generator-symmetry"),
+		phase = input("generator-phase"),
+		steps = input("generator-steps"),
 		cycles = input("cycles"),
 		loopback = node<HTMLSelectElement>("#loopback"),
 		wired = input("wired");
-	const fields = [mode, shape, hz, vpp, offset, duty, cycles, loopback];
+	const numbers = [
+		frequency,
+		vpp,
+		offset,
+		duty,
+		symmetry,
+		phase,
+		steps,
+		cycles,
+	];
+	const fields = [mode, shape, ...numbers, unit, loopback];
 	const live = node("#active-output"),
 		liveLabel = node("#output-summary"),
 		liveStop = button("output-stop");
 	liveStop.onclick = stopOutput;
 	const preview = node("#wave-preview"),
+		plot = node("#wave-plot"),
+		scaleLabel = node("#wave-scale"),
 		summary = node("#wave-summary"),
+		mapped = node("#frequency-mapped"),
+		cycleHint = node("#generator-cycle-limit"),
 		hint = node("#generator-hint"),
 		state = node("#generator-state"),
 		indicator = node("#generator-indicator"),
 		toggle = button("generator"),
 		action = button("generator-action"),
 		stop = button("generator-stop");
-	const dutyField = node("#generator-duty-field"),
-		cyclesField = node("#generator-cycles-field"),
+	const cyclesField = node("#generator-cycles-field"),
 		loopbackField = node("#generator-loopback-field"),
 		wiring = node("#loopback-wiring"),
 		wireLabel = node("#wire-label"),
 		external = node("#external-info");
 	node("#generator-offline").hidden = available;
 	for (const name of shapes) shape.add(new Option(name));
+	for (const name of frequencyUnits) unit.add(new Option(name));
+	node("#frequency-limits").textContent =
+		`${frequencyText(minHz)}–${frequencyText(maxHz)} in whole Hz`;
+	node("#voltage-limits").textContent =
+		`${minVpp}–${2 * maxPeak} Vpp · Keep both peaks within ±${maxPeak} V`;
+	vpp.min = String(minVpp);
+	vpp.max = String(2 * maxPeak);
+	offset.min = String(-maxPeak);
+	offset.max = String(maxPeak);
 	let output: OutputState = "Off";
 	let active: Generator | undefined;
+	let requestedBurst: Generator | undefined;
 	let busy = false;
 	let running = false;
 	let valid = false;
 	let draft: Generator;
 	let continuous = true;
+	let frequencyPlaces = 0;
+	let cyclesEdited = false;
+	let editingPulse = false;
+
+	function updateFrequencyUnit() {
+		const places = unit.selectedIndex * 3;
+		if (places !== frequencyPlaces && frequency.value)
+			frequency.value = String(
+				shiftDecimal(frequency.value, frequencyPlaces - places),
+			);
+		frequencyPlaces = places;
+		const scale = 10 ** places;
+		frequency.min = String(minHz / scale);
+		frequency.max = String(maxHz / scale);
+		frequency.step = String(1 / scale);
+	}
+
+	function updateCycles(hz: number, capture: boolean, suggest: boolean) {
+		if (!wholeHz(hz)) {
+			cycleHint.textContent =
+				"Enter a valid frequency to see the cycle limits.";
+			cycles.removeAttribute("min");
+			cycles.max = String(maxCycles);
+			return;
+		}
+		const { min, max } = cycleLimits(hz, capture);
+		cycles.min = String(min);
+		cycles.max = String(max);
+		if (min > max) {
+			cycleHint.textContent = capture
+				? "Loopback is unavailable at this frequency. Use Output only or change the frequency."
+				: "One cycle exceeds 250 ms. Use Continuous or increase the frequency.";
+			return;
+		}
+		if (suggest && !cyclesEdited) {
+			const suggested = Math.round((hz * preset.cycles) / preset.hz);
+			cycles.valueAsNumber = Math.max(min, Math.min(max, suggested));
+		}
+		const shortest = durationText((1000 * min) / hz);
+		cycleHint.textContent =
+			min === max
+				? `${min} ${min === 1 ? "cycle" : "cycles"} · ${shortest}`
+				: `${min.toLocaleString("en-US")}–${max.toLocaleString("en-US")} cycles · ${shortest}–${durationText((1000 * max) / hz)}`;
+	}
+
+	function updatePulse(hz: number) {
+		if (!wholeHz(hz)) {
+			pulse.value = "";
+			return true;
+		}
+		const step = 10_000 / hz;
+		pulse.min = pulse.step = String(step);
+		pulse.max = String(99 * step);
+		if (editingPulse) {
+			const width = pulse.valueAsNumber;
+			if (!(width >= step && width <= 99 * step)) return false;
+			duty.valueAsNumber = Math.round(width / step);
+		} else {
+			const percent = duty.valueAsNumber;
+			pulse.value =
+				Number.isInteger(percent) && percent >= 1 && percent <= 99
+					? String(step * percent)
+					: "";
+		}
+		return true;
+	}
+
+	function showField(
+		field: HTMLInputElement | HTMLSelectElement,
+		shown: boolean,
+	) {
+		field.disabled = !shown;
+		if (field.parentElement) field.parentElement.hidden = !shown;
+	}
 
 	function syncActions() {
 		const applied = output === "Active" ? active : undefined;
@@ -128,21 +297,39 @@ export function generator(
 			output === "Unknown";
 	}
 
-	function refreshDraft() {
+	function refreshDraft(suggestCycles = false) {
 		continuous = mode.value === "continuous";
-		const square = shape.value === "Square";
+		const selectedShape = shapes[shape.selectedIndex];
+		const square = selectedShape === "Square";
+		const triangle = selectedShape === "Triangle";
+		const staircase = selectedShape === "Staircase";
+		const hz = shiftDecimal(frequency.value, frequencyPlaces);
+		const channel =
+			!continuous && loopback.value ? Number(loopback.value) : null;
+		if (!continuous) updateCycles(hz, channel !== null, suggestCycles);
+		const validPulse = !square || updatePulse(hz);
 		draft = {
-			shape: shapes[shape.selectedIndex],
-			hz: hz.valueAsNumber,
+			shape: selectedShape,
+			hz,
 			vpp: vpp.valueAsNumber,
 			offset: offset.valueAsNumber,
 			cycles: cycles.valueAsNumber,
-			loopback: !continuous && loopback.value ? Number(loopback.value) : null,
+			loopback: channel,
+			phase: phase.valueAsNumber,
 			...(square ? { duty: duty.valueAsNumber } : {}),
+			...(triangle ? { symmetry: symmetry.valueAsNumber } : {}),
+			...(staircase ? { steps: steps.valueAsNumber } : {}),
 		};
-		duty.disabled = dutyField.hidden = !square;
-		cycles.disabled = cyclesField.hidden = continuous;
+		showField(duty, square);
+		showField(pulse, square);
+		pulse.disabled = !square || !wholeHz(hz);
+		showField(symmetry, triangle);
+		showField(steps, staircase);
+		cycles.disabled = cyclesField.hidden = cycleHint.hidden = continuous;
 		loopback.disabled = loopbackField.hidden = continuous;
+		mapped.textContent = wholeHz(hz)
+			? `${hz.toLocaleString("en-US")} Hz · ${durationText(1000 / hz)} period`
+			: "";
 		external.hidden = draft.loopback !== null;
 		wired.disabled = wiring.hidden = !external.hidden;
 		if (draft.loopback !== null)
@@ -150,19 +337,26 @@ export function generator(
 
 		valid = false;
 		try {
+			if (!validPulse)
+				throw new Error("Enter a pulse width from 1% to 99% of the period.");
 			const duration = durationMs(draft, continuous);
-			preview.setAttribute("d", previewPath(draft));
-			const low = (draft.offset - draft.vpp / 2).toFixed(3);
-			const high = (draft.offset + draft.vpp / 2).toFixed(3);
-			const timing = continuous
-				? `${Number((1000 / draft.hz).toFixed(3))} ms period`
-				: `${Number(duration.toFixed(2))} ms burst`;
-			const pulse = square ? ` · ${draft.duty}% high` : "";
-			summary.textContent = `${low} to ${high} V · ${timing}${pulse}`;
+			const low = draft.offset - draft.vpp / 2;
+			const high = draft.offset + draft.vpp / 2;
+			const scale = Math.ceil(Math.max(-low, high) * 10) / 10;
+			preview.setAttribute("d", previewPath(draft, scale));
+			scaleLabel.textContent = `2 cycles · ±${scale} V`;
+			plot.setAttribute(
+				"aria-label",
+				`Two requested cycles, centered at 0 V, full scale ±${scale} V`,
+			);
+			const timing = continuous ? "" : ` · ${durationText(duration)} burst`;
+			summary.textContent = `${low.toFixed(3)} to ${high.toFixed(3)} V${timing}${waveformDetails(draft)}`;
 			summary.removeAttribute("data-error");
 			valid = true;
 		} catch (error) {
 			preview.removeAttribute("d");
+			scaleLabel.textContent = "No preview";
+			plot.setAttribute("aria-label", "Waveform preview unavailable");
 			summary.dataset.error = "true";
 			summary.textContent =
 				error instanceof Error ? error.message : String(error);
@@ -172,19 +366,24 @@ export function generator(
 
 	function restorePreset() {
 		shape.value = preset.shape;
-		hz.valueAsNumber = preset.hz;
+		frequency.valueAsNumber = preset.hz / 10 ** frequencyPlaces;
 		vpp.valueAsNumber = preset.vpp;
 		offset.valueAsNumber = preset.offset;
 		duty.valueAsNumber = preset.duty ?? 50;
+		symmetry.valueAsNumber = preset.symmetry ?? 50;
+		phase.valueAsNumber = preset.phase ?? 0;
+		steps.valueAsNumber = preset.steps ?? 8;
 		cycles.valueAsNumber = preset.cycles;
+		cyclesEdited = editingPulse = false;
 	}
 	function saveDraft() {
 		try {
 			localStorage.setItem(
 				draftKey,
-				JSON.stringify(
-					Object.fromEntries(fields.map((field) => [field.id, field.value])),
-				),
+				JSON.stringify({
+					...Object.fromEntries(fields.map((field) => [field.id, field.value])),
+					cyclesEdited,
+				}),
 			);
 		} catch {
 			// The draft still works when storage is disabled.
@@ -203,15 +402,22 @@ export function generator(
 				continue;
 			field.value = value;
 		}
+		frequencyPlaces = unit.selectedIndex * 3;
+		cyclesEdited =
+			typeof saved?.cyclesEdited === "boolean"
+				? saved.cyclesEdited
+				: typeof saved?.cycles === "string" &&
+					saved.cycles !== String(preset.cycles);
 	} catch {
 		// Use the preset if the saved draft cannot be read.
 	}
+	updateFrequencyUnit();
 	wired.checked = false;
-	refreshDraft();
+	refreshDraft(true);
 	button("generator-reset").onclick = () => {
 		restorePreset();
 		wired.checked = false;
-		refreshDraft();
+		refreshDraft(true);
 		saveDraft();
 	};
 	form.oninput = (event) => {
@@ -219,29 +425,44 @@ export function generator(
 			syncActions();
 			return;
 		}
+		const field = event.target;
+		if (field === unit) updateFrequencyUnit();
+		if (field === cycles) cyclesEdited = true;
+		if (field === pulse) editingPulse = true;
+		else if (field === duty || field === frequency || field === shape)
+			editingPulse = false;
 		wired.checked = false;
-		refreshDraft();
+		refreshDraft(field === mode || field === frequency || field === loopback);
 		saveDraft();
 	};
-	for (const field of [hz, vpp, offset, duty, cycles]) {
+	pulse.onchange = () => {
+		const hz = shiftDecimal(frequency.value, frequencyPlaces);
+		if (!updatePulse(hz)) return;
+		editingPulse = false;
+		updatePulse(hz);
+	};
+	for (const field of [...numbers, pulse]) {
 		field.onwheel = (event) => {
-			if (document.activeElement !== field || event.ctrlKey || !event.deltaY)
+			if (
+				document.activeElement !== field ||
+				event.ctrlKey ||
+				!event.deltaY ||
+				Number(field.min) > Number(field.max)
+			)
 				return;
 			event.preventDefault();
-			const step = field === vpp || field === offset ? 0.001 : 1;
-			const delta = Math.sign(event.deltaY) * (event.shiftKey ? 10 : 1) * step;
-			field.valueAsNumber = Number(
-				Math.max(
-					Number(field.min),
-					Math.min(Number(field.max), field.valueAsNumber - delta),
-				).toFixed(3),
-			);
-			field.dispatchEvent(new Event("input", { bubbles: true }));
+			const before = field.value;
+			const steps = event.shiftKey ? 10 : 1;
+			if (event.deltaY < 0) field.stepUp(steps);
+			else field.stepDown(steps);
+			if (field.value !== before)
+				field.dispatchEvent(new Event("input", { bubbles: true }));
 		};
 	}
 	form.onsubmit = (event) => event.preventDefault();
 	action.onclick = () => {
 		if (action.disabled) return;
+		requestedBurst = continuous ? undefined : draft;
 		wired.checked = false;
 		syncActions();
 		launch(draft, continuous);
@@ -407,11 +628,13 @@ export function generator(
 				toggle.setAttribute("aria-label", `Generator remote · ${label}`);
 			}
 			live.hidden = next === "Off";
+			if (next === "Off") requestedBurst = undefined;
+			const applied = waveform ?? requestedBurst;
 			liveLabel.textContent =
 				next === "Unknown"
 					? "Output unknown · Disconnect USB power"
-					: next === "Active" && waveform
-						? `Output on · ${waveform.shape} · ${waveform.hz} Hz · ${waveform.vpp} Vpp · ${waveform.offset} V DC${waveform.shape === "Square" ? ` · ${waveform.duty ?? 50}% duty` : ""}`
+					: next === "Active" && applied
+						? `${waveform ? "Output on" : `Burst on · ${applied.cycles} cycles`} · ${applied.shape} · ${frequencyText(applied.hz)} · ${applied.vpp} Vpp · ${applied.offset} V DC${waveformDetails(applied)}`
 						: outputLabels[next];
 			active = waveform;
 			busy = scopeBusy;
