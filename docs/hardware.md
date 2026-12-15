@@ -258,7 +258,9 @@ The web app ran the same twelve frequencies in ascending order with 100 ms dwell
 
 At 1 kHz the two delays were 4.78 and 23.66 µs, with 40.35 µs rise and 4.22 µs fall. High duty differed from the manual table by less than 0.3 percentage point at every frequency. All twelve logic and combined verdicts agreed. At 10 kHz high duty was 29.43%; at 15 kHz it fell to 17.96%. At 20 kHz the peak reached only 1.827 V. Nine points lacked the crossings needed for full transition timing, starting at 10 kHz. The pass limits did not require a transition time.
 
-After normal completion a separate 32,768-slot Auto capture showed a flat 0.005 V on CH3 and 3.400 V on CH4. Reopening the saved sweep offline reproduced the CSV byte for byte. This run did not test cancellation.
+After normal completion a separate 32,768-slot Auto capture showed a flat 0.005 V on CH3 and 3.400 V on CH4. Reopening the saved sweep offline reproduced the CSV byte for byte.
+
+For the cancellation check, the same grid used 400 ms dwell. **Stop output** was pressed while output was active after the 1, 2 and 5 kHz captures. CH3 showed the expected square waves in all three raw records. A separate 32,768-slot Auto capture after cancellation measured 0.005 V mean and 0.000 V peak-to-peak on CH3. This confirms the idle state, not the time taken to stop. CH4 had no valid powered response and clipped at 1 kHz; its verdicts are not circuit measurements. Offline replay retained the three raw records, marked nine frequencies untested and reproduced the partial CSV byte for byte.
 
 ### Continuous output and independent acquisition
 
