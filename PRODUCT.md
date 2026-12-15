@@ -51,8 +51,24 @@ Offer automatic signal detection and an explicit autoset preview. Keep the unpro
 | Measurements | Cursors, frequency, period, amplitude, RMS, duty, rise/fall, overshoot, pulse width, slew, phase and propagation delay. Statistics, histograms, trends and pass/fail masks. |
 | Signal processing | Math expressions, filters, integration and differentiation. Windowed FFT, spectrogram/waterfall, harmonics and THD. Keep original samples accessible. |
 | Protocols | Start with UART, SPI and I²C. Add CAN, LIN, 1-Wire, PWM and Manchester. Link decoded rows and waveform regions in both directions. Respect analog bandwidth, channel count and sample-rate limits. |
-| Generator | Sine, square, triangle, ramp, pulse, noise and custom tables. Frequency, amplitude, offset, phase, duty, bursts, sweep, AM/FM, CSV import and replay. Verify each on this revision. Use simultaneous input and output measurements for Bode plots. |
+| Generator | [Standalone function and arbitrary waveform generator](#generator-roadmap) with optional synchronized acquisition and frequency-response measurements. |
 | Reproducibility | Local session files, recording and playback, real-data demo, automation, CSV and binary data, PNG/SVG plots and measurement reports. Save reference data and processing settings, not just pixels. |
+
+## Generator roadmap
+
+Treat the generator as an instrument in its own right. A user can drive another device without connecting any scope input. Keep loopback optional. Opening a preset, editing a waveform or reconnecting USB must never start output.
+
+**Available now:** [finite bursts](README.md#web-oscilloscope) of sine, square, triangle and rising ramp, with frequency, amplitude, DC offset, cycle count and a waveform preview. [Loopback measurements](docs/hardware.md#generator-waveform-checks) confirmed the four shapes, not exact burst length or levels under an external load.
+
+**Planned, in priority order:**
+
+1. **Reliable output control.** Verify standalone operation, cycle count, start and stop timing, and output levels under known loads. Investigate the early end of the square-wave capture. Characterize usable frequency and amplitude ranges by waveform. Add continuous output only after testing Stop, disconnect and host failure. Keep output state visible in every workspace.
+2. **Pulse and waveform controls.** Add pulse and PWM with linked pulse width, duty cycle and frequency. Add rising and falling sawtooth, adjustable triangle symmetry, staircase signals and phase control. Show the resulting high and low levels and flag settings the hardware cannot represent.
+3. **Arbitrary waveforms.** Let users enter a formula, import CSV samples or send a selected region of a capture to the generator. Preview one period, including the wrap from the last point to the first. Show how resampling to the 4,096-point table affects timing and peaks. Require explicit scaling rather than silently clipping. Save reusable presets without saving an enabled output state.
+4. **Noise, tones and modulation.** Add seeded noise, multitone signals with per-tone amplitude and phase, AM with adjustable depth, and FM with adjustable deviation. Distinguish a repeating table from continuous noise or hardware modulation.
+5. **Sweeps and response measurements.** Add linear and logarithmic sweeps, chirps and stepped frequency runs. Set start and stop frequencies, duration, direction and dwell. With optional simultaneous acquisition, measure gain and phase against a reference input, plot a Bode response and export the measurements.
+
+For each feature, distinguish requested settings from measured output. Document the tested board revision, load, limits and timing accuracy. Verify output independently where loopback cannot establish them.
 
 ## Workstation interaction decisions
 
