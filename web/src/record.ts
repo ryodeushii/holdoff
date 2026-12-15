@@ -29,7 +29,7 @@ export interface View {
 	span: number;
 	cursor: number;
 	region?: { start: number; end: number };
-	voltage?: { channel: number; y1: number; y2: number; locked: boolean };
+	voltage?: { channel: number | "M"; y1: number; y2: number; locked: boolean };
 	shifts: number[];
 	math: string;
 }
@@ -165,7 +165,7 @@ function session(text: string, name: string) {
 		const v = view.voltage;
 		if (
 			!v ||
-			!s.channels.includes(v.channel) ||
+			!(s.channels.includes(v.channel) || (v.channel === "M" && view.math)) ||
 			!number(v.y1) ||
 			!number(v.y2) ||
 			typeof v.locked !== "boolean"

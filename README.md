@@ -168,6 +168,10 @@ Use **Tools** or `Ctrl+K` to open the workbench panels:
 
 Tap or click to place the time cursor. Drag its line or use the arrow keys to move it. Drag elsewhere on the waveform to measure a region, then drag either purple handle to adjust it. The selection includes its first sample and excludes the end boundary. Peak-to-peak, RMS and mean stay pinned to that region across zoom and pan. **Clear** or Escape returns to visible-range measurements. Scroll or use the zoom buttons to zoom. Choose **Pan** for touch panning, or hold Shift while dragging.
 
+**Set time** accepts ns, µs, ms or s from the record start. Leave B empty to place one cursor. The cursor and A must land on samples; B may be the exclusive record end. **Track** adds a horizontal crosshair for the selected trace. The math trace supports tracking, snapping and Y cursors in its own units. For voltage cursors, enter values such as `500 mV`.
+
+Choose **Move Y** and select a trace or **All traces**. Drag anywhere on the plot or focus it and use Up/Down (Shift for a larger step). Moving a trace label still adjusts only that trace. Display movement does not change captured values or trigger settings.
+
 Drag the channel labels at the left of the plot to move traces independently. Double-click a label to reset it, or use **Reset Y** for all traces. Display shifts never affect measured values. The math menu applies `+`, `−`, `×` or `÷` to any pair of aligned inputs. Division by zero leaves a gap.
 
 Drag A or B to resize a selection. **Lock Δt** slides both together. The table shows readings at A and B, their difference and average slope per millisecond. At the end of the record, B has no sample and reads `—`. The reciprocal interval is distinct from frequency, which uses complete rising-edge cycles at the local midpoint. Duty uses those same cycles. Both are estimates for periodic signals. On raw scope inputs, signals at or below ¼ division peak-to-peak have no frequency or duty reading.

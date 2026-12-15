@@ -3,10 +3,11 @@ import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { createAnalysis } from "./analysis.ts";
 import { annotations } from "./annotations.ts";
+import { shiftGroup, timeGate } from "./cursor-tools.ts";
 import { node } from "./dom.ts";
 import { evaluate } from "./expressions.ts";
 import { lab } from "./lab.ts";
-import { levelHandle } from "./level.ts";
+import { levelHandle, parseVolts } from "./level.ts";
 import { mathEditor } from "./math-editor.ts";
 import { arithmetic } from "./measure.ts";
 import { compareBurst } from "./overlay.ts";
@@ -53,6 +54,9 @@ const notes = annotations(selectInterval, draw);
 const table = readings(node("#metrics"));
 const snap = node<HTMLSelectElement>("#snap");
 const snapChannel = node<HTMLSelectElement>("#snap-channel");
+const track = node<HTMLButtonElement>("#crosshair");
+const positioning = node<HTMLButtonElement>("#position-y");
+const target = node<HTMLSelectElement>("#move-channel");
 const zoomRegion = node<HTMLButtonElement>("#zoom-region");
 let display: DisplayResult;
 let units: string[] = [];
@@ -202,6 +206,9 @@ function updateLevels() {
 	fields.y1.value = String(Number(volts.y1.toPrecision(8)));
 	fields.y2.value = String(Number(volts.y2.toPrecision(8)));
 	const unit = units[voltage.selectedIndex - 1] ?? "V";
+	for (const label of levels.querySelectorAll("[data-level-unit]"))
+		label.textContent = unit;
+	node("#lock-v").textContent = `Lock Δ${unit}`;
 	node("#swing").textContent =
 		`Δ${unit} ${unit === "V" && delta > 0 && delta < 1 ? `${Number((delta * 1000).toPrecision(6))} mV` : `${Number(delta.toPrecision(6))} ${unit}`}`;
 	lockV.setAttribute("aria-pressed", String(volts.locked));
@@ -224,10 +231,15 @@ function fitLevels() {
 			hi = Math.max(hi, v);
 		}
 		if (lo >= hi) {
-			lo = -current.ranges[c];
-			hi = current.ranges[c];
+			lo = -limits[c][1] / 6;
+			hi = limits[c][1] / 6;
 		}
-		volts = { channel: current.channels[c], y1: lo, y2: hi, locked: false };
+		volts = {
+			channel: c === inputs ? "M" : current.channels[c],
+			y1: lo,
+			y2: hi,
+			locked: false,
+		};
 	}
 	updateLevels();
 	draw();
@@ -259,7 +271,16 @@ function setLevel(
 }
 for (const key of ["y1", "y2"] as const)
 	fields[key].onchange = () => {
-		if (volts) setLevel(key, fields[key].valueAsNumber, volts);
+		if (!volts) return;
+		const text = fields[key].value.trim();
+		const value =
+			units[voltage.selectedIndex - 1] === "V"
+				? parseVolts(text)
+				: text
+					? Number(text)
+					: NaN;
+		if (Number.isFinite(value)) setLevel(key, value, volts);
+		else updateLevels();
 	};
 let pan = false;
 const selectButton = node<HTMLButtonElement>("#select");
@@ -444,8 +465,16 @@ function waveform() {
 		const cx = left + ((cursor - first) * width) / span;
 		ctx.fillStyle = colors[c];
 		ctx.beginPath();
-		if (Number.isFinite(data[c][cursor]))
-			ctx.arc(cx, y(data[c][cursor]), 3.5, 0, 2 * Math.PI);
+		if (Number.isFinite(data[c][cursor])) {
+			const cy = y(data[c][cursor]);
+			if (pressed(track) && snapChannel.selectedIndex === c) {
+				ctx.setLineDash([4, 4]);
+				line(left, cy, left + width, cy, colors[c]);
+				ctx.setLineDash([]);
+				ctx.beginPath();
+			}
+			ctx.arc(cx, cy, 3.5, 0, 2 * Math.PI);
+		}
 		ctx.fill();
 		ctx.restore();
 		if (volts && c === voltage.selectedIndex - 1) {
@@ -616,10 +645,12 @@ function draw() {
 	extent.textContent = region ? "Selection" : "Visible range";
 	extent.dataset.selected = summary.dataset.selected = String(!!region);
 	summary.textContent = region
-		? `A ${time(start)} · B ${time(end)} · Δt ${time(count)} µs · 1/Δt ${Number((1000 / (count * us)).toPrecision(5))} kHz · ${count} samples`
-		: pan
-			? "Drag to pan · Tap to place cursor"
-			: "Drag a range or move the time cursor";
+		? `A ${time(start)} · B ${time(end)} · Δt ${time(count)} µs · 1/Δt ${Number((1000 / (count * us)).toPrecision(5))} kHz · ${count} ${count === 1 ? "sample" : "samples"}`
+		: pressed(positioning)
+			? "Drag vertically or use ↑ and ↓"
+			: pan
+				? "Drag to pan · Tap to place cursor"
+				: "Drag a range or move the time cursor";
 	const validStart =
 		current?.triggered === false && !region && end > 16
 			? Math.max(16, start)
@@ -728,8 +759,22 @@ function setMath() {
 			colors.push(palette[4]);
 		}
 		table.columns(labels, colors, units);
-		for (const [i, ch] of current.channels.entries())
-			voltage.options[i + 1].text = `Δ${units[i]} CH${ch}`;
+		const snapping = snapChannel.value,
+			moving = target.value;
+		snapChannel.replaceChildren();
+		target.replaceChildren(new Option("All traces", "all"));
+		voltage.replaceChildren(new Option("ΔV off", ""));
+		for (const [i, label] of labels.entries()) {
+			voltage.add(
+				new Option(`Δ${units[i]} ${label}`, String(current.channels[i] ?? "M")),
+			);
+			snapChannel.add(new Option(label, label));
+			target.add(new Option(label, label));
+		}
+		if (labels.includes(snapping)) snapChannel.value = snapping;
+		if (labels.includes(moving)) target.value = moving;
+		if (volts?.channel === "M" && !math.value) volts = undefined;
+		voltage.value = volts ? String(volts.channel) : "";
 		node("#pair").textContent =
 			inputs >= 2
 				? `${labels[0]} (${units[0]}) × ${labels[1]} (${units[1]})`
@@ -806,12 +851,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 		for (let i = 0; i < 5; i++) shifts[i] = view?.shifts[i] ?? 0;
 		labels = frame.channels.map((ch) => `CH${ch}`);
 		colors = frame.channels.map((ch) => palette[ch - 1]);
-		voltage.replaceChildren(new Option("ΔV off", ""));
-		for (const ch of frame.channels)
-			voltage.add(new Option(`ΔV CH${ch}`, String(ch)));
 		volts = view?.voltage;
-		voltage.value = volts ? String(volts.channel) : "";
-		updateLevels();
 		node("#pair").textContent =
 			inputs >= 2 ? `${labels[0]} × ${labels[1]} · V` : "";
 		math.replaceChildren(new Option("Math off", ""));
@@ -821,15 +861,14 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 					for (const op of ["-", "+", "*", "/"])
 						math.add(new Option(`${la} ${op} ${lb}`, `${a}${op}${b}`));
 		math.add(new Option("Expression…", "custom"));
-		snapChannel.replaceChildren(
-			...labels.map((label, i) => new Option(label, String(i))),
-		);
 		if (
 			view?.math &&
 			Array.from(math.options).some((o) => o.value === view.math)
 		)
 			math.value = view.math;
 		pan = false;
+		positioning.setAttribute("aria-pressed", "false");
+		target.hidden = true;
 		panButton.setAttribute("aria-pressed", "false");
 		selectButton.setAttribute("aria-pressed", "true");
 	}
@@ -877,6 +916,7 @@ function vertical(action: Tool) {
 function tool(e: PointerEvent): Tool {
 	if (marker(e) >= 0) return "position";
 	if (e.shiftKey || pan) return "pan";
+	if (pressed(positioning)) return "position";
 	const { width } = geometry();
 	const position = fraction(e) * span + first;
 	const tolerance = ((e.pointerType === "mouse" ? 8 : 22) * span) / width;
@@ -922,7 +962,7 @@ type Gesture = {
 	anchor: number;
 	y: number;
 	channel: number;
-	shift: number;
+	original: number[];
 	action: Tool;
 	previous: Region | undefined;
 	levels: View["voltage"];
@@ -945,7 +985,7 @@ function updatePointer(e: PointerEvent) {
 		const height =
 			trace.clientHeight -
 			(document.body.dataset.mode === "timeline" ? 69 : 52);
-		shifts[drag.channel] = Math.max(-1, Math.min(1, drag.shift + dy / height));
+		shiftGroup(shifts, drag.original, drag.channel, dy / height, data.length);
 		waveform();
 		return;
 	}
@@ -1005,7 +1045,8 @@ function updatePointer(e: PointerEvent) {
 trace.onpointerdown = (e) => {
 	if (drag || !e.isPrimary || e.button !== 0) return;
 	const action = tool(e);
-	const channel = marker(e);
+	const label = marker(e);
+	const channel = label >= 0 ? label : target.selectedIndex - 1;
 	let anchor = snapped(e);
 	if (region && action === "start") anchor = region.end;
 	if (region && action === "end") anchor = region.start;
@@ -1016,7 +1057,7 @@ trace.onpointerdown = (e) => {
 		origin: first,
 		y: e.clientY,
 		channel,
-		shift: shifts[channel] ?? 0,
+		original: shifts.slice(),
 		anchor,
 		action,
 		previous: region,
@@ -1058,7 +1099,8 @@ trace.onpointerup = (e) => {
 trace.onpointercancel = trace.onlostpointercapture = (e) => {
 	if (drag?.id !== e.pointerId) return;
 	loupe.hidden = true;
-	if (drag.channel >= 0) shifts[drag.channel] = drag.shift;
+	if (drag.action === "position")
+		for (const [i, v] of drag.original.entries()) shifts[i] = v;
 	region = drag.previous;
 	volts = drag.levels;
 	updateLevels();
@@ -1068,15 +1110,45 @@ trace.onpointercancel = trace.onlostpointercapture = (e) => {
 	trace.dataset.tool = pan ? "pan" : "select";
 	draw();
 };
-function setPan(value: boolean) {
-	pan = value;
+function setTool(tool: "pan" | "select" | "position") {
+	pan = tool === "pan";
+	target.hidden = tool !== "position";
+	positioning.setAttribute("aria-pressed", String(!target.hidden));
 	panButton.setAttribute("aria-pressed", String(pan));
-	selectButton.setAttribute("aria-pressed", String(!pan));
-	trace.dataset.tool = pan ? "pan" : "select";
+	selectButton.setAttribute("aria-pressed", String(tool === "select"));
+	trace.dataset.tool = tool;
 	draw();
 }
-selectButton.onclick = () => setPan(false);
-panButton.onclick = () => setPan(true);
+selectButton.onclick = () => setTool("select");
+panButton.onclick = () => setTool("pan");
+positioning.onclick = () => setTool("position");
+const gateDialog = node<HTMLDialogElement>("#time-entry");
+const timeA = node<HTMLInputElement>("#time-a"),
+	timeB = node<HTMLInputElement>("#time-b");
+const gateError = node("#gate-error");
+node("#edit-time").onclick = summary.ondblclick = () => {
+	timeA.value = `${Number(((region?.start ?? cursor) * us).toPrecision(14))} µs`;
+	timeB.value = region ? `${Number((region.end * us).toPrecision(14))} µs` : "";
+	gateError.textContent = "";
+	gateDialog.showModal();
+	timeA.select();
+};
+node("#gate-form").onsubmit = (e) => {
+	e.preventDefault();
+	try {
+		const { start, end } = timeGate(timeA.value, timeB.value, us, size);
+		if (end !== undefined) selectInterval(start, end);
+		else {
+			region = undefined;
+			cursor = start;
+			move(start < first || start >= first + span ? start - span / 2 : first);
+		}
+		gateDialog.close();
+	} catch (error) {
+		gateError.textContent =
+			error instanceof Error ? error.message : String(error);
+	}
+};
 clearButton.onclick = () => {
 	region = undefined;
 	draw();
@@ -1101,8 +1173,15 @@ function snapped(e: PointerEvent) {
 		first + span,
 	);
 }
-snap.onchange = () => {
-	snapChannel.hidden = !snap.value;
+function tracking() {
+	snapChannel.hidden = !snap.value && !pressed(track);
+	draw();
+}
+snap.onchange = tracking;
+snapChannel.onchange = tracking;
+track.onclick = () => {
+	track.setAttribute("aria-pressed", String(!pressed(track)));
+	tracking();
 };
 zoomRegion.onclick = () => {
 	if (!region) return;
@@ -1140,6 +1219,18 @@ window.onkeydown = (e) => {
 		(e.target instanceof Element && e.target.closest("#generator-panel"))
 	)
 		return;
+	if (pressed(positioning) && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+		e.preventDefault();
+		shiftGroup(
+			shifts,
+			shifts,
+			target.selectedIndex - 1,
+			(e.key === "ArrowUp" ? -1 : 1) * (e.shiftKey ? 0.05 : 0.005),
+			data.length,
+		);
+		waveform();
+		return;
+	}
 	if (e.key === "+" || e.key === "=") zoom(0.5);
 	else if (e.key === "-") zoom(2);
 	else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {

@@ -196,16 +196,19 @@
     </section>
     <section class="overview"><span>Record</span><canvas id="overview" aria-label="Full record, click to navigate"></canvas></section>
     <div class="tools">
-      <div role="group" aria-label="Drag waveform"><button id="select" aria-pressed="true">Select</button><button id="pan" aria-pressed="false">Pan</button></div>
+      <div role="group" aria-label="Drag waveform"><button id="select" aria-pressed="true">Select</button><button id="pan" aria-pressed="false">Pan</button><button id="position-y" aria-pressed="false">Move Y</button></div>
+      <select id="move-channel" aria-label="Trace to move vertically" hidden></select>
       <output id="region">Drag a range or move the time cursor</output>
+      <button id="edit-time">Set time</button>
+      <button id="crosshair" aria-pressed="false" title="Track a trace at the time cursor">Track</button>
       <button id="zoom-region" disabled>Zoom A–B</button>
       <select id="snap" aria-label="Cursor snapping"><option value="">Free cursor</option><option value="rise">Rising edge</option><option value="fall">Falling edge</option><option value="zero">Zero crossing</option><option value="peak">Peak</option></select>
       <select id="snap-channel" aria-label="Snap to trace" hidden></select>
       <button id="lock" aria-pressed="false" disabled>Lock Δt</button><button id="clear" disabled>Clear</button>
     </div>
     <div id="levels" hidden>
-      <label>Y1 <input type="number" step="any" id="y1"> V</label>
-      <label>Y2 <input type="number" step="any" id="y2"> V</label>
+      <label>Y1 <input id="y1" spellcheck="false"> <span data-level-unit>V</span></label>
+      <label>Y2 <input id="y2" spellcheck="false"> <span data-level-unit>V</span></label>
       <output id="swing" for="y1 y2"></output>
       <button id="lock-v" aria-pressed="false">Lock ΔV</button>
       <button id="extrema">Use min/max</button>
@@ -241,6 +244,16 @@
 <dialog id="palette" aria-label="Find a command">
   <input id="command-search" type="search" aria-label="Search commands" placeholder="Find a command…" autocomplete="off">
   <div id="command-results"></div>
+</dialog>
+<dialog id="time-entry" aria-labelledby="gate-title">
+  <form id="gate-form">
+    <h2 id="gate-title">Set cursor or range</h2>
+    <p>Enter time from record start in ns, µs, ms or s. Values round to the nearest sample. Leave B empty to set only the cursor.</p>
+    <label>Cursor or A <input id="time-a" required spellcheck="false"></label>
+    <label>B (exclusive) <input id="time-b" spellcheck="false"></label>
+    <p id="gate-error" role="alert"></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Apply</button></div>
+  </form>
 </dialog>
 <dialog id="config">
   <form id="settings">

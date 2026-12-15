@@ -320,8 +320,22 @@ footer {
 	border-radius: 4px;
 	appearance: textfield;
 }
-#levels input::-webkit-inner-spin-button {
-	appearance: none;
+:where(#gate-form) label {
+	display: grid;
+	grid-template-columns: 9em 1fr;
+	align-items: center;
+	margin-block: 8px;
+}
+:where(#gate-form) input {
+	background: var(--base);
+	color: inherit;
+	border: 1px solid var(--edge);
+	padding: 8px;
+	font: 13px var(--mono);
+	min-width: 0;
+}
+#gate-error {
+	color: #ff9288;
 }
 #swing {
 	color: inherit;
