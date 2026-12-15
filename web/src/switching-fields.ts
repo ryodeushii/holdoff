@@ -1,7 +1,9 @@
 import "./switching-fields.css";
 import {
 	defaultSwitching,
+	type SwitchingLimits,
 	type SwitchingSpec,
+	switchingLimitFields,
 	type Thresholds,
 	validateSwitching,
 } from "./switching.ts";
@@ -55,7 +57,18 @@ export function switchingFields(
 			<label>Logic polarity <select data-switching-field="polarity">
 				<option value="noninverted">Non-inverting</option><option value="inverted">Inverting</option>
 			</select></label>
-		</div>`;
+		</div>
+		<fieldset class="switching-limits">
+			<legend>Optional pass limits</legend>
+			<p>Limits apply to the reported medians and high duty. Leave a field blank to skip that check.</p>
+			${switchingLimitFields
+				.map(
+					([key, , label, unit]) => `<label>${label} (${unit})
+				<input type="number" step="any" min="0" ${unit === "%" ? 'max="100"' : ""} data-switching-field="${key}">
+			</label>`,
+				)
+				.join("")}
+		</fieldset>`;
 
 	const node = <T extends HTMLElement>(key: string) =>
 		root.querySelector<T>(`[data-switching-field="${key}"]`) as T;
@@ -64,6 +77,11 @@ export function switchingFields(
 	const vil = node<HTMLInputElement>("vil");
 	const vih = node<HTMLInputElement>("vih");
 	const polarity = node<HTMLSelectElement>("polarity");
+	const limitInputs = switchingLimitFields.map(([key, , label]) => ({
+		key,
+		label,
+		field: node<HTMLInputElement>(key),
+	}));
 
 	function thresholds(side: "drive" | "output") {
 		const modeInput = node<HTMLSelectElement>(`${side}-mode`);
@@ -122,6 +140,10 @@ export function switchingFields(
 		vil.value = String(spec.vil);
 		vih.value = String(spec.vih);
 		polarity.value = spec.inverted ? "inverted" : "noninverted";
+		for (const { key, field } of limitInputs) {
+			const limit = spec.limits?.[key];
+			field.value = limit === undefined ? "" : String(limit);
+		}
 	}
 
 	restore(defaultSwitching);
@@ -137,6 +159,13 @@ export function switchingFields(
 				vih: fieldNumber(vih, "VIH min"),
 				inverted: polarity.value === "inverted",
 			};
+			let limits: SwitchingLimits | undefined;
+			for (const { key, label, field } of limitInputs) {
+				if (!field.value && !field.validity.badInput) continue;
+				limits ??= {};
+				limits[key] = fieldNumber(field, label);
+			}
+			if (limits) spec.limits = limits;
 			validateSwitching(spec);
 			return spec;
 		},

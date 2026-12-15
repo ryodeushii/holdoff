@@ -49,6 +49,14 @@
 	color: inherit;
 	font: inherit;
 }
+.sweep-fields label:where(:has(input[disabled])) {
+	display: none;
+}
+#sweep-preview:not(:empty) {
+	display: block;
+	margin: 8px 0;
+	line-height: 1.5;
+}
 .sweep-fields input {
 	font-family: var(--mono);
 }
@@ -176,6 +184,7 @@
 }
 .sweep-table table {
 	width: 100%;
+	border-collapse: separate;
 	border-spacing: 0;
 	font: 11px var(--mono);
 }
@@ -187,12 +196,24 @@
 }
 .sweep-table th {
 	position: sticky;
+	z-index: 1;
 	top: 0;
 	background: var(--panel);
 	color: var(--muted);
 }
+.sweep-table :is(th, td):first-child {
+	position: sticky;
+	left: 0;
+	background: var(--panel);
+	border-right: 1px solid var(--edge);
+}
+.sweep-table th:first-child {
+	z-index: 2;
+}
+.switching-results .sweep-table :is(th, td):nth-last-child(-n + 3),
 .sweep-table :is(th, td):last-child {
-	min-width: 9rem;
+	min-width: min(17rem, 52vw);
+	max-width: 24rem;
 	text-align: left;
 	white-space: normal;
 	overflow-wrap: anywhere;

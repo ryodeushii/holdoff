@@ -3,6 +3,7 @@ import { burst, durationMs, type Generator, maxHz, minHz } from "./burst.ts";
 import {
 	adcMode,
 	captureLayout,
+	captureWindow,
 	decode,
 	intervalUs,
 	maxSamples,
@@ -20,6 +21,7 @@ import {
 } from "./switching.ts";
 
 export type SweepPlan = {
+	stepsHz?: number[];
 	switching?: { spec: SwitchingSpec; duty: number; phase: number };
 	start: number;
 	end: number;
@@ -134,9 +136,30 @@ export function frequencies(plan: SweepPlan): number[] {
 			`Use ${defaultMinimumCycles}–${maxSweepCycles} whole measured cycles.`,
 		);
 
-	const result = [start];
+	const { stepsHz } = plan;
+	if (stepsHz !== undefined) {
+		if (
+			!Array.isArray(stepsHz) ||
+			stepsHz.length !== count ||
+			stepsHz[0] !== start ||
+			stepsHz[count - 1] !== end ||
+			repeat
+		)
+			throw Error("Frequency list must match the sweep range and point count.");
+		for (let i = 1; i < count; i++) {
+			const step = stepsHz[i];
+			if (
+				!Number.isInteger(step) ||
+				(start < end ? step <= stepsHz[i - 1] : step >= stepsHz[i - 1])
+			)
+				throw Error(
+					"Use strictly increasing or decreasing whole Hz without duplicate points.",
+				);
+		}
+	}
+	const result = stepsHz ?? [start];
 	const ratio = end / start;
-	for (let i = 1; i < count; i++) {
+	for (let i = result.length; i < count; i++) {
 		const fraction = i / (count - 1);
 		const interpolated = log
 			? start * ratio ** fraction
@@ -157,7 +180,7 @@ export function frequencies(plan: SweepPlan): number[] {
 // Spend the dual-input RAM budget on edge resolution, not on extra cycles.
 export function switchCapture(hz: number, cycles: number, duty: number) {
 	const samples = maxSamples(2),
-		{ firstSample, endSample } = sweepWindow(samples, false);
+		{ firstSample, endSample } = captureWindow(samples, 2, false);
 	let timeUs: number | undefined;
 	for (const us of times) {
 		const period = 1e9 / (timing(us).intervalNs * hz);
@@ -228,14 +251,6 @@ function sineFit() {
 	};
 }
 
-export function sweepWindow(samples: number, triggered: boolean) {
-	// Match decode(): Auto may have stale leading slots, full packed RAM a stale tail.
-	return {
-		firstSample: triggered ? 0 : 16,
-		endSample: samples * 2 === 65_536 ? samples - 4 : samples,
-	};
-}
-
 function fitWindow(
 	raw: SweepEvidence["raw"],
 	referenceLane: number,
@@ -291,7 +306,7 @@ export function measureSweepPoint(
 	if (raw.byteLength !== bytes || stride !== 2)
 		return { issue: "Incomplete simultaneous capture." };
 
-	const { firstSample, endSample } = sweepWindow(samples, triggered);
+	const { firstSample, endSample } = captureWindow(samples, stride, triggered);
 	const samplesPerCycle = 1e9 / (timing(timeUs).intervalNs * hz);
 	const n = switching
 		? endSample - firstSample
@@ -337,10 +352,25 @@ export function measureSweepPoint(
 			firstSample,
 			endSample,
 		);
+		// Avoid attributing an unrelated or missing drive to the requested point.
+		const period = 1e6 / hz;
+		if (result.drivePeriodUs === undefined)
+			return {
+				evidence,
+				issue: `No complete drive period. ${result.driveMid === undefined ? "Drive thresholds could not be resolved." : "Check reference wiring, range and thresholds."}`,
+			};
+		if (
+			Math.abs(result.drivePeriodUs - period) >
+			0.02 * period + intervalUs(settings)
+		)
+			return {
+				evidence,
+				issue: `Measured drive ${Number((1e6 / result.drivePeriodUs).toPrecision(5))} Hz does not match ${hz} Hz.`,
+			};
 		return {
 			evidence,
 			switching: result,
-			issue: result.logic === "pass" ? undefined : result.reason,
+			issue: result.verdict === "pass" ? undefined : result.assessment,
 		};
 	}
 	// Both channels share the same packed frame and nominal sample clock.
@@ -410,7 +440,7 @@ export function measureSweepPoint(
 export function sweepCapture(hz: number, minimumCycles: number) {
 	for (const samples of sampleDepths) {
 		if (samples > maxSamples(2)) break;
-		const { firstSample, endSample } = sweepWindow(samples, false);
+		const { firstSample, endSample } = captureWindow(samples, 2, false);
 		const span = endSample - firstSample - 1;
 		let timeUs: number | undefined;
 		let bestError = Infinity;

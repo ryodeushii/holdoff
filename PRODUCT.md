@@ -16,7 +16,7 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 4. **Extend analysis.** [Workstation controls](README.md#workstation-controls) include UART, SPI and I²C byte searches, live software matching, frame trends, FFT markers, harmonics and batch pass/fail reports. Test additional protocol conditions against independently captured bus traffic.
 5. **Qualify the web release.** [Recording and interruption checks](docs/hardware.md#browser-recording-checks) cover disk limits, memory, latency, display skips, chooser cancellation, USB reconnection, background throttling and offline startup. No current evidence justifies a renderer rewrite for the measured two-input workload.
 
-Keep acquisition, analysis and display code separate throughout. Add repeatable checks with project-owned captures alongside the bench results.
+Keep acquisition, analysis and display code separate. [Experiment setups](README.md#experiment-setups) preserve the acquisition, generator and sweep drafts without arming hardware. [PC817 regression tests](web/tests/pc817.test.mjs) exercise twelve recorded ADC frames. Reuse the same frequency list for the automated bench check. Compare the logic-only and optional-limit verdicts separately.
 
 ### Remaining qualification boundaries
 

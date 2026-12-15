@@ -12,6 +12,7 @@ import {
 	type Match,
 	matches,
 } from "./events.ts";
+import { experimentControls } from "./experiment-controls.ts";
 import { exportFrame } from "./exports.ts";
 import { generator } from "./generator.ts";
 import { MiB, type RawRecord } from "./history.ts";
@@ -185,6 +186,15 @@ const panel = generator(
 	},
 	runSweep,
 );
+const updateExperiments = experimentControls(
+	() => !controller && finite === "Off" && outputDrive.state === "Off",
+	() => ({ acquisition: settings, ...panel.readSetup() }),
+	(next) => {
+		panel.restoreSetup(next);
+		baseline.disarm();
+		configure(next.acquisition);
+	},
+);
 async function runSweep(
 	plan: SweepPlan,
 	wave: Generator,
@@ -284,6 +294,7 @@ function controls() {
 		busy,
 		running && !recording && !searching && !!selected,
 	);
+	updateExperiments();
 	button("library").disabled = busy;
 	button("trigger").disabled = setup.disabled =
 		switchingOutput() || (busy && (!running || recording || searching));

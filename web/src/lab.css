@@ -170,6 +170,7 @@
 	font-size: 12px;
 }
 .measurement-lab .lab-evidence :is(caption, th, td) {
+	white-space: normal;
 	padding: 4px 6px;
 	text-align: left;
 	vertical-align: top;

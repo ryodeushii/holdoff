@@ -56,6 +56,26 @@ test("square response retains physical channel order and excludes stale ADC slot
 	assert.ok(low.switching.maxV < 2.31);
 	assert.ok(low.issue);
 });
+test("a valid but unrelated drive cannot qualify a sweep point", () => {
+	const { raw, timeUs } = makePoint(1000).evidence;
+	const settings = {
+		...defaults,
+		timeUs,
+		samples: 32768,
+		channels: defaults.channels.map((c) => ({ ...c, volts: 1 })),
+	};
+	const wrong = measureSweepPoint(
+		raw,
+		settings,
+		false,
+		2000,
+		4,
+		defaultSwitching,
+	);
+	assert.match(wrong.issue, /does not match 2000 Hz/);
+	assert.equal(wrong.switching, undefined);
+	assert.equal(wrong.evidence.raw, raw);
+});
 test("replay recomputes switched results from evidence and exports thresholds and failures", () => {
 	const points = [makePoint(1000), makePoint(10000, 1.9)];
 	const saved = JSON.parse(saveSweep({ plan, vpp: 3, offset: 1.5, points }));

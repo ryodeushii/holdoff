@@ -94,6 +94,12 @@ Normalize the source explicitly. The app linearly resamples to 4,096 points, inc
 
 **Local waveform presets** stores up to 16 named drafts in this browser. Presets save the resulting table, not a link to a recording or a running output. Loading one clears the loopback input and wiring confirmation.
 
+### Experiment setups
+
+With acquisition stopped and generator output off, choose **Experiment → Save setup**. The local JSON file contains input and trigger settings, the generator draft (including arbitrary samples), and the sweep draft, including its switching thresholds and pass limits. The measurement lab’s separate controls, capture data and wiring confirmation are not part of this file.
+
+**Load setup** validates the file before replacing the drafts. It clears the wiring confirmation and disarms comparison stopping. It does not start acquisition or generator output. Check ranges, probe factors, waveform and connections before starting. Use **Save** for the displayed capture or **Save sweep** for measured points.
+
 ### Switching measurements and square sweeps
 
 Open **Switching measurements** in the measurement tools. Choose the drive and output channels. Drag a selection to measure just that interval, or clear it for the visible range. The default thresholds suit the [3.3 V PC817 test](docs/hardware.md#pc817-switching-with-a-47-kω-pull-up), not every circuit.
@@ -102,9 +108,13 @@ Open **Switching measurements** in the measurement tools. Choose the drive and o
 - Select the drive and output edges independently. Delay uses interpolated midpoint crossings; opposite delay reverses both edges. The readout shows medians and the selected pair count. Output rise and fall use the low and high thresholds. A missing crossing leaves a gap, not a zero delay.
 - Choose logic polarity separately. Each complete drive state must reach the expected output level (at most VIL or at least VIH) before the next edge. This checks whether the output reached the limit, not how long it held it. Use DC coupling. Check probe settings and clipping before trusting a pass.
 
+**Tools → Switching** opens the same lab directly. Set optional maximum delays, rise and fall times, or a range for high duty. **Logic** checks voltage levels only. **Verdict** also checks your enabled limits. A definite failure takes precedence over missing evidence. A requested delay needs two unambiguous pairs; a transition spanning less than two sample intervals cannot qualify a rise/fall limit. Uncertainty messages describe sample coverage, not calibrated error bounds.
+
 For a sweep, choose **Continuous → Square**, set levels and duty, then **Stepped frequency sweep → Square switching**. Connect Reference to the drive and Response to the circuit output. Set both channels to DC and choose suitable ranges in **Inputs & trigger**. Check the draft and wiring before starting: **Start sweep turns on output**. Use **Stop output** to cancel. Output stops between points. As with sine sweeps, unplug USB power if shutdown is uncertain.
 
 Each point uses 32,768 slots per input at the fastest supported quad-mode rate that covers the requested minimum cycles. Both nominal pulse states need at least four samples. That does not guarantee a resolved edge. Select a plotted point or frequency to inspect simultaneous ADC data. **Save sweep** preserves the thresholds and raw data; **Open sweep** recalculates results offline. CSV includes thresholds, logic results and timing. Automated square sweeps still need a live bench check.
+
+For either waveform, choose **Spacing → List** to reproduce an irregular grid. Enter 2–128 strictly increasing or decreasing whole frequencies in Hz, separated by commas or spaces. Linear or log axis changes the plot, not the list. The preview reports dwell time only. Square sweeps exclude a missing drive period or a mismatch greater than 2% of the requested period plus one sample interval. The summary reports the highest uninterrupted passing point starting at the lowest planned frequency. Unmeasured, incomplete and failed points break the run. This is not an interpolated cutoff.
 
 ### Stepped sine sweeps
 
@@ -138,6 +148,8 @@ The channel selector in the transport bar shows volts per division at the probe 
 
 Choose a protocol byte to search UART 8N1, SPI MOSI/MISO or I²C data and address bytes. Select the physical inputs and decoder settings. The match selects the decoded interval; an incomplete transaction across a gap does not match.
 
+**Events → Protocol byte or fault** also finds UART breaks (an observed falling edge followed by more than ten low bit times), I²C address NACKs including 10-bit addressing, and write-data NACKs. The controller’s NACK ending a read is not a write failure. Try **Find next** on a recording before using **Run until match**. These are software checks on captured samples, not hardware bus triggers.
+
 ### Roll acquisition
 
 Choose **Inputs & trigger → Sweep → Roll**, then **Run**. Roll samples without rearming at 25 kS/s per enabled input. The display and history receive consecutive 4,096-sample blocks (163.84 ms each). **Single** takes one block. The trigger and Autoset are inactive. Stop keeps only complete blocks. The time axis starts at zero in each block.
@@ -168,17 +180,21 @@ Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. C
 
 **Analyze** offers Hann, Hamming, Blackman and rectangular FFT windows. Waterfall moves through one visible record, with frequency increasing upward. Blank slices contain missing samples. Decode UART, I²C, SPI, PWM, Manchester, standard-speed 1-Wire, LIN or Classic CAN. Use at least eight samples per bit for Manchester, LIN and CAN. 1-Wire needs a reset and at least 1 MS/s. CAN uses one thresholded input, not CAN FD. Filter events by text or time and export matching rows as CSV. Selecting a waveform interval highlights overlapping events.
  
+On narrow screens, choose **More** beside **Fit** for references, voltage cursors, snapping and readings. During replay, the acquisition controls describe the next run, not the recording. On phones, open **Inputs & trigger** to see those settings.
+
 Use **Tools** or `Ctrl+K` to open the workbench panels:
 
 - Find edges, measure rise and fall times, compare phase, track statistics or test a rectangular mask in the measurement lab. The lab uses original input voltages. Statistics cover rendered records, not every USB read. A passing mask says nothing about gaps between samples.
 - **Frame statistics** plots trends over capture time or observation order. Inspect the extrema and interquartile-range outliers. Stop acquisition and select a timestamped finding to return to its source frame while it remains in the active history. The CSV includes unresolved estimates; the text report lists flagged frames.
 - **Check history against limits** applies the active time gate to each retained frame or the entire open recording. Choose inclusive metric limits, a forbidden rectangular mask, or both. Unresolved readings and insufficient coverage cannot pass. Save the per-frame verdicts and measurement settings as CSV. Reports stop at 32,768 frames rather than issuing a partial verdict.
 - In **Analyze**, select a waveform interval to gate the FFT. Otherwise the FFT uses the visible time range. Place two frequency markers and step by bin with the arrow keys. The harmonics table and CSV report the actual analysis interval, bin spacing and resolution.
+- Place the markers on different FFT bins to measure band power and RMS. Both endpoint bins count; DC does not. Window power correction accounts for taper and padding, not leakage outside the selected band. Power is in squared signal units, not watts. The peak-lobe ratio includes distortion and leakage outside the lobe and is not SNR.
 - **Save → Copy plot** and **Plot PNG** include the displayed waveform, scales, processing and cursor readings without the app controls. Choose the light style for printing. If the browser denies clipboard access, save the PNG instead.
 - In **Analyze**, select a decoded UART or SPI byte to inspect sampling times, signal levels, decision thresholds and samples per bit. Select an individual decision to locate it on the waveform. Changing a threshold reinterprets the captured samples without changing them.
 - Use display processing for averaging, envelopes, persistence, digital low-pass filtering, deskew, gain, inversion or transducer scaling. Deskew interpolates between samples. These settings never change the hardware. Averaging and envelopes require consecutive triggered frames.
 - **Reference** holds the original voltages. Expressions use physical channel names, such as `CH3 - REF3`, and run over the whole record. `delay(CH3, 20ns)` uses linear interpolation. Missing data and division by zero leave gaps.
 - **Tools → Math** accepts component notation such as `CH1 / 4R7` and compound units like `CH1 / 0.1[V/A]`. Save named formulas locally. Loading a preset previews its result; choose **Apply to trace M** to change the active trace.
+- `rms(CH3, 100us)` measures a trailing RMS window, rounded up to whole samples. It leaves gaps until the window is full and gap-free. `CH3 - delay(CH4, -2us)` advances CH4 by 2 µs before subtraction. This changes the derived trace, not the captured timing.
 - Drag the separator beside **Measurements** in desktop Bench, or focus it and use Left/Right. Double-click or press Home to reset. This browser remembers the width and whether readings are visible.
 - In **Compare → XY plot**, choose each axis independently, including math. For a diode fed through a 1 kΩ resistor, measure the drive on CH3 and the diode voltage on CH4. Set the expression to `(CH3 - CH4) / 1000Ω`, X to CH4 and Y to M for current in amperes. Sessions remember both axes.
 - **Open as reference** loads an independent JSON session or CSV while acquisition continues. Compare keeps this file across runs until **Remove**. Choose channels separately. The left plot keeps the workspace view; the right shows raw input volts against a dashed reference, just the reference, or signal minus reference. Drag on either plot to select, click for a shared cursor, Shift-drag to pan and use the wheel to zoom.

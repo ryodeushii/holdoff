@@ -250,6 +250,8 @@ Duty here is median time above the fixed threshold divided by median drive perio
 
 Offline replay through **Switching measurements** reproduced the table’s fixed-threshold duty to 0.1 percentage point on all 12 recordings and the four 1 kHz timings to 0.1 µs. With inverting polarity, VIL = 0.99 V and VIH = 2.31 V, every complete drive state reached its expected level through 15 kHz. The 20 kHz capture still crossed the 1.65 V midpoint but failed the high-level check. From 10 kHz onward the output never reached 2.97 V, so there is no full 0.33–2.97 V transition time to report. These recordings were stepped manually, not by the automated sweep.
 
+The [offline regression](../web/tests/pc817.test.mjs) uses the original packed CH3/CH4 samples. Adding a 20% minimum high duty and 6 µs maximum rising-to-falling delay moves the highest passing tested point to 10 kHz: 15 kHz still meets the voltage limits but its high duty is only 17.8%. These limits are example application requirements, not PC817 specifications.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.

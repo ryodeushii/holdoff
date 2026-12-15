@@ -14,6 +14,7 @@ import {
 	voltage,
 } from "./burst.ts";
 import { node } from "./dom.ts";
+import type { Experiment } from "./experiment-file.ts";
 import type { OutputState } from "./output.ts";
 import { presets } from "./presets.ts";
 import type { SweepPlan, SweepPoint } from "./sweep.ts";
@@ -442,6 +443,15 @@ export function generator(
 		table = wave.table;
 		cyclesEdited = editingPulse = false;
 	}
+	function restoreDraft({ wave, continuous: repeat }: Experiment["generator"]) {
+		mode.value = repeat ? "continuous" : "burst";
+		restorePreset(wave);
+		cyclesEdited = !repeat;
+		loopback.value = wave.loopback === null ? "" : String(wave.loopback);
+		wired.checked = false;
+		refreshDraft();
+		saveDraft();
+	}
 	function saveDraft() {
 		try {
 			localStorage.setItem(
@@ -532,22 +542,10 @@ export function generator(
 				field.dispatchEvent(new Event("input", { bubbles: true }));
 		};
 	}
-	presets(
-		() => {
-			if (!valid)
-				throw new Error("Correct the waveform settings before saving.");
-			return { wave: draft, continuous };
-		},
-		({ wave, continuous: repeat }) => {
-			mode.value = repeat ? "continuous" : "burst";
-			restorePreset(wave);
-			cyclesEdited = !repeat;
-			loopback.value = "";
-			wired.checked = false;
-			refreshDraft();
-			saveDraft();
-		},
-	);
+	presets(() => {
+		if (!valid) throw new Error("Correct the waveform settings before saving.");
+		return { wave: draft, continuous };
+	}, restoreDraft);
 	form.onsubmit = (event) => event.preventDefault();
 	action.onclick = () => {
 		if (action.disabled) return;
@@ -695,6 +693,23 @@ export function generator(
 	showPanel();
 
 	return {
+		readSetup(): Pick<Experiment, "generator" | "sweep"> {
+			if (!valid)
+				throw new Error(
+					`Correct the generator draft before saving: ${summary.textContent}`,
+				);
+			return {
+				generator: { wave: { ...draft, table }, continuous },
+				sweep: sweeps.readSetup(),
+			};
+		},
+		restoreSetup({
+			generator,
+			sweep,
+		}: Pick<Experiment, "generator" | "sweep">) {
+			restoreDraft(generator);
+			sweeps.restoreSetup(sweep);
+		},
 		update(
 			next: OutputState,
 			waveform: Generator | undefined,

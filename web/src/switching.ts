@@ -7,6 +7,25 @@ export type Thresholds = {
 
 type EdgeDirection = "rising" | "falling";
 
+export const switchingLimitFields = [
+	["maxDelayUs", "delayUs", "Max selected delay", "µs", "max_delay_us"],
+	[
+		"maxOppositeDelayUs",
+		"oppositeDelayUs",
+		"Max opposite delay",
+		"µs",
+		"max_opposite_delay_us",
+	],
+	["maxRiseUs", "riseUs", "Max rise", "µs", "max_rise_us"],
+	["maxFallUs", "fallUs", "Max fall", "µs", "max_fall_us"],
+	["minDutyPct", "duty", "Min high duty", "%", "min_duty_pct"],
+	["maxDutyPct", "duty", "Max high duty", "%", "max_duty_pct"],
+] as const;
+
+export type SwitchingLimits = Partial<
+	Record<(typeof switchingLimitFields)[number][0], number>
+>;
+
 export type SwitchingSpec = {
 	drive: Thresholds;
 	output: Thresholds;
@@ -15,6 +34,7 @@ export type SwitchingSpec = {
 	vil: number;
 	vih: number;
 	inverted: boolean;
+	limits?: SwitchingLimits;
 };
 
 export type SwitchingResult = {
@@ -27,9 +47,13 @@ export type SwitchingResult = {
 	maxV: number;
 	logic: "pass" | "fail" | "incomplete";
 	reason: string;
+	verdict: SwitchingResult["logic"];
+	assessment: string;
+	warning?: string;
 	pairs: number;
 	driveMid?: number;
 	outputMid?: number;
+	drivePeriodUs?: number;
 };
 
 export const defaultSwitching: SwitchingSpec = {
@@ -70,6 +94,23 @@ export function validateSwitching(spec: SwitchingSpec): void {
 		throw Error("VIL and VIH must be finite, and VIL must be below VIH.");
 	if (typeof spec.inverted !== "boolean")
 		throw Error("Select an output logic polarity.");
+	const { limits } = spec;
+	if (limits !== undefined) {
+		if (!limits || typeof limits !== "object" || Array.isArray(limits))
+			throw Error("Invalid switching limits.");
+		for (const [key, , label, unit] of switchingLimitFields) {
+			const limit = limits[key];
+			if (limit === undefined) continue;
+			if (!Number.isFinite(limit) || limit < 0 || (unit === "%" && limit > 100))
+				throw Error(
+					unit === "%"
+						? `${label} must be between 0 and 100%.`
+						: `${label} must be a finite, nonnegative time.`,
+				);
+		}
+		if ((limits.minDutyPct ?? 0) > (limits.maxDutyPct ?? 100))
+			throw Error("Minimum high duty cannot exceed maximum high duty.");
+	}
 }
 
 type Levels = Omit<Thresholds, "mode">;
@@ -124,6 +165,7 @@ function findEdges(
 ) {
 	const { low, mid, high } = levels;
 	const edges: Edge[] = [];
+	let missing = false;
 	let run: Run | undefined;
 	let first = start;
 	let state: -1 | 0 | 1 = 0;
@@ -133,6 +175,7 @@ function findEdges(
 	for (let i = start; i < end; i++) {
 		const value = values[i];
 		if (!Number.isFinite(value)) {
+			missing = true;
 			if (run) run.last = i - 1;
 			run = undefined;
 			first = i + 1;
@@ -171,7 +214,7 @@ function findEdges(
 		}
 		prev = value;
 	}
-	return edges;
+	return { edges, missing };
 }
 
 function median(samples: number[], us: number) {
@@ -223,9 +266,13 @@ function outputStats(values: Float64Array, start: number, end: number) {
 	let minV = Infinity;
 	let maxV = -Infinity;
 	let hasSpan = false;
+	let missing = false;
 	for (let i = start; i < end; i++) {
 		const value = values[i];
-		if (!Number.isFinite(value)) continue;
+		if (!Number.isFinite(value)) {
+			missing = true;
+			continue;
+		}
 		minV = Math.min(minV, value);
 		maxV = Math.max(maxV, value);
 		if (i > start && Number.isFinite(values[i - 1])) hasSpan = true;
@@ -234,6 +281,7 @@ function outputStats(values: Float64Array, start: number, end: number) {
 		minV: minV === Infinity ? NaN : minV,
 		maxV: maxV === -Infinity ? NaN : maxV,
 		hasSpan,
+		missing,
 	};
 }
 
@@ -259,16 +307,17 @@ function highTime(
 	return high;
 }
 
-function cycleDuty(
+function cycleStats(
 	values: Float64Array,
-	mid: number,
+	mid: number | undefined,
 	drive: Edge[],
 	output: Edge[],
+	us: number,
 ) {
-	// Use a complete drive period when available; otherwise use output periods.
-	const hasPeriod = (_: Edge, i: number, edges: Edge[]) =>
-		edges[i + 2]?.run === edges[i].run;
-	const clock = drive.some(hasPeriod) ? drive : output;
+	// Use complete drive periods for duty when available, otherwise use output periods.
+	const useDrive = drive.some((edge, i) => drive[i + 2]?.run === edge.run);
+	const clock = useDrive ? drive : output;
+	const drivePeriods: number[] = [];
 	const times: number[] = [];
 	const periods: number[] = [];
 	let rising: boolean | undefined;
@@ -278,14 +327,20 @@ function cycleDuty(
 		if (start.run !== end.run) continue;
 		rising ??= start.rising;
 		if (start.rising !== rising) continue;
+		const period = end.at - start.at;
+		if (useDrive) drivePeriods.push(period);
+		if (mid === undefined) continue;
 		const high = highTime(values, mid, start.at, end.at);
 		if (high === undefined) continue;
 		times.push(high);
-		periods.push(end.at - start.at);
+		periods.push(period);
 	}
 	const time = median(times, 1);
 	const period = median(periods, 1);
-	return time !== undefined && period ? (100 * time) / period : undefined;
+	return {
+		duty: time !== undefined && period ? (100 * time) / period : undefined,
+		drivePeriodUs: median(drivePeriods, us),
+	};
 }
 
 function sampleAt(values: Float64Array, at: number) {
@@ -356,6 +411,54 @@ function compliance(
 	};
 }
 
+type PointMeasurements = Omit<
+	SwitchingResult,
+	"verdict" | "assessment" | "warning"
+>;
+type LimitedMetric = (typeof switchingLimitFields)[number][1];
+
+function assess(
+	point: PointMeasurements,
+	limits: SwitchingLimits | undefined,
+	uncertainty: Partial<Record<LimitedMetric, string>>,
+	gaps: boolean,
+): Pick<SwitchingResult, "verdict" | "assessment"> {
+	if (!limits)
+		return { verdict: point.logic, assessment: `Logic only: ${point.reason}` };
+
+	const failures: string[] = [];
+	const incomplete = new Set<string>();
+	let configured = false;
+	for (const [key, metric, label, unit] of switchingLimitFields) {
+		const limit = limits[key];
+		if (limit === undefined) continue;
+		configured = true;
+		const value = point[metric];
+		const problem = uncertainty[metric];
+		if (problem) incomplete.add(problem);
+		else if (value === undefined || !Number.isFinite(value))
+			incomplete.add(`${label} could not be checked.`);
+		else if (key === "minDutyPct" ? value < limit : value > limit)
+			failures.push(
+				`${label}: measured ${Number(value.toPrecision(6))} ${unit}, limit ${limit} ${unit}.`,
+			);
+	}
+	if (!configured)
+		return { verdict: point.logic, assessment: `Logic only: ${point.reason}` };
+
+	if (point.logic === "fail") failures.unshift(point.reason);
+	else if (point.logic === "incomplete") incomplete.add(point.reason);
+	if (gaps) incomplete.add("Missing samples make the check incomplete.");
+	if (failures.length)
+		return { verdict: "fail", assessment: failures.join(" ") };
+	if (incomplete.size)
+		return { verdict: "incomplete", assessment: [...incomplete].join(" ") };
+	return {
+		verdict: "pass",
+		assessment: "Logic and all configured limits passed.",
+	};
+}
+
 export function measureSwitching(
 	drive: Float64Array,
 	output: Float64Array,
@@ -378,11 +481,12 @@ export function measureSwitching(
 	}
 	const driveLevels = levelsFor(drive, spec.drive);
 	const outputLevels = levelsFor(output, spec.output);
-	const driveEdges = driveLevels
+	const driveScan = driveLevels
 		? findEdges(drive, hysteresis(driveLevels), start, end)
-		: [];
+		: undefined;
+	const driveEdges = driveScan?.edges ?? [];
 	const outputEdges = outputLevels
-		? findEdges(output, hysteresis(outputLevels), start, end)
+		? findEdges(output, hysteresis(outputLevels), start, end).edges
 		: [];
 	const driveRising = spec.driveEdge === "rising";
 	const outputRising = spec.outputEdge === "rising";
@@ -390,9 +494,9 @@ export function measureSwitching(
 	const opposite = delays(driveEdges, outputEdges, !driveRising, !outputRising);
 	const rises: number[] = [];
 	const falls: number[] = [];
-	const { minV, maxV, hasSpan } = outputStats(output, start, end);
+	const { minV, maxV, hasSpan, missing } = outputStats(output, start, end);
 	if (outputLevels && minV <= outputLevels.low && maxV >= outputLevels.high) {
-		for (const edge of findEdges(output, outputLevels, start, end))
+		for (const edge of findEdges(output, outputLevels, start, end).edges)
 			(edge.rising ? rises : falls).push(edge.duration);
 	}
 	const logic = driveLevels
@@ -402,17 +506,27 @@ export function measureSwitching(
 				reason:
 					"Drive samples do not establish a swing for percent thresholds.",
 			};
-	let duty: number | undefined;
-	if (outputLevels && hasSpan) {
-		const { mid } = outputLevels;
-		if (maxV < mid) duty = 0;
-		else if (minV >= mid) duty = 100;
-		else duty = cycleDuty(output, mid, driveEdges, outputEdges);
-	}
-	return {
+	const mid = hasSpan ? outputLevels?.mid : undefined;
+	const flatDuty =
+		mid === undefined
+			? undefined
+			: maxV < mid
+				? 0
+				: minV >= mid
+					? 100
+					: undefined;
+	const cycles = cycleStats(
+		output,
+		flatDuty === undefined ? mid : undefined,
+		driveEdges,
+		outputEdges,
+		us,
+	);
+	const point: PointMeasurements = {
 		minV,
 		maxV,
-		duty,
+		duty: flatDuty ?? cycles.duty,
+		drivePeriodUs: cycles.drivePeriodUs,
 		...logic,
 		driveMid: driveLevels?.mid,
 		outputMid: outputLevels?.mid,
@@ -421,5 +535,35 @@ export function measureSwitching(
 		riseUs: median(rises, us),
 		fallUs: median(falls, us),
 		pairs: selected.length,
+	};
+	const gaps = missing || driveScan?.missing === true;
+	const uncertainty: Partial<Record<LimitedMetric, string>> = {};
+	if (selected.length < 2)
+		uncertainty.delayUs = `Selected delay needs at least 2 unambiguous pairs (${selected.length} found).`;
+	if (opposite.length < 2)
+		uncertainty.oppositeDelayUs = `Opposite delay needs at least 2 unambiguous pairs (${opposite.length} found).`;
+	if (rises.some((duration) => duration < 2))
+		uncertainty.riseUs =
+			"Output rise is under-resolved (at least one edge spans less than 2 sample intervals).";
+	if (falls.some((duration) => duration < 2))
+		uncertainty.fallUs =
+			"Output fall is under-resolved (at least one edge spans less than 2 sample intervals).";
+
+	const warnings = Object.values(uncertainty);
+	if (gaps) warnings.push("Capture contains missing samples.");
+	if (!driveLevels)
+		warnings.push("Drive percent thresholds could not be resolved.");
+	else if (!driveEdges.length)
+		warnings.push("No drive edges crossed the required thresholds.");
+	if (!outputLevels)
+		warnings.push("Output percent thresholds could not be resolved.");
+	else if (!rises.length || !falls.length)
+		warnings.push(
+			"Missing output rise or fall crossings at the low and high thresholds.",
+		);
+	return {
+		...point,
+		...assess(point, spec.limits, uncertainty, gaps),
+		warning: warnings.length ? warnings.join(" ") : undefined,
 	};
 }

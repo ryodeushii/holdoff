@@ -38,6 +38,7 @@ export const defaults: Settings = {
 };
 
 export const ranges = profile.ranges.map(({ volts }) => volts);
+export const probeFactors: readonly number[] = [1, 10, 100, 1000];
 export const timebases = profile.times.map((time) => ({
 	...time,
 	converter: profile.modes[time.slot],
@@ -186,6 +187,20 @@ export function captureLayout(settings: Settings): CaptureLayout {
 	];
 }
 
+// Auto can return stale leading slots; at full depth the last packed pair
+// word can contain a false one-sample pulse.
+export function captureWindow(
+	samples: number,
+	stride: number,
+	triggered: boolean,
+	roll = false,
+) {
+	return {
+		firstSample: triggered || roll ? 0 : 16,
+		endSample: stride === 2 && samples === 32768 ? samples - 4 : samples,
+	};
+}
+
 /** Retain the time slots of unreliable RAM words as gaps, without changing raw data. */
 export function decode(
 	raw: DataView,
@@ -197,9 +212,12 @@ export function decode(
 	if (raw.byteLength !== bytes)
 		throw new Error(`Incomplete frame: ${raw.byteLength}/${bytes} bytes.`);
 	const samples: Float64Array[] = [];
-	const first = triggered || settings.roll ? 0 : 16;
-	// At full depth the final packed CH pair word can contain a false one-sample pulse.
-	const end = stride === 2 && bytes === 65536 ? length - 4 : length;
+	const { firstSample: first, endSample: end } = captureWindow(
+		length,
+		stride,
+		triggered,
+		settings.roll,
+	);
 	const mode = adcMode(settings.timeUs);
 	for (let ch = 0; ch < channels.length; ch++) {
 		const { enabled, volts, probe } = channels[ch];

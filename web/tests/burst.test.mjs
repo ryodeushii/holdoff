@@ -281,7 +281,9 @@ test("square sweep completes measurement only after shutdown, including cancella
 			assert.ok(
 				points.every(
 					(p) =>
-						p.evidence.raw.byteLength === 65536 && p.switching.logic !== "pass",
+						p.evidence.raw.byteLength === 65536 &&
+						!p.switching &&
+						/drive/.test(p.issue),
 				),
 			);
 		} else {

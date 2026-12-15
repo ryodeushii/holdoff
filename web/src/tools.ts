@@ -32,9 +32,20 @@ export function tools(redraw: () => void) {
 	dock
 		.querySelector<HTMLButtonElement>("#dock-close")
 		?.addEventListener("click", () => activate());
+	const options = node<HTMLButtonElement>("#trace-options");
+	options.onclick = () => {
+		const open = node("#record").classList.toggle("show-options");
+		options.setAttribute("aria-expanded", String(open));
+		options.textContent = open ? "Less" : "More";
+	};
 	const actions = [
 		["Events · Find edges, pulses, faults or sequences", "[data-pane=events]"],
 		["Measurements · Statistics, trends and masks", "[data-pane=lab]"],
+		[
+			"Switching · Propagation delay, thresholds and logic limits",
+			"[data-pane=lab]",
+			".switching-lab",
+		],
 		["Display · Scale, filters and persistence", "[data-pane=processing]"],
 		["Math · Edit expression", "[data-pane=expressions]"],
 		["Notes · Annotate cursor or selection", "[data-pane=notes]"],
@@ -46,6 +57,7 @@ export function tools(redraw: () => void) {
 		["Analyze · FFT and bus decoding", "[data-mode=analysis]"],
 		["Generator · Waveforms and sweeps", "[data-mode=generator]"],
 		["Inputs & trigger", "#setup"],
+		["Experiment · Save or load setup", "#experiment"],
 		["History and recording", "#library"],
 		["Save · Session, plot and samples", "#save"],
 		["Open capture", "#open"],
@@ -61,17 +73,17 @@ export function tools(redraw: () => void) {
 		["Reset channel positions", "#reset"],
 		["Measure a recorded pulse · Probe, period and clipping lesson", "#learn"],
 		["Explore synthetic demo", "#demo"],
-	].map(([label, selector]) => {
+	].map(([label, selector, detail]) => {
 		const target = document.querySelector<HTMLButtonElement>(
 			`${selector.startsWith("[data-mode") ? "nav " : selector.startsWith("[data-pane") ? "#dock " : ""}${selector}`,
 		);
 		if (!target) throw new Error(selector);
-		return { label, target };
+		return { label, target, detail };
 	});
 	function filter() {
 		results.replaceChildren();
 		const terms = search.value.toLowerCase().trim().split(/\s+/);
-		for (const { label, target } of actions) {
+		for (const { label, target, detail } of actions) {
 			if (!terms.every((term) => label.toLowerCase().includes(term))) continue;
 			const item = document.createElement("button");
 			item.textContent = label;
@@ -80,6 +92,12 @@ export function tools(redraw: () => void) {
 			item.onclick = () => {
 				palette.close();
 				target.click();
+				if (detail) {
+					const panel = node<HTMLDetailsElement>(detail);
+					panel.open = true;
+					panel.querySelector("summary")?.focus();
+					panel.scrollIntoView({ block: "center" });
+				}
 			};
 			results.append(item);
 		}

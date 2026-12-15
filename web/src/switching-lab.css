@@ -11,7 +11,8 @@
 .switching-lab .switching-lab-status {
 	margin-top: 8px;
 }
-.switching-lab [data-switching-lab="logic"] {
+.switching-lab
+	:is([data-switching-lab="logic"], [data-switching-lab="verdict"]) {
 	margin-inline-end: 4px;
 	font-weight: 600;
 }
@@ -25,7 +26,8 @@
 .switching-lab .lab-note.switching-lab-error:empty {
 	margin: 0;
 }
-.switching-lab [data-state="incomplete"] {
+.switching-lab [data-state="incomplete"],
+.switching-lab .lab-note.switching-lab-warning {
 	color: var(--c4);
 }
 .switching-lab .switching-lab-readings {

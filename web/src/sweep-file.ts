@@ -1,5 +1,6 @@
 import { durationMs, preset } from "./burst.ts";
 import {
+	captureWindow,
 	defaults,
 	maxSamples,
 	sampleDepths,
@@ -15,7 +16,6 @@ import {
 	type SweepEvidence,
 	type SweepPlan,
 	type SweepPoint,
-	sweepWindow,
 	switchCapture,
 } from "./sweep.ts";
 
@@ -130,8 +130,8 @@ export function loadSweep(text: string): SweepRecord {
 			response.enabled !== true
 		)
 			throw invalid;
-		const packed = Uint8Array.from(atob(raw), (code) => code.charCodeAt(0));
-		const samples = packed.length / 2;
+		const bytes = atob(raw);
+		const samples = bytes.length / 2;
 		if (!sampleDepths.includes(samples) || samples > maxSamples(2))
 			throw invalid;
 		const settings = {
@@ -150,6 +150,10 @@ export function loadSweep(text: string): SweepRecord {
 			level: square ? triggerLevel : 0,
 		};
 		validate(settings);
+		// Fill the final buffer directly; Uint8Array.from(string) materializes
+		// an intermediate array of one-character strings per frame.
+		const packed = new Uint8Array(bytes.length);
+		for (let i = 0; i < bytes.length; i++) packed[i] = bytes.charCodeAt(i);
 		if (plan.switching) {
 			const expected = switchCapture(
 				hz,
@@ -176,7 +180,7 @@ export function loadSweep(text: string): SweepRecord {
 				),
 			};
 		}
-		const window = sweepWindow(samples, triggered);
+		const window = captureWindow(samples, 2, triggered);
 		const cycles = ((fittedSamples - 1) * timing(timeUs).intervalNs * hz) / 1e9;
 		if (
 			!Number.isInteger(fittedSamples) ||

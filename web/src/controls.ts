@@ -7,6 +7,7 @@ import {
 	intervalUs,
 	maxSamples,
 	positions,
+	probeFactors,
 	ranges,
 	type Settings,
 	sampleDepths,
@@ -171,7 +172,10 @@ export function editor(apply: (s: Settings) => void) {
 				ranges.map((r) => `${r} V/div`),
 			),
 			coupling = select("coupling", ["DC", "AC"]),
-			probe = select("probe", ["×1", "×10", "×100", "×1000"]);
+			probe = select(
+				"probe",
+				probeFactors.map((factor) => `×${factor}`),
+			);
 		source.add(new Option(`CH${i + 1}`, String(i)));
 		alternateSource.add(new Option(`CH${i + 1}`, String(i)));
 		const position = document.createElement("input"),
@@ -195,7 +199,7 @@ export function editor(apply: (s: Settings) => void) {
 				enabled: r.enabled.checked,
 				volts: ranges[r.scale.selectedIndex],
 				ac: r.coupling.value === "AC",
-				probe: 10 ** r.probe.selectedIndex,
+				probe: probeFactors[r.probe.selectedIndex],
 				position: r.position.valueAsNumber,
 				bandwidth: r.bandwidth.checked,
 			})),
@@ -305,7 +309,7 @@ export function editor(apply: (s: Settings) => void) {
 			row.enabled.checked = c.enabled;
 			row.scale.selectedIndex = ranges.indexOf(c.volts);
 			row.coupling.selectedIndex = Number(c.ac);
-			row.probe.selectedIndex = Math.log10(c.probe);
+			row.probe.selectedIndex = probeFactors.indexOf(c.probe);
 			row.position.valueAsNumber = c.position ?? 128;
 			row.bandwidth.checked = !!c.bandwidth;
 		}

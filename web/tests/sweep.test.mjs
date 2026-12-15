@@ -79,6 +79,38 @@ test("invalid sweep bounds, counts, dwell and channels are rejected", () => {
 	);
 });
 
+test("exact lists preserve measured frequencies and direction, rejecting ambiguous plans", () => {
+	const stepsHz = [
+		1000, 2000, 5000, 10000, 15000, 20000, 25000, 30000, 40000, 50000, 75000,
+		100000,
+	];
+	const plan = {
+		...measured,
+		stepsHz,
+		start: 1000,
+		end: 100000,
+		count: stepsHz.length,
+		log: true,
+	};
+	assert.deepEqual(frequencies(plan), stepsHz);
+	const reverse = stepsHz.toReversed();
+	assert.deepEqual(
+		frequencies({ ...plan, start: 100000, end: 1000, stepsHz: reverse }),
+		reverse,
+	);
+	for (const steps of [
+		null,
+		{},
+		[],
+		reverse,
+		stepsHz.with(3, 5000),
+		stepsHz.with(4, 1234),
+		stepsHz.with(5, 20000.1),
+		stepsHz.with(0, 2000),
+		stepsHz.with(-1, 500000),
+	])
+		assert.throws(() => frequencies({ ...plan, stepsHz: steps }));
+});
 test("single-frequency plans are reserved for measured repeats", () => {
 	assert.deepEqual(
 		frequencies({ ...measured, start: 100, end: 100, count: 1 }),

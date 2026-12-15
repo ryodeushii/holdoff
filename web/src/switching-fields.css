@@ -4,7 +4,12 @@
 	min-width: 0;
 }
 .switching-fields
-	:is(.switching-threshold-groups, .switching-thresholds, .switching-options) {
+	:is(
+		.switching-threshold-groups,
+		.switching-thresholds,
+		.switching-options,
+		.switching-limits
+	) {
 	display: grid;
 	gap: 6px 8px;
 	align-items: end;
@@ -12,13 +17,24 @@
 .switching-fields .switching-threshold-groups {
 	grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
 }
-.switching-fields .switching-thresholds {
-	grid-template-columns: repeat(3, minmax(0, 1fr));
+.switching-fields :is(.switching-thresholds, .switching-limits) {
 	min-width: 0;
 	margin: 0;
 	padding: 4px 8px 8px;
 	border: 1px solid var(--edge);
 	border-radius: 5px;
+}
+.switching-fields .switching-thresholds {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.switching-fields .switching-limits {
+	grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+}
+.switching-fields .switching-limits p {
+	grid-column: 1 / -1;
+	margin: 0;
+	color: var(--muted);
+	font-size: 12px;
 }
 .switching-fields legend {
 	padding-inline: 4px;
@@ -30,7 +46,9 @@
 .switching-fields .switching-options {
 	grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr));
 }
-.switching-fields :is(.switching-thresholds, .switching-options) label {
+.switching-fields
+	:is(.switching-thresholds, .switching-options, .switching-limits)
+	label {
 	display: grid;
 	gap: 3px;
 	min-width: 0;

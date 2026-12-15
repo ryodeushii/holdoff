@@ -1,4 +1,5 @@
 import type { Frame } from "./record.ts";
+import { captureLayout, captureWindow } from "./settings.ts";
 import {
 	defaultSwitching,
 	measureSwitching,
@@ -18,6 +19,7 @@ const readouts = [
 	["maxV", "Output max", "V"],
 	["driveMid", "Drive mid threshold", "V"],
 	["outputMid", "Output mid threshold", "V"],
+	["drivePeriodUs", "Measured drive period", "µs"],
 ] as const;
 
 function format(value: number | undefined, unit: string) {
@@ -38,8 +40,11 @@ export function switchingLab(root: HTMLDetailsElement) {
 		</div>
 		<div data-switching-lab="fields"></div>
 		<p class="lab-note switching-lab-error" data-switching-lab="error" role="status"></p>
+		<p class="lab-note switching-lab-status"><strong data-switching-lab="verdict">Verdict: Not measured</strong>
+			<span data-switching-lab="assessment"></span></p>
 		<p class="lab-note switching-lab-status"><strong data-switching-lab="logic">Logic: Not measured</strong>
 			<span data-switching-lab="reason"></span></p>
+		<p class="lab-note switching-lab-warning" data-switching-lab="warning" hidden></p>
 		<dl class="lab-readings switching-lab-readings" aria-label="Current gate switching measurements">
 			${readouts.map(([key, title]) => `<div><dt>${title}</dt><dd data-switching-reading="${key}">—</dd></div>`).join("")}
 		</dl>
@@ -50,6 +55,7 @@ export function switchingLab(root: HTMLDetailsElement) {
 			<p class="lab-note">Delay measures from the drive mid crossing to the matching output mid crossing. The lab rejects pairs with more than one matching output edge before the next drive edge of the same direction. Opposite delay reverses both selected edges.</p>
 			<p class="lab-note">Delay, rise and fall show median times. Rise and fall use the output low and high thresholds. Duty shows the share of measured time above the output mid threshold.</p>
 			<p class="lab-note">The output must reach VIL max or lower for logic low, and VIH min or higher for logic high. Inverting expects output high when drive is low. The check looks for the expected level before the next drive edge. Logic polarity does not change the selected delay edges.</p>
+			<p class="lab-note">With optional limits, the verdict checks logic and each limit. Delay checks need at least two unambiguous pairs. Rise and fall checks need at least two sample intervals between thresholds on each measured edge. Warnings can still apply to measurements without limits.</p>
 		</details>`;
 
 	const node = <T extends HTMLElement = HTMLElement>(key: string) =>
@@ -59,6 +65,9 @@ export function switchingLab(root: HTMLDetailsElement) {
 	const error = node("error");
 	const logic = node("logic");
 	const reason = node("reason");
+	const verdict = node("verdict");
+	const assessment = node("assessment");
+	const warning = node("warning");
 	const cells = readouts.map(
 		([key]) =>
 			root.querySelector<HTMLElement>(
@@ -117,11 +126,25 @@ export function switchingLab(root: HTMLDetailsElement) {
 	}
 
 	function show(result: SwitchingResult | undefined, note: string) {
-		const label = result ? logicLabels[result.logic] : "Not measured";
-		text(logic, `Logic: ${label}`);
-		const state = result?.logic ?? "";
-		if (logic.dataset.state !== state) logic.dataset.state = state;
+		for (const [node, title, state] of [
+			[verdict, "Verdict", result?.verdict],
+			[logic, "Logic", result?.logic],
+		] as const) {
+			text(node, `${title}: ${state ? logicLabels[state] : "Not measured"}`);
+			if (node.dataset.state !== (state ?? ""))
+				node.dataset.state = state ?? "";
+		}
+		text(
+			assessment,
+			result
+				? spec.limits
+					? result.assessment
+					: "No optional limits set."
+				: "",
+		);
 		text(reason, note);
+		text(warning, result?.warning ? `Uncertainty: ${result.warning}` : "");
+		warning.hidden = !result?.warning;
 		for (const [i, [key, , unit]] of readouts.entries()) {
 			text(cells[i], format(result?.[key], unit));
 		}
@@ -138,13 +161,22 @@ export function switchingLab(root: HTMLDetailsElement) {
 				"This capture needs two inputs to measure switching.",
 			);
 		const { frame, start, end } = view;
+		const settings = frame.acquisition?.settings;
+		const valid =
+			settings &&
+			captureWindow(
+				settings.samples,
+				captureLayout(settings).stride,
+				frame.triggered === true,
+				settings.roll,
+			);
 		const result = measureSwitching(
 			frame.values[activeChannels.indexOf(Number(drive.value))],
 			frame.values[activeChannels.indexOf(Number(output.value))],
 			frame.us,
 			spec,
-			start,
-			end,
+			valid ? Math.max(start, valid.firstSample) : start,
+			valid ? Math.min(end, valid.endSample) : end,
 		);
 		show(result, result.reason);
 	}

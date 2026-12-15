@@ -1,5 +1,6 @@
 import "./sweep-panel.css";
 import type { Generator } from "./burst.ts";
+import type { ExperimentSweep } from "./experiment-file.ts";
 import { frequencyScale, plotLeft, plotRight } from "./response.ts";
 import { responseControls, responseTemplate } from "./response-controls.ts";
 import { timing } from "./settings.ts";
@@ -36,10 +37,16 @@ const template = `<details class="sweep-panel">
 			<label>Start (Hz)<input id="sweep-start-hz" type="number" step="1" value="1000" required></label>
 			<label>End (Hz)<input id="sweep-end-hz" type="number" step="1" value="10000" required></label>
 			<label>Points<input id="sweep-count" type="number" min="2" max="${maxSweepPoints}" step="1" value="21" required></label>
-			<label>Spacing<select id="sweep-spacing"><option value="linear">Linear</option><option value="log">Logarithmic</option></select></label>
+			<label>Spacing<select id="sweep-spacing"><option value="linear">Linear</option><option value="log">Logarithmic</option><option value="list">List · linear axis</option><option value="list-log">List · log axis</option></select></label>
 			<label>Settling dwell (ms)<input id="sweep-dwell" type="number" min="10" max="10000" step="any" value="100" required></label>
 			<label>Measurement<select id="sweep-measurement"><option value="output">Output only</option><option value="response">Gain and phase</option><option value="switching">Square switching</option></select></label>
 		</div>
+		<div class="sweep-fields" id="sweep-list" hidden>
+			<label>Frequencies (whole Hz, ascending or descending)
+				<input id="sweep-steps" type="text" autocomplete="off" maxlength="2048" placeholder="1000, 2000, 5000, 10000" spellcheck="false">
+			</label>
+		</div>
+		<output id="sweep-preview"></output>
 		<div class="sweep-fields" id="sweep-channels" hidden>
 			<label>Reference input<select id="sweep-reference">${channels}</select></label>
 			<label>Response input<select id="sweep-response">${channels}</select></label>
@@ -326,6 +333,9 @@ export function sweepPanel(
 	const dwell = element<HTMLInputElement>("#sweep-dwell");
 	const minimumCycles = element<HTMLInputElement>("#sweep-cycles");
 	const spacing = element<HTMLSelectElement>("#sweep-spacing");
+	const list = element("#sweep-list");
+	const steps = element<HTMLInputElement>("#sweep-steps");
+	const preview = element("#sweep-preview");
 	const measurement = element<HTMLSelectElement>("#sweep-measurement");
 	const reference = element<HTMLSelectElement>("#sweep-reference");
 	const response = element<HTMLSelectElement>("#sweep-response");
@@ -445,6 +455,9 @@ export function sweepPanel(
 	function validate() {
 		const measured = measurement.value !== "output";
 		const square = measurement.value === "switching";
+		const custom = spacing.value.startsWith("list");
+		list.hidden = !custom;
+		for (const input of [startHz, endHz, count]) input.disabled = custom;
 		switchRoot.hidden = !square;
 		channelFields.hidden = !measured;
 		limits.textContent = square
@@ -456,7 +469,7 @@ export function sweepPanel(
 			start: startHz.valueAsNumber,
 			end: endHz.valueAsNumber,
 			count: count.valueAsNumber,
-			log: spacing.value === "log",
+			log: spacing.value.endsWith("log"),
 			dwellMs: dwell.valueAsNumber,
 			minimumCycles: measured
 				? minimumCycles.valueAsNumber
@@ -465,6 +478,18 @@ export function sweepPanel(
 			response: measured ? Number(response.value) : null,
 		};
 		try {
+			if (custom) {
+				const text = steps.value.trim();
+				if (!/^\d+(?:(?:\s*,\s*|\s+)\d+)*$/.test(text))
+					throw Error(
+						"Separate whole Hz with commas or spaces. Do not group thousands.",
+					);
+				const values = text.split(/[\s,]+/).map(Number);
+				plan.stepsHz = values;
+				plan.start = values[0];
+				plan.end = values[values.length - 1];
+				plan.count = values.length;
+			}
 			if (plan.count < 2)
 				throw new Error(`Use 2–${maxSweepPoints} whole points.`);
 			if (square)
@@ -474,10 +499,12 @@ export function sweepPanel(
 					phase: wave?.phase ?? 0,
 				};
 			frequencies(plan);
+			preview.textContent = `${plan.start} → ${plan.end} Hz · ${plan.count} points · ${compact((plan.count * plan.dwellMs) / 1000)} s total dwell, plus transfers${measured ? " and capture" : ""}`;
 			draft = plan;
 			validation.textContent = "";
 		} catch (error) {
 			draft = undefined;
+			preview.textContent = "";
 			validation.textContent =
 				error instanceof Error ? error.message : String(error);
 		}
@@ -540,11 +567,12 @@ export function sweepPanel(
 		if (point.switching) {
 			const r = point.switching;
 			metrics.push(
-				`${r.logic} · ${r.pairs} pairs`,
+				`${r.verdict} · ${r.pairs} pairs`,
 				`Drive ${r.driveMid ?? "—"} V · output ${r.outputMid ?? "—"} V`,
 				`Delay ${r.delayUs === undefined ? "—" : compact(r.delayUs)} µs · opposite ${r.oppositeDelayUs === undefined ? "—" : compact(r.oppositeDelayUs)} µs`,
 			);
 		}
+		if (point.switching?.warning) metrics.push(point.switching.warning);
 		if (finite(point.gainDb)) metrics.push(`${compact(point.gainDb)} dB`);
 		if (finite(point.phaseDeg)) metrics.push(`${compact(point.phaseDeg)}°`);
 		if (finite(point.referenceVpp))
@@ -593,7 +621,7 @@ export function sweepPanel(
 	repeatButton.onclick = () => {
 		if (repeatButton.disabled || !selected || !run) return;
 		const { hz } = selected.point;
-		start({ ...run, start: hz, end: hz, count: 1 }, true);
+		start({ ...run, stepsHz: undefined, start: hz, end: hz, count: 1 }, true);
 	};
 	fields.oninput = (event) => {
 		if (!switchRoot.contains(event.target as Node)) validate();
@@ -608,6 +636,42 @@ export function sweepPanel(
 	validate();
 
 	const panel = {
+		readSetup(): ExperimentSweep {
+			if (!draft)
+				throw new Error(
+					`Correct the sweep draft before saving: ${validation.textContent}`,
+				);
+			const { switching, ...plan } = draft;
+			return {
+				...plan,
+				switching: switching !== undefined,
+				thresholds: switching?.spec ?? thresholds.read(),
+			};
+		},
+		restoreSetup(next: ExperimentSweep) {
+			startHz.valueAsNumber = next.start;
+			endHz.valueAsNumber = next.end;
+			count.valueAsNumber = next.count;
+			dwell.valueAsNumber = next.dwellMs;
+			minimumCycles.valueAsNumber = next.minimumCycles;
+			spacing.value = next.stepsHz
+				? next.log
+					? "list-log"
+					: "list"
+				: next.log
+					? "log"
+					: "linear";
+			steps.value = next.stepsHz?.join(", ") ?? "";
+			measurement.value = next.switching
+				? "switching"
+				: next.reference === null
+					? "output"
+					: "response";
+			reference.value = String(next.reference ?? 1);
+			response.value = String(next.response ?? 2);
+			thresholds.restore(next.thresholds);
+			validate();
+		},
 		update(available: boolean, next: Generator) {
 			enabled = available;
 			const changed = wave !== next;
@@ -631,6 +695,7 @@ export function sweepPanel(
 				responseView.reset();
 				shown = points;
 				switchingView.begin(plan, points);
+				results.classList.toggle("switching-results", !!plan.switching);
 				const headings = plan.switching
 					? switchingHeadings
 					: [
