@@ -17,9 +17,13 @@ export interface Spectrum {
 	end: number;
 	binHz: number;
 	volts: Float64Array;
+	resolutionHz: number;
+	mainLobeHalfWidthHz: number;
 	peak?: { hz: number; volts: number };
 	thd?: number;
 	harmonics?: number;
+	harmonicAmplitudes?: number[];
+	harmonicLimit?: "resolution" | "nyquist" | "order";
 }
 
 function fft(real: Float64Array, imag: Float64Array) {
@@ -171,8 +175,17 @@ export function spectrum(
 			peakBin = bin;
 		}
 	}
-	const binHz = 1e6 / us / n;
-	const result: Spectrum = { start: first, end: first + count, binHz, volts };
+	const sampleHz = 1e6 / us;
+	const binHz = sampleHz / n;
+	const resolutionHz = sampleHz / count;
+	const result: Spectrum = {
+		start: first,
+		end: first + count,
+		binHz,
+		volts,
+		resolutionHz,
+		mainLobeHalfWidthHz: mainLobe * resolutionHz,
+	};
 	if (!volts[peakBin]) return result;
 
 	// Compare the raw magnitudes near Nyquist: its displayed bin is one-sided.
@@ -194,20 +207,29 @@ export function spectrum(
 	const normalizedHz = (peakBin + offset) / n;
 	const peakVolts = plan.amplitude(samples, first, mean, normalizedHz);
 	result.peak = { hz: (peakBin + offset) * binHz, volts: peakVolts };
+	const amplitudes = [peakVolts];
+	result.harmonicAmplitudes = amplitudes;
 
 	// Skip unresolved harmonics and terms that would alias through Nyquist.
-	if (normalizedHz * count >= 2 * mainLobe && peakVolts > 0) {
-		let squares = 0;
-		for (
-			let h = 2;
-			h <= LAST_HARMONIC && h * normalizedHz + mainLobe / count < 0.5;
-			++h
-		) {
-			const harmonic = plan.amplitude(samples, first, mean, h * normalizedHz);
-			squares += harmonic * harmonic;
-			result.harmonics = h;
-		}
-		if (result.harmonics) result.thd = Math.sqrt(squares) / peakVolts;
+	if (normalizedHz * count < 2 * mainLobe || peakVolts <= 0) {
+		result.harmonicLimit = "resolution";
+		return result;
+	}
+	let squares = 0;
+	for (
+		let h = 2;
+		h <= LAST_HARMONIC && h * normalizedHz + mainLobe / count < 0.5;
+		++h
+	) {
+		const harmonic = plan.amplitude(samples, first, mean, h * normalizedHz);
+		squares += harmonic * harmonic;
+		amplitudes.push(harmonic);
+	}
+	result.harmonicLimit =
+		amplitudes.length === LAST_HARMONIC ? "order" : "nyquist";
+	if (amplitudes.length > 1) {
+		result.harmonics = amplitudes.length;
+		result.thd = Math.sqrt(squares) / peakVolts;
 	}
 	return result;
 }

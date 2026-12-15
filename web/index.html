@@ -147,10 +147,18 @@
   <section id="welcome">
     <div><h1>Connect your 6204BD</h1><p>Use a V1.00 / E005 board with other scope software closed. Run configures the inputs and resets acquisition. It does not start the generator.</p>
       <p>Default: CH3 and CH4, rising edge on CH4. Connect the ×1 probe to the compensation output or choose Auto in Inputs &amp; trigger.</p>
-      <button id="check">Check connection</button><button id="demo">Explore demo</button>
+      <button id="check">Check connection</button><button id="learn">Measure a recorded pulse</button><button id="demo">Synthetic demo</button>
     </div>
   </section>
   <div id="record" hidden>
+    <section id="lesson" hidden aria-label="Measure a recorded pulse">
+      <strong>CH4 · 1 kHz compensation</strong>
+      <button id="lesson-edge">Find rising edge</button><button id="lesson-period">Select one period</button>
+      <label>Readout <select id="lesson-probe"><option value="1">×1 recorded</option><option value="10">×10 simulated</option></select></label>
+      <label><input id="lesson-clip" type="checkbox"> Simulate clipping</label>
+      <button id="lesson-close">Close guide</button>
+      <output id="lesson-hint"></output>
+    </section>
     <section class="bar">
       <span id="metadata"></span>
       <select id="math" aria-label="Math trace"><option value="">Math off</option></select>

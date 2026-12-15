@@ -55,6 +55,17 @@ Both channel pairs captured 4096 samples per channel at 800 ns/sample. With risi
 | CH1 / CH2 | 1000.3 Hz, 1.029 Vpp | 1000 Hz, 2.133 Vpp, 50% duty |
 | CH3 / CH4 | 1000.3 Hz, 1.021 Vpp | 1000 Hz, 2.112 Vpp, 50% duty |
 
+## Browser recording checks
+
+On V1.00/E005 in headed Chromium, CH3 idle and CH4 compensation, Normal rising at 0.5 V, 4,096 samples per input at 1.25 MS/s:
+
+- A 16 MiB disk run stopped at 2,048 complete frames. First to last USB completion spanned 70.969 s. All 2,048 CH4 period estimates were inside 998–1,002 µs when replayed from disk. This checks recorded periods, not continuity or absolute time calibration.
+- Foreground windows of 100 acquisitions ending at frames 500, 1,000, 1,500 and 2,000 showed 28.3–29.3 frames/s, median read latency 25.7–26.3 ms and p95 27.9–29.1 ms. The last displayed window reported zero display skips. JS heap snapshots at 10, 500, 1,000, 1,500, 2,000 and 2,048 frames ranged from 10.3 to 15.7 MiB. Heap is not total process or raw buffer memory.
+- Rolling history held 13.52 MiB at the 60 s boundary. In another run it retained 1,758 of 3,194 frames when stopped manually, with 24.95 MiB written to disk. Cancelling Normal while waiting for an absent CH3 edge returned zero captures and released the scope. The next CH4 capture succeeded.
+- A deliberately misaligned CH4 reference (20 µs shift) stopped a disk run after four failing frames and three additional frames. The archive replay retained the failure indexes and the raw data, USB timestamp and selected sample of the fourth frame.
+
+The lesson fixture is a separate 4,096-byte CH4-only capture of the scope's compensation output, ×1 DC at 0.5 V/div and 800 ns/sample. ADC codes range from 125 to 231. The fixture contains no timestamp or device identifiers.
+
 ## WebUSB capture depth
 
 On the repaired V1.00/E005 unit, four enabled inputs at 16,384 samples each fill the 64 KiB capture RAM. At this depth the CH4 compensation waveform exposed a boundary error: starting at the aligned end address put two samples from the tail at the front. At 200 µs/div this produced an extra edge and a 1,036 Hz reading. Reading untriggered Auto data from zero also placed a discontinuity inside the record.

@@ -55,7 +55,8 @@ export function tools(redraw: () => void) {
 		["Hold or clear reference", "#reference"],
 		["Undo input settings", "#undo"],
 		["Reset channel positions", "#reset"],
-		["Explore demo", "#demo"],
+		["Measure a recorded pulse · Probe, period and clipping lesson", "#learn"],
+		["Explore synthetic demo", "#demo"],
 	].map(([label, selector]) => {
 		const target = document.querySelector<HTMLButtonElement>(
 			`${selector.startsWith("[data-mode") ? "nav " : selector.startsWith("[data-pane") ? "#dock " : ""}${selector}`,

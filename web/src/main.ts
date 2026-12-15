@@ -18,11 +18,17 @@ import { library } from "./library.ts";
 import { continuousOutput, type OutputState } from "./output.ts";
 import { decodeFrame, playback } from "./playback.ts";
 import { filter, probe } from "./probe.ts";
+import { pulseGuide } from "./pulse-guide.ts";
 import { demo, type Frame, load, type View } from "./record.ts";
 import { defaults, ranges, type Settings, validate } from "./settings.ts";
 import { type SweepPlan, type SweepPoint, sweep } from "./sweep.ts";
 import { describeMode } from "./trigger.ts";
-import { baseline, setThreshold, snapshot } from "./workspace.ts";
+import {
+	baseline,
+	selectInterval,
+	setThreshold,
+	snapshot,
+} from "./workspace.ts";
 
 const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
 const run = button("run"),
@@ -47,6 +53,7 @@ let pending = 0;
 let offline = true;
 const deck = playback((frame) => {
 	displayed = frame;
+	guide.display(frame);
 	if (!controller) controls();
 }, failure);
 const search = eventSearch(
@@ -263,7 +270,9 @@ function controls() {
 	button("open").disabled =
 		button("device").disabled =
 		button("demo").disabled =
+		button("learn").disabled =
 			busy;
+	guide.disable(busy);
 	button("forget").disabled = !selected || busy || outputDrive.state !== "Off";
 	panel.update(
 		finite !== "Off" ? finite : outputDrive.state,
@@ -296,6 +305,7 @@ function replay(frame: Frame, view?: View) {
 	report("Offline · No USB commands.", "Replay");
 }
 button("demo").onclick = () => replay(demo());
+const guide = pulseGuide(replay, snapshot, selectInterval);
 button("open").onclick = () => {
 	deck.pause();
 	file.click();

@@ -716,9 +716,30 @@ header small {
 #setup,
 #save,
 #verify,
+#learn,
 #demo {
 	border: 1px solid #49453e;
 	color: #eeeae2;
+}
+#lesson:not([hidden]) {
+	display: flex;
+	gap: 6px 12px;
+	align-items: center;
+	flex-wrap: wrap;
+	padding: 8px 18px;
+	border-bottom: 1px solid var(--edge);
+	background: var(--panel);
+	font-size: 12px;
+}
+#lesson-hint {
+	flex-basis: 100%;
+	color: var(--muted);
+}
+#lesson-close {
+	margin-left: auto;
+}
+#learn {
+	margin: 6px;
 }
 #generator {
 	white-space: nowrap;
@@ -1180,6 +1201,14 @@ body[data-mode="analysis"] #analysis {
 body[data-mode="analysis"] .work {
 	grid-template-columns: minmax(0, 1fr) minmax(470px, 1fr);
 }
+@media (min-width: 1031px) {
+	body[data-mode="analysis"]
+		#record
+		.work:has(.signal-spectrum-plot:not([hidden])) {
+		grid-template-rows: minmax(400px, 1fr) auto;
+		min-height: fit-content;
+	}
+}
 body:not([data-mode="bench"]) .readout {
 	right: 140px;
 }
@@ -1405,7 +1434,7 @@ dialog :is(#level, #alternate-level),
 		min-height: 300px;
 	}
 	body[data-mode="analysis"] #analysis {
-		height: 370px;
+		height: 440px;
 		flex: none;
 		border-top: 1px solid var(--edge);
 	}

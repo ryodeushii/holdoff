@@ -11,10 +11,10 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 ## Web release priorities
 
 1. **Verify acquisition on the 6204BD.** Start with CH3 generator loopback and CH4 compensation. Check alternating sources, pulse width and pre-trigger position against known signals. Test hardware zero and bandwidth limiting, then video sync with a suitable source. Investigate faster timebases and whether fewer inputs allow deeper records. Document measured limits by input count.
-2. **Make routine adjustments direct.** Add a draggable trigger level, exact engineering-unit entry, and direct channel scaling. Test saved pane layouts, keyboard and touch controls, and layout stability during live updates.
+2. **Make routine adjustments direct.** [Direct input ranges, a draggable trigger and engineering-unit entry](README.md#acquisition-controls) are available. Bench remembers the readings pane layout. Continue checking touch controls and layout stability during live updates.
 3. **Validate generator and response measurements.** Feed both inputs from one source to measure gain mismatch and channel skew. Then compare a known RC filter against its expected response. Check burst duration and output under known loads before relying on correction or phase measurements.
-4. **Extend analysis.** Prioritize decoded transaction search across recordings, protocol conditions for live software matching, measurement trends across runs, and automated pass/fail reports.
-5. **Qualify the web release.** Test long recordings, cancellation, disconnects, reconnects and offline updates. Measure memory growth, latency and display skips. Use those results to decide whether workers, WebAssembly or GPU rendering improve the current implementation.
+4. **Extend analysis.** [Workstation controls](README.md#workstation-controls) include UART, SPI and I²C byte searches, live software matching, frame trends, FFT markers, harmonics and batch pass/fail reports. Test additional protocol conditions against independently captured bus traffic.
+5. **Qualify the web release.** [Foreground checks](docs/hardware.md#browser-recording-checks) cover disk limits, memory, latency, display skips and cancellation. Check background tabs, disconnects, reconnects and offline updates separately. No current evidence justifies a renderer rewrite for the measured two-input workload.
 
 Keep acquisition, analysis and display code separate throughout. Add repeatable checks with project-owned captures alongside the bench results.
 
@@ -57,7 +57,7 @@ Keyboard alternatives, visible focus, HiDPI support and reduced motion are basel
 
 Study PicoScope for measurement workflows, Saleae Logic for trace navigation, Tektronix and Keysight for direct manipulation, WaveForms for combining instruments, and Linear and Raycast for command access. Compare two or three original layouts against the same real capture before committing to one.
 
-Offer automatic signal detection and an explicit autoset preview. Keep the unprocessed data available when applying interpolation, averaging or filters. Label derived traces and never draw continuity across missing data. Use a consented, project-owned recording for the demo, not private bench captures.
+Offer automatic signal detection and an explicit autoset preview. Keep the unprocessed data available when applying interpolation, averaging or filters. Label derived traces and never draw continuity across missing data. The [pulse lesson](README.md#web-oscilloscope) uses an approved recording of the scope’s own compensation output.
 
 ## Capability roadmap
 

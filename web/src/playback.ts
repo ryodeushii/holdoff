@@ -5,7 +5,7 @@ import { HistoryRing, MiB, type RawRecord, type Retention } from "./history.ts";
 import type { DisplayFrame } from "./processing.ts";
 import type { Frame, View } from "./record.ts";
 import { decode, intervalUs } from "./settings.ts";
-import { bindEvidence, selectInterval, show } from "./workspace.ts";
+import { bindAudit, bindEvidence, selectInterval, show } from "./workspace.ts";
 
 const slider = node<HTMLInputElement>("#history");
 const play = node<HTMLButtonElement>("#play"),
@@ -289,6 +289,26 @@ export function playback(
 		current = frame;
 		render(decodeFrame(frame), true);
 	};
+	bindAudit(async (visit, progress) => {
+		if (busy) throw Error("Stop acquisition before checking history.");
+		if (bookmarks.value)
+			throw Error("Return to history before checking records.");
+		pause();
+		const token = generation;
+		const count = length();
+		for (let i = 0; i < count; i++) {
+			const raw = disk ? await readRecord(disk.id, i) : ring?.at(i);
+			if (token !== generation || busy) return false;
+			const frame = raw ? decodeFrame(raw) : imported?.frame;
+			if (!frame || !visit(frame)) return false;
+			if (i % 16 === 15) {
+				progress(i + 1);
+				await new Promise<void>((resolve) => setTimeout(resolve, 0));
+				if (token !== generation || busy) return false;
+			}
+		}
+		return true;
+	});
 	// Read one frame at a time. Any transport action invalidates an in-flight search.
 	async function find<T>(
 		match: (frame: Frame, first: boolean) => T | undefined,

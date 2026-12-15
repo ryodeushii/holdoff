@@ -72,11 +72,21 @@
 	display: none;
 }
 
-.signal-spectrum {
+.signal-summary.signal-fft-summary {
+	height: auto;
+}
+
+.signal-spectrum-plot {
+	position: relative;
 	flex: 1 1 0;
+	min-height: 176px;
+}
+
+.signal-spectrum {
+	position: absolute;
+	inset: 0;
 	width: 100%;
-	height: 0;
-	min-height: 68px;
+	height: 100%;
 	border: 1px solid var(--edge);
 	border-radius: 4px;
 	background: var(--base);
@@ -91,6 +101,16 @@
 	border: 1px solid var(--edge);
 	border-radius: 4px;
 	background: var(--base);
+}
+
+.signal-inspection button {
+	padding: 2px 6px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	background: var(--panel);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
 }
 
 .signal-results-heading,
@@ -150,6 +170,80 @@
 	overflow-wrap: anywhere;
 }
 
+.signal-frequency-guides {
+	position: absolute;
+	pointer-events: none;
+}
+
+.signal-frequency-guides span {
+	position: absolute;
+	inset-block: 0;
+	translate: -100% 0;
+	border-inline-end: 1px dashed currentColor;
+	padding: 0 3px;
+	color: var(--c4);
+	font: 11px / 1 var(--mono);
+	text-shadow: 0 1px var(--base);
+}
+
+.signal-frequency-guides span + span {
+	padding-top: 12px;
+	color: #eeeae2;
+	border-inline-end-style: dotted;
+}
+
+.signal-spectrum-plot:has(.signal-frequency-guides:not([hidden])) canvas {
+	cursor: crosshair;
+}
+
+.signal-frequency {
+	display: grid;
+	gap: 4px;
+	flex: none;
+}
+
+.signal-frequency input {
+	width: 15ch;
+}
+
+.signal-frequency-readings {
+	display: flex;
+	gap: 4px 14px;
+	flex-wrap: wrap;
+	font: 11px / 1.4 var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+
+.signal-frequency-readings span:empty {
+	display: none;
+}
+
+.signal-action {
+	min-height: 28px;
+	padding: 2px 6px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	background: var(--panel);
+	color: inherit;
+	font: 11px var(--mono);
+	cursor: pointer;
+}
+
+.signal-action:disabled {
+	color: var(--muted);
+	cursor: default;
+}
+
+.signal-harmonics summary {
+	width: fit-content;
+	font: 600 12px / 1.4 var(--mono);
+	cursor: pointer;
+}
+
+.signal-harmonics .signal-inspection-heading p {
+	flex: 1 1 30ch;
+}
+
 .signal-inspection-hint,
 .signal-inspection-summary {
 	margin: 0;
@@ -184,6 +278,14 @@
 	overflow: auto;
 }
 
+.signal-harmonics .signal-inspection-scroll {
+	max-height: 144px;
+}
+
+.signal-harmonics .signal-inspection-heading {
+	margin-block: 5px;
+}
+
 .signal-inspection table {
 	width: 100%;
 	border-collapse: collapse;
@@ -203,23 +305,15 @@
 	font-weight: 400;
 }
 
-.signal-inspection button {
-	padding: 2px 6px;
-	border: 1px solid var(--edge);
-	border-radius: 4px;
-	background: var(--panel);
-	color: inherit;
-	font: inherit;
-	cursor: pointer;
-}
-
 .signal-inspection button:is(:hover, [aria-current="true"]),
 .signal-results button[aria-current="true"] > :last-child {
 	color: var(--c3);
 	text-decoration: underline;
 }
 
-.signal-inspection :is(h3, button, .signal-inspection-scroll):focus-visible {
+.signal-frequency .signal-action:focus-visible,
+.signal-inspection
+	:is(h3, summary, button, .signal-inspection-scroll):focus-visible {
 	outline: 1px solid var(--c4);
 	outline-offset: 1px;
 }

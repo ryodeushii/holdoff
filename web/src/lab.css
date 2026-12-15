@@ -197,6 +197,11 @@
 	margin-top: 2px;
 	color: var(--muted);
 }
+.measurement-lab button {
+	min-height: 30px;
+	border: 1px solid var(--edge);
+	color: inherit;
+}
 .measurement-lab .lab-evidence button {
 	max-width: 100%;
 	overflow-wrap: anywhere;
@@ -205,11 +210,6 @@
 .measurement-lab .lab-evidence button:focus-visible {
 	outline: 2px solid var(--c4);
 	outline-offset: 2px;
-}
-.measurement-lab button {
-	min-height: 30px;
-	border: 1px solid var(--edge);
-	color: inherit;
 }
 .measurement-lab .lab-export {
 	padding: 7px 0;

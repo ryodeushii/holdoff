@@ -25,17 +25,27 @@ import {
 	type Spectrum,
 	spectrum,
 } from "./spectrum.ts";
+import {
+	harmonicCsv,
+	harmonicRows,
+	type SpectrumGate,
+	spectrumBinAt,
+} from "./spectrum-report.ts";
 import { waterfall, waterfallSizes } from "./waterfall.ts";
 
 const MAX_ROWS = 512;
+const FFT_LEFT = 43;
+const FFT_RIGHT = 12;
+const FFT_TOP = 14;
+const FFT_BOTTOM = 23;
 const number = (value: number, precision = 4) =>
 	Number(value.toPrecision(precision)).toString();
-const hz = (value: number) =>
+const hz = (value: number, precision = 4) =>
 	value >= 1e6
-		? `${number(value / 1e6)} MHz`
+		? `${number(value / 1e6, precision)} MHz`
 		: value >= 1000
-			? `${number(value / 1000)} kHz`
-			: `${number(value)} Hz`;
+			? `${number(value / 1000, precision)} kHz`
+			: `${number(value, precision)} Hz`;
 const time = (us: number) =>
 	us >= 1e6
 		? `${number(us / 1e6, 8)} s`
@@ -65,10 +75,10 @@ function drawSpectrum(
 	const ink = style.getPropertyValue("--muted").trim();
 	const edge = style.getPropertyValue("--edge").trim();
 	const trace = style.getPropertyValue(color).trim();
-	const left = 43;
-	const right = width - 12;
-	const top = 14;
-	const bottom = height - 23;
+	const left = FFT_LEFT;
+	const right = width - FFT_RIGHT;
+	const top = FFT_TOP;
+	const bottom = height - FFT_BOTTOM;
 	const dbCeiling = Math.ceil(dbv(result.peak.volts) / 20) * 20;
 	const plotWidth = right - left;
 	const plotHeight = bottom - top;
@@ -187,8 +197,37 @@ export function createAnalysis(
 				<label class="signal-field">Find events<input type="search" placeholder="ID, data…" /></label><button type="button">Export CSV</button>
 			</div>
 		</div>
-		<div class="signal-summary"></div>
-		<canvas class="signal-spectrum" role="img" aria-label="Signal amplitude in dBV versus frequency" hidden></canvas>
+ 		<div class="signal-summary"></div>
+ 		<div class="signal-spectrum-plot" hidden>
+ 			<canvas class="signal-spectrum" role="img" aria-label="Signal amplitude in dBV versus frequency"></canvas>
+ 			<div class="signal-frequency-guides" aria-hidden="true" hidden>
+ 				<span hidden>M1</span><span hidden>M2</span>
+ 			</div>
+ 		</div>
+ 		<section class="signal-frequency" aria-label="Frequency markers" hidden>
+ 			<div class="signal-fields">
+ 				<label class="signal-field">Marker<select><option value="0">M1</option><option value="1">M2</option></select></label>
+ 				<label class="signal-field">Target (Hz)<input type="number" min="0" step="any" placeholder="Unset"></label>
+ 				<button type="button" class="signal-action">Clear markers</button>
+ 			</div>
+ 			<p class="signal-inspection-summary">Click the plot or enter a frequency to read the nearest bin. ↑/↓ step by one bin.</p>
+ 			<div class="signal-frequency-readings" aria-label="Marker readings">
+ 				<span></span><span></span><span></span>
+ 			</div>
+ 		</section>
+ 		<details class="signal-inspection signal-harmonics" hidden>
+ 			<summary>Harmonics</summary>
+ 			<div class="signal-inspection-heading">
+ 				<p class="signal-inspection-summary"></p>
+ 				<button type="button" class="signal-action">Export harmonics CSV</button>
+ 			</div>
+ 			<div class="signal-inspection-scroll" role="region" aria-label="Measured harmonics" tabindex="0">
+ 				<table>
+ 					<thead><tr><th scope="col">Order</th><th scope="col">Frequency</th><th scope="col">Peak amplitude</th><th scope="col">dBc</th></tr></thead>
+ 					<tbody></tbody>
+ 				</table>
+ 			</div>
+ 		</details>
 		<div class="signal-events" hidden>
 			<div class="signal-results-heading" aria-hidden="true"><span>Record time</span><span>Event</span><span>Value</span></div>
 			<div class="signal-results" role="group" aria-label="Decoded events; choose an event to select it in the waveform"></div>
@@ -327,15 +366,16 @@ export function createAnalysis(
 	const csv = element<HTMLButtonElement>('[data-fields="search"] button');
 	let selection: { start: number; end: number } | undefined;
 	let units: string[] = [];
-	csv.onclick = () => {
-		if (!frame || !rows.length) return;
+	function downloadCsv(text: string, name: string) {
 		const link = document.createElement("a");
-		link.href = URL.createObjectURL(
-			new Blob([decodedCsv(rows, frame.us)], { type: "text/csv" }),
-		);
-		link.download = `hantek-${mode.value}.csv`;
+		link.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+		link.download = `hantek-${name}.csv`;
 		link.click();
 		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+	}
+	csv.onclick = () => {
+		if (frame && rows.length)
+			downloadCsv(decodedCsv(rows, frame.us), mode.value);
 	};
 	const uart = channel(uartFields, "RX", 0);
 	const baud = numeric("115200");
@@ -384,6 +424,21 @@ export function createAnalysis(
 	const summary = element(".signal-summary");
 	const empty = element(".signal-empty");
 	const canvas = element<HTMLCanvasElement>(".signal-spectrum");
+	const plot = element(".signal-spectrum-plot");
+	const guides = element(".signal-frequency-guides");
+	guides.style.inset = `${FFT_TOP + 1}px ${FFT_RIGHT + 1}px ${FFT_BOTTOM + 1}px ${FFT_LEFT + 1}px`;
+	const frequency = element(".signal-frequency");
+	const markerKey = element<HTMLSelectElement>(".signal-frequency select");
+	const markerHz = element<HTMLInputElement>(".signal-frequency input");
+	const clearMarkers = element<HTMLButtonElement>(".signal-frequency button");
+	const markerReadings = element(".signal-frequency-readings").children;
+	const markers: [number?, number?] = [];
+	const harmonicsPanel = element<HTMLDetailsElement>(".signal-harmonics");
+	const harmonicQuality = element(".signal-harmonics p");
+	const harmonicBody = element<HTMLTableSectionElement>(
+		".signal-harmonics tbody",
+	);
+	const harmonicExport = element<HTMLButtonElement>(".signal-harmonics button");
 	const events = element(".signal-events");
 	const results = element(".signal-results");
 	const inspectionHint = element(".signal-inspection-hint");
@@ -397,16 +452,121 @@ export function createAnalysis(
 	let inspect: ((row: Decoded) => BitInspection | undefined) | undefined;
 	let inspected: { start: number; kind: string } | undefined;
 	let chart: Spectrum | undefined;
+	let fftGate: SpectrumGate | undefined;
+	let fftSignal: Float64Array | undefined;
 	let color = "--c3";
 	let frame: Frame | undefined;
 	let rows: Decoded[] = [];
 	let labels: string[] | undefined;
 
 	const repaint = () => {
-		if (chart && !canvas.hidden) drawSpectrum(canvas, chart, color);
+		if (chart?.peak && !plot.hidden) drawSpectrum(canvas, chart, color);
 	};
 	const observer = new ResizeObserver(repaint);
 	observer.observe(canvas);
+
+	const activeMarker = () => (markerKey.value === "1" ? 1 : 0);
+	const nyquistHz = (result: Spectrum) =>
+		result.binHz * (result.volts.length - 1);
+	function refreshMarkers(updateInput = false) {
+		if (!chart?.peak || !fftGate) return;
+		const max = nyquistHz(chart);
+		const active = activeMarker();
+		markerHz.max = String(max);
+		if (updateInput || document.activeElement !== markerHz)
+			markerHz.value = String(markers[active] ?? "");
+		clearMarkers.disabled =
+			markers[0] === undefined && markers[1] === undefined;
+		const first = spectrumBinAt(chart, markers[0]);
+		const second = spectrumBinAt(chart, markers[1]);
+		for (const [i, bin] of [first, second].entries()) {
+			const guide = guides.children[i] as HTMLElement;
+			const name = `M${i + 1}`;
+			guide.hidden = !bin;
+			if (bin) guide.style.left = `${(100 * bin.hz) / max}%`;
+			markerReadings[i].textContent = bin
+				? `${name} ${hz(bin.hz, 7)} · ${bin.hz ? `${number(bin.amplitude)} ${fftGate.unit} peak` : "DC removed"}`
+				: markers[i] === undefined
+					? `${name} unset`
+					: `${name} outside FFT range`;
+		}
+		markerReadings[2].textContent =
+			first && second ? `Δf ${hz(Math.abs(second.hz - first.hz))}` : "";
+	}
+	function setMarker(value: number | undefined) {
+		markers[activeMarker()] = value;
+		refreshMarkers(true);
+	}
+	markerKey.onchange = () => refreshMarkers(true);
+	markerHz.onchange = () => {
+		if (markerHz.validity.badInput || !markerHz.validity.valid) {
+			markerHz.reportValidity();
+			return;
+		}
+		setMarker(markerHz.value === "" ? undefined : markerHz.valueAsNumber);
+	};
+	markerHz.onkeydown = (event) => {
+		if (!chart?.peak || (event.key !== "ArrowUp" && event.key !== "ArrowDown"))
+			return;
+		event.preventDefault();
+		const max = nyquistHz(chart);
+		const target = Math.min(max, markers[activeMarker()] ?? 0);
+		const bin = Math.round(target / chart.binHz);
+		const step = (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1);
+		setMarker(Math.max(0, Math.min(max, (bin + step) * chart.binHz)));
+	};
+	clearMarkers.onclick = () => {
+		markers.length = 0;
+		refreshMarkers(true);
+	};
+	canvas.onclick = (event) => {
+		if (!chart?.peak || guides.hidden) return;
+		const { left, right, top, bottom, width } = guides.getBoundingClientRect();
+		if (
+			event.clientX < left ||
+			event.clientX > right ||
+			event.clientY < top ||
+			event.clientY > bottom
+		)
+			return;
+		const bin = spectrumBinAt(
+			chart,
+			((event.clientX - left) / width) * nyquistHz(chart),
+		);
+		if (bin) setMarker(bin.hz);
+	};
+
+	function renderHarmonics() {
+		if (!harmonicsPanel.open || harmonicsPanel.hidden || !chart || !fftGate)
+			return;
+		const { unit } = fftGate;
+		const limit =
+			chart.harmonicLimit === "resolution"
+				? "The gate is too short to separate H1 from its harmonics."
+				: chart.harmonicLimit === "nyquist"
+					? "Higher orders are too close to or above Nyquist."
+					: "Harmonic estimates stop at H10.";
+		harmonicQuality.textContent = `H1 is the dominant peak. Amplitudes are estimated at its multiples, not independent peak detections. Leakage and noise can contribute. Window main-lobe half-width ≈ ${hz(chart.mainLobeHalfWidthHz)}. ${limit}`;
+		harmonicBody.replaceChildren(
+			...harmonicRows(chart).map(({ order, frequencyHz, amplitude, dbc }) => {
+				const row = document.createElement("tr");
+				const label = document.createElement("th");
+				label.scope = "row";
+				label.textContent = `H${order}`;
+				row.append(label);
+				row.insertCell().textContent = hz(frequencyHz);
+				row.insertCell().textContent = `${number(amplitude)} ${unit} peak`;
+				row.insertCell().textContent =
+					dbc === -Infinity ? "−∞" : dbc.toFixed(1);
+				return row;
+			}),
+		);
+	}
+	harmonicsPanel.ontoggle = renderHarmonics;
+	harmonicExport.onclick = () => {
+		if (chart?.peak && fftGate)
+			downloadCsv(harmonicCsv(chart, fftGate), "harmonics");
+	};
 
 	function status(info: string, message = "") {
 		if (summary.textContent !== info) summary.textContent = info;
@@ -575,9 +735,14 @@ export function createAnalysis(
 		spiCs.disabled = !cs.value;
 		if (!frame) return;
 		const { data, labels, us, start, end } = frame;
-		if (mode.value !== "fft") {
-			chart = undefined;
-			canvas.hidden = true;
+		summary.classList.toggle("signal-fft-summary", kind === "fft");
+		if (kind !== "fft") {
+			chart = fftGate = fftSignal = undefined;
+			plot.hidden =
+				guides.hidden =
+				frequency.hidden =
+				harmonicsPanel.hidden =
+					true;
 		}
 		const samples = (input: HTMLSelectElement) =>
 			input.value ? data[Number(input.value)] : undefined;
@@ -589,7 +754,7 @@ export function createAnalysis(
 				const result =
 					signal &&
 					waterfall(signal, start, end, us, Number(block.value), window);
-				canvas.hidden = !result?.peakVolts;
+				plot.hidden = !result?.peakVolts;
 				canvas.setAttribute(
 					"aria-label",
 					"Time slices from left to right, frequency increasing upwards",
@@ -607,28 +772,51 @@ export function createAnalysis(
 				);
 				return;
 			}
+			const channel = labels[Number(source.value)];
 			const unit = units[Number(source.value)] ?? "V";
 			const dbUnit = unit === "V" ? "dBV" : `dB re 1 ${unit}`;
+			const gate = selection ? "Selection" : "Visible range";
+			const from = selection?.start ?? start;
+			const to = selection?.end ?? end;
+			const sameFft =
+				signal === fftSignal &&
+				fftGate?.us === us &&
+				fftGate.start === from &&
+				fftGate.end === to &&
+				fftGate.window === window;
+			if (
+				sameFft &&
+				fftGate?.channel === channel &&
+				fftGate.unit === unit &&
+				fftGate.gate === gate
+			)
+				return;
+			if (!sameFft) chart = signal && spectrum(signal, from, to, us, window);
+			fftSignal = signal;
+			fftGate = { channel, unit, window, gate, start: from, end: to, us };
 			canvas.setAttribute(
 				"aria-label",
 				`Signal amplitude in ${dbUnit} versus frequency`,
 			);
-			chart = signal && spectrum(signal, start, end, us, window);
-			canvas.hidden = !chart?.peak;
+			plot.hidden =
+				guides.hidden =
+				frequency.hidden =
+				harmonicsPanel.hidden =
+					!chart?.peak;
 			if (!chart) {
 				status(
-					`${fftWindows[window]} · DC removed`,
+					`${gate} · ${fftWindows[window]} · DC removed`,
 					signal
-						? "FFT needs at least 16 contiguous samples in the visible range."
+						? "FFT needs at least 16 contiguous samples in the gate."
 						: "Choose a captured input channel.",
 				);
 				return;
 			}
 			const coverage =
-				chart.start !== start || chart.end !== end
-					? ` · ${time(chart.start * us)} to ${time(chart.end * us)}`
+				chart.start !== from || chart.end !== to
+					? ` · used ${time(chart.start * us)}–${time(chart.end * us)} only (gaps or sample limit)`
 					: "";
-			const limits = `${fftWindows[window]} · DC removed · ${chart.end - chart.start} samples${coverage}`;
+			const limits = `${gate} ${time(from * us)}–${time(to * us)} · ${fftWindows[window]} · DC removed · ${chart.end - chart.start} samples${coverage} · bins ${hz(chart.binHz)} · 1/T ${hz(chart.resolutionHz)} · Nyquist ${hz(nyquistHz(chart))}`;
 			if (!chart.peak) {
 				status(limits, "No AC component detected.");
 				return;
@@ -641,7 +829,9 @@ export function createAnalysis(
 			status(
 				`Peak ${hz(peak.hz)} · ${number(peak.volts)} ${unit} peak · ${distortion} · ${dbUnit} (peak) · ${limits}`,
 			);
-			color = labels[Number(source.value)] === "CH4" ? "--c4" : "--c3";
+			color = channel === "CH4" ? "--c4" : "--c3";
+			refreshMarkers();
+			renderHarmonics();
 			repaint();
 			return;
 		}
@@ -859,6 +1049,8 @@ export function createAnalysis(
 			region?: { start: number; end: number },
 			channelUnits: string[] = [],
 		) {
+			const gateChanged =
+				selection?.start !== region?.start || selection?.end !== region?.end;
 			selection = region;
 			const unitsChanged = units !== channelUnits;
 			units = channelUnits;
@@ -895,7 +1087,8 @@ export function createAnalysis(
 				!unitsChanged &&
 				sameSamples &&
 				frame.start === start &&
-				frame.end === end
+				frame.end === end &&
+				(mode.value !== "fft" || !gateChanged)
 			) {
 				if (!events.hidden) highlight();
 				return;

@@ -48,6 +48,7 @@ export function bindEvidence(open: (point: Evidence) => void) {
 	openEvidence = open;
 }
 const advanced = lab(labRoot, selectInterval, (point) => openEvidence(point));
+export const bindAudit = advanced.bindAudit;
 const notes = annotations(selectInterval, draw);
 const table = readings(node("#metrics"));
 const snap = node<HTMLSelectElement>("#snap");

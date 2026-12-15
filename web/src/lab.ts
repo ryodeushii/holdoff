@@ -20,6 +20,7 @@ import {
 } from "./lab-data.ts";
 import type { Frame } from "./record.ts";
 import "./lab.css";
+import { auditPanel } from "./audit-panel.ts";
 
 const method = [
 	"The gate includes A and excludes B. Times are relative to the record start. Only captured inputs are measured.",
@@ -224,6 +225,7 @@ export function lab(
 				<span class="lab-note" data-lab="mask-note"></span>
 			</div>
 		</details>
+		<details data-lab="audit"><summary>Check history against limits</summary></details>
 		<div class="lab-toolbar lab-export">
 			<button type="button" data-lab="report" disabled>Export report</button>
 			<button type="button" data-lab="csv" disabled>Export measurements CSV</button>
@@ -269,6 +271,22 @@ export function lab(
 	let channels = "";
 	let mask: Mask | undefined;
 	let verdict: MaskResult | undefined;
+	const audit = auditPanel(
+		node("audit"),
+		() => {
+			if (!view) throw Error("Open a capture to set the gate.");
+			if (maskOn.checked && !mask)
+				throw Error("Correct the rectangular mask or disable it.");
+			return {
+				channel: view.channel,
+				reference: view.reference,
+				startUs: view.start * view.frame.us,
+				endUs: view.end * view.frame.us,
+				mask,
+			};
+		},
+		(text) => download(text, "csv"),
+	);
 	let displayedEvidence: { point: TrendPoint; evidence: string }[] = [];
 
 	function options(ids: number[]) {
@@ -418,6 +436,14 @@ export function lab(
 		}
 		const channel = Number(input.value);
 		const ref = Number(reference.value) || undefined;
+		if (
+			view?.frame !== frame ||
+			view.channel !== channel ||
+			view.reference !== ref ||
+			view.start !== start ||
+			view.end !== end
+		)
+			audit.reset();
 		const current = measureLab(frame, start, end, channel, ref);
 		view = { frame, start, end, channel, reference: ref, readings: current };
 		const { setup, time } = captureContext(frame);
@@ -459,7 +485,10 @@ export function lab(
 		refresh();
 	};
 	reference.onchange = statistic.onchange = refresh;
-	maskPanel.oninput = renderMask;
+	maskPanel.oninput = () => {
+		audit.reset();
+		renderMask();
+	};
 	statisticPanel.ontoggle = renderStats;
 	clear.onclick = () => {
 		stats.clear();
@@ -546,10 +575,12 @@ export function lab(
 	csv.onclick = () => exportLab("csv");
 
 	return {
+		bindAudit: audit.bind,
 		update(frame: Frame, start: number, end: number) {
 			update(frame, start, end);
 		},
 		reset() {
+			audit.reset();
 			view = undefined;
 			stats.clear();
 			options([]);
