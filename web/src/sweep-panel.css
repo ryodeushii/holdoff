@@ -1,0 +1,158 @@
+.sweep-panel {
+	min-width: 0;
+	margin-top: 14px;
+	border-top: 1px solid var(--edge);
+	font-size: 13px;
+}
+.sweep-panel summary {
+	padding-block: 10px;
+	cursor: pointer;
+	font-weight: 600;
+}
+.sweep-panel p {
+	max-width: 76ch;
+	margin: 6px 0;
+	color: var(--muted);
+	line-height: 1.45;
+}
+.sweep-settings {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.sweep-settings legend {
+	padding: 0 0 6px;
+	color: var(--muted);
+	font-size: 12px;
+}
+.sweep-fields:not([hidden]) {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+	gap: 8px 10px;
+	margin-bottom: 6px;
+}
+.sweep-fields label {
+	display: grid;
+	align-content: start;
+	gap: 4px;
+	min-width: 0;
+	font-size: 12px;
+}
+.sweep-fields :is(input, select) {
+	min-width: 0;
+	width: 100%;
+	padding: 6px 7px;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	background: var(--base);
+	color: inherit;
+	font: inherit;
+}
+.sweep-fields input {
+	font-family: var(--mono);
+}
+#sweep-validation,
+#sweep-status[data-error] {
+	color: #ff9288;
+}
+.sweep-actions,
+.sweep-progress:where(:not([hidden])) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+}
+.sweep-actions {
+	margin: 8px 0;
+}
+.sweep-progress {
+	color: var(--muted);
+	font: 11px var(--mono);
+}
+#sweep-progress {
+	width: min(100%, 12rem);
+	accent-color: var(--c3);
+}
+.sweep-charts {
+	margin: 14px 0 0;
+}
+.sweep-charts figcaption {
+	margin-bottom: 8px;
+	font-weight: 600;
+}
+#sweep-chart-note {
+	margin-inline-start: 4px;
+	color: var(--muted);
+	font-weight: 400;
+}
+.sweep-chart {
+	padding: 7px 8px 0;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+}
+.sweep-chart + .sweep-chart {
+	margin-top: 6px;
+}
+.sweep-chart strong {
+	font-size: 12px;
+}
+#sweep-warning strong:first-child {
+	color: var(--c4);
+}
+#sweep-validation:empty {
+	display: none;
+}
+.sweep-chart canvas {
+	display: block;
+	width: 100%;
+	height: 118px;
+}
+.sweep-results > .sweep-actions {
+	justify-content: space-between;
+}
+#sweep-export {
+	border: 1px solid var(--edge);
+}
+.sweep-table {
+	max-height: 18rem;
+	overflow: auto;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+}
+.sweep-table table {
+	width: 100%;
+	border-spacing: 0;
+	font: 11px var(--mono);
+}
+.sweep-table :is(th, td) {
+	padding: 6px 9px;
+	border-bottom: 1px solid var(--edge);
+	text-align: right;
+	white-space: nowrap;
+}
+.sweep-table th {
+	position: sticky;
+	top: 0;
+	background: var(--panel);
+	color: var(--muted);
+}
+.sweep-table :is(th, td):last-child {
+	min-width: 9rem;
+	text-align: left;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.sweep-table tr:last-child td {
+	border-bottom: 0;
+}
+@media (pointer: coarse) {
+	.sweep-panel summary,
+	.sweep-fields :is(input, select) {
+		min-height: 40px;
+	}
+	.sweep-fields :is(input, select) {
+		font-size: 16px;
+	}
+}

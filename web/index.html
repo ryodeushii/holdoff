@@ -56,6 +56,20 @@
           <path id="wave-preview" fill="none" stroke="var(--c3)" stroke-width="2" vector-effect="non-scaling-stroke"/>
         </svg>
         <output id="wave-summary"></output>
+        <div id="arb-editor" hidden></div>
+        <details id="presets">
+          <summary>Local waveform presets</summary>
+          <div class="preset-row">
+            <select id="preset-list" aria-label="Saved waveforms"></select>
+            <button type="button" id="preset-load">Load draft</button>
+            <button type="button" id="preset-remove">Remove</button>
+          </div>
+          <div class="preset-row">
+            <input id="preset-name" type="text" aria-label="Preset name" placeholder="Preset name" maxlength="48">
+            <button type="button" id="preset-save">Save as new</button>
+          </div>
+          <output id="preset-status" role="status"></output>
+        </details>
       </div>
       <div class="generator-controls">
         <div class="generator-fields">
@@ -103,6 +117,7 @@
         </div>
       </div>
     </form>
+    <div id="sweep-panel"></div>
   </section>
   <section id="welcome">
     <div><h1>Connect your 6204BD</h1><p>Use a V1.00 / E005 board with other scope software closed. Run configures the inputs and resets acquisition. It does not start the generator.</p>

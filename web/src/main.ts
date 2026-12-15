@@ -17,6 +17,7 @@ import {
 	type View,
 } from "./record.ts";
 import { defaults, type Settings } from "./settings.ts";
+import { type SweepPlan, type SweepPoint, sweep } from "./sweep.ts";
 import { node, snapshot } from "./workspace.ts";
 
 const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
@@ -115,7 +116,88 @@ const panel = generator(
 		} else if (outputDrive.state === "Off" && !controller) void start(request);
 	},
 	stopOutput,
+	() => {
+		if (!displayed || controller) return;
+		const region = snapshot().region;
+		return {
+			frame: displayed,
+			start: region?.start ?? 0,
+			end: region?.end ?? displayed.values[0].length,
+		};
+	},
+	runSweep,
 );
+async function runSweep(
+	plan: SweepPlan,
+	wave: Generator,
+	progress: (point: SweepPoint) => void,
+) {
+	if (
+		controller ||
+		!available ||
+		finite !== "Off" ||
+		outputDrive.state !== "Off"
+	)
+		throw new Error("Stop acquisition and output before sweeping.");
+	deck.pause();
+	const session = new AbortController();
+	controller = session;
+	finite = "Starting";
+	controls();
+	try {
+		const device = await chooseScope();
+		session.signal.throwIfAborted();
+		await probe(
+			device,
+			(text) => report(text, "Connecting"),
+			async (offset, gain) => {
+				await sweep(
+					device,
+					offset,
+					gain,
+					plan,
+					wave,
+					settings,
+					session.signal,
+					(point) => {
+						progress(point);
+						report(
+							`Sweep · ${point.hz.toLocaleString("en-US")} Hz · ${wave.vpp} Vpp · ${wave.offset} V DC`,
+							"Generator",
+						);
+					},
+					(state) => {
+						finite = state === "Off" ? "Starting" : state;
+						controls();
+					},
+				);
+			},
+		);
+		session.signal.throwIfAborted();
+		report("Sweep complete · Output-off command sent.", "Stopped");
+	} catch (error) {
+		if (!selected && session.signal.aborted) {
+			const message =
+				"USB disconnected during sweep. Unplug USB power before changing cables.";
+			report(message, "Error");
+			throw new Error(message);
+		}
+		if (
+			session.signal.aborted &&
+			error instanceof DOMException &&
+			error.name === "AbortError"
+		) {
+			report("Sweep cancelled.", "Stopped");
+			throw new Error("Sweep cancelled.");
+		}
+		failure(error);
+		throw error;
+	} finally {
+		finishBurst();
+		controller = undefined;
+		controls();
+	}
+}
 function switchingOutput() {
 	return outputDrive.state === "Starting" || outputDrive.state === "Stopping";
 }
@@ -475,6 +557,7 @@ window.addEventListener("keydown", (e) => {
 		e.metaKey ||
 		document.querySelector("dialog[open]") ||
 		e.target instanceof HTMLInputElement ||
+		e.target instanceof HTMLTextAreaElement ||
 		e.target instanceof HTMLSelectElement
 	)
 		return;

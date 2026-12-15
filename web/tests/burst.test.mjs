@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { acquire } from "../src/acquire.ts";
+import { prepareWave } from "../src/arb.ts";
 import {
 	burst,
 	cycleLimits,
@@ -11,6 +12,7 @@ import {
 import { continuousOutput } from "../src/output.ts";
 import { probe } from "../src/probe.ts";
 import { defaults } from "../src/settings.ts";
+import { sweep } from "../src/sweep.ts";
 
 const loopback = { ...preset, loopback: 3 };
 const off = [0x30, 0, 1, 0];
@@ -171,6 +173,104 @@ function fixture({
 			),
 	};
 }
+
+const sweepPlan = {
+	start: 100,
+	end: 1000,
+	count: 2,
+	dwellMs: 10,
+	log: false,
+	reference: null,
+	response: null,
+};
+test("stepped output is stopped before advancing and on cancellation", async () => {
+	for (const cancel of [false, true]) {
+		const f = fixture(),
+			abort = new AbortController(),
+			points = [];
+		const result = sweep(
+			f.device,
+			offset,
+			gain,
+			sweepPlan,
+			preset,
+			defaults,
+			abort.signal,
+			(p) => points.push(p.hz),
+			(state) => {
+				if (cancel && state === "Active") abort.abort();
+			},
+		);
+		if (cancel) await assert.rejects(result, { name: "AbortError" });
+		else await result;
+		assert.deepEqual(points, cancel ? [] : [100, 1000]);
+		assert.equal(f.output, false);
+		assert.deepEqual(f.commands.at(-1), off);
+	}
+});
+test("two-channel sweep disarms after capture failures and never advances to the next frequency", async () => {
+	const f = fixture({ activeReadFails: true }),
+		states = [];
+	const plan = { ...sweepPlan, reference: 3, response: 4 };
+	await assert.rejects(
+		sweep(
+			f.device,
+			offset,
+			gain,
+			plan,
+			preset,
+			defaults,
+			new AbortController().signal,
+			() => {},
+			(state) => states.push(state),
+		),
+		/read|frame|sample|RAM/i,
+	);
+	assert.equal(f.output, false);
+	assert.equal(states.filter((s) => s === "Active").length, 1);
+	assert.equal(states.at(-1), "Off");
+	assert.equal(f.commands.filter((c) => c[0] === 5).length, 1);
+});
+test("failed output-off aborts the sweep and reports unknown state", async () => {
+	const f = fixture({ stopFails: true }),
+		states = [];
+	await assert.rejects(
+		sweep(
+			f.device,
+			offset,
+			gain,
+			sweepPlan,
+			preset,
+			defaults,
+			new AbortController().signal,
+			() => {},
+			(state) => states.push(state),
+		),
+		/off|shutdown|disconnect|unplug/i,
+	);
+	assert.equal(states.at(-1), "Unknown");
+	assert.equal(states.filter((s) => s === "Active").length, 1);
+});
+test("arbitrary upload follows normalized stored voltage and never launches corrupt tables", async () => {
+	const f = fixture();
+	const wave = {
+		...preset,
+		shape: "Arbitrary",
+		table: prepareWave("tri", [0, 1]),
+	};
+	await f.run(wave);
+	const bytes = Uint8Array.from(
+		f.commands.filter((c) => c[0] === 0x32).flatMap((c) => c.slice(2)),
+	);
+	const payload = new DataView(bytes.buffer);
+	assert.ok(payload.getInt16(0, true) > 0);
+	assert.equal(payload.getInt16(2048, true), 0);
+	assert.ok(payload.getInt16(4096, true) < 0);
+	const bad = fixture();
+	wave.table.samples[15] = NaN;
+	await assert.rejects(bad.run(wave), /table/);
+	assert.equal(bad.commands.length, 0);
+});
 
 const dds = ({ commands }) =>
 	commands.filter(([opcode]) => opcode >= 0x30 && opcode <= 0x35);

@@ -1,4 +1,5 @@
 import { acquire, checkFpga, send } from "./acquire.ts";
+import { points, validTable, type WaveTable } from "./arb.ts";
 import { transaction, transfer } from "./probe.ts";
 import { decode, defaults, ranges, type Settings, times } from "./settings.ts";
 
@@ -6,7 +7,6 @@ const off = [0x30, 0, 1, 0];
 const burstMode = [0x34, 0, 5, 0];
 // SDK DDS sample: ddsSetCmd(0) for infinite output; E005 adds mode bit 0.
 const continuousMode = [0x34, 0, 1, 0];
-const points = 4096;
 export const minHz = 1,
 	maxHz = 25_000_000,
 	minVpp = 0.1,
@@ -30,6 +30,7 @@ export const shapes = [
 	"Ramp",
 	"Falling ramp",
 	"Staircase",
+	"Arbitrary",
 ] as const;
 export type Generator = {
 	loopback: number | null;
@@ -42,6 +43,7 @@ export type Generator = {
 	symmetry?: number;
 	phase?: number;
 	steps?: number;
+	table?: WaveTable;
 };
 
 const defaultDuty = 50;
@@ -87,6 +89,14 @@ export function durationMs(g: Generator, continuous = false) {
 		throw new Error("Use 2–64 whole steps.");
 	if (!Number.isInteger(g.hz) || g.hz < minHz || g.hz > maxHz)
 		throw new Error("Frequency must be 1 Hz–25 MHz in whole Hz.");
+	if (g.shape === "Arbitrary") {
+		if (!validTable(g.table))
+			throw new Error("Prepare a waveform table before starting output.");
+		if (g.hz * points > clockHz)
+			throw new Error(
+				`Use at most ${Math.floor(clockHz / points).toLocaleString("en-US")} Hz for all 4,096 samples.`,
+			);
+	}
 	const fraction =
 		g.shape === "Square"
 			? Math.min(duty, 100 - duty) / 100
@@ -140,6 +150,11 @@ export function voltage(g: Generator, phase: number) {
 		case "Staircase": {
 			const levels = g.steps ?? 8;
 			y = (2 * Math.floor(phase * levels)) / (levels - 1) - 1;
+			break;
+		}
+		case "Arbitrary": {
+			if (!g.table) throw new Error("Missing waveform table.");
+			y = g.table.samples[Math.floor(phase * points) % points];
 			break;
 		}
 		case "Ramp":

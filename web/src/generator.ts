@@ -1,3 +1,5 @@
+import { points, validTable, type WaveTable } from "./arb.ts";
+import { arbEditor } from "./arb-editor.ts";
 import {
 	cycleLimits,
 	durationMs,
@@ -12,6 +14,9 @@ import {
 	voltage,
 } from "./burst.ts";
 import type { OutputState } from "./output.ts";
+import { presets } from "./presets.ts";
+import type { SweepPlan, SweepPoint } from "./sweep.ts";
+import { sweepPanel } from "./sweep-panel.ts";
 import { node } from "./workspace.ts";
 
 const draftKey = "hantek.generator";
@@ -48,6 +53,7 @@ const outputLabels = {
 function sameWaveform(a: Generator, b: Generator) {
 	return (
 		a.shape === b.shape &&
+		(a.shape !== "Arbitrary" || a.table === b.table) &&
 		a.hz === b.hz &&
 		a.vpp === b.vpp &&
 		a.offset === b.offset &&
@@ -61,6 +67,11 @@ function sameWaveform(a: Generator, b: Generator) {
 function previewPath(g: Generator, scale: number) {
 	const x = (t: number) => (256 * t).toFixed(3);
 	const y = (t: number) => (60 - (50 * voltage(g, t)) / scale).toFixed(2);
+	if (g.shape === "Arbitrary") {
+		let path = `M0 ${y(0)}`;
+		for (let i = 1; i <= points; i++) path += `L${i / 8} ${y(i / points)}`;
+		return path;
+	}
 	if (g.shape === "Sine") {
 		let path = `M0 ${y(0)}`;
 		for (let i = 1; i <= 256; i++) path += `L${2 * i} ${y(i / 128)}`;
@@ -101,6 +112,8 @@ function previewPath(g: Generator, scale: number) {
 
 function waveformDetails(g: Generator) {
 	let details = ` · ${g.phase ?? 0}° phase`;
+	if (g.shape === "Arbitrary" && g.table)
+		details += ` · ${g.table.name} · 4,096 samples`;
 	if (g.shape === "Square") {
 		const duty = g.duty ?? 50;
 		details += ` · ${duty}% duty · ${durationText((10 * duty) / g.hz)} high`;
@@ -116,6 +129,12 @@ export function generator(
 	available: boolean,
 	launch: (settings: Generator, continuous: boolean) => void,
 	stopOutput: () => void,
+	capture: Parameters<typeof arbEditor>[1],
+	runSweep: (
+		plan: SweepPlan,
+		wave: Generator,
+		progress: (point: SweepPoint) => void,
+	) => Promise<void>,
 ) {
 	const panel = node("#generator-panel");
 	const form = node<HTMLFormElement>("#generator-form");
@@ -189,7 +208,35 @@ export function generator(
 	let frequencyPlaces = 0;
 	let cyclesEdited = false;
 	let editingPulse = false;
+	let table: WaveTable | undefined;
+	const arbRoot = node("#arb-editor");
+	const updateSource = arbEditor(arbRoot, capture, (wave) => {
+		table = wave;
+		wired.checked = false;
+		refreshDraft();
+		saveDraft();
+	});
 
+	const sweeps = sweepPanel(node("#sweep-panel"), async (plan) => {
+		if (!sweepReady()) return;
+		sweeps.begin(draft);
+		try {
+			await runSweep(plan, draft, sweeps.append);
+			sweeps.finish();
+		} catch (error) {
+			sweeps.finish(error instanceof Error ? error.message : String(error));
+		}
+	});
+	function sweepReady() {
+		return (
+			available &&
+			continuous &&
+			valid &&
+			draft.shape === "Sine" &&
+			output === "Off" &&
+			!busy
+		);
+	}
 	function updateFrequencyUnit() {
 		const places = unit.selectedIndex * 3;
 		if (places !== frequencyPlaces && frequency.value)
@@ -262,6 +309,7 @@ export function generator(
 	}
 
 	function syncActions() {
+		sweeps.update(sweepReady());
 		const applied = output === "Active" ? active : undefined;
 		const changed = applied !== undefined && !sameWaveform(draft, applied);
 		if (continuous) action.textContent = applied ? "Apply" : "Start output";
@@ -303,9 +351,15 @@ export function generator(
 		const square = selectedShape === "Square";
 		const triangle = selectedShape === "Triangle";
 		const staircase = selectedShape === "Staircase";
+		const arbitrary = selectedShape === "Arbitrary";
+		arbRoot.hidden = !arbitrary;
 		const hz = shiftDecimal(frequency.value, frequencyPlaces);
 		const channel =
 			!continuous && loopback.value ? Number(loopback.value) : null;
+		if (arbitrary) {
+			arbRoot.dataset.replayHz = String(hz);
+			updateSource();
+		}
 		if (!continuous) updateCycles(hz, channel !== null, suggestCycles);
 		const validPulse = !square || updatePulse(hz);
 		draft = {
@@ -319,6 +373,7 @@ export function generator(
 			...(square ? { duty: duty.valueAsNumber } : {}),
 			...(triangle ? { symmetry: symmetry.valueAsNumber } : {}),
 			...(staircase ? { steps: steps.valueAsNumber } : {}),
+			...(arbitrary ? { table } : {}),
 		};
 		showField(duty, square);
 		showField(pulse, square);
@@ -344,10 +399,10 @@ export function generator(
 			const high = draft.offset + draft.vpp / 2;
 			const scale = Math.ceil(Math.max(-low, high) * 10) / 10;
 			preview.setAttribute("d", previewPath(draft, scale));
-			scaleLabel.textContent = `2 cycles · ±${scale} V`;
+			scaleLabel.textContent = `${arbitrary ? "1 cycle + wrap" : "2 cycles"} · ±${scale} V`;
 			plot.setAttribute(
 				"aria-label",
-				`Two requested cycles, centered at 0 V, full scale ±${scale} V`,
+				`${arbitrary ? "One requested period including wrap" : "Two requested cycles"}, centered at 0 V, full scale ±${scale} V`,
 			);
 			const timing = continuous ? "" : ` · ${durationText(duration)} burst`;
 			summary.textContent = `${low.toFixed(3)} to ${high.toFixed(3)} V${timing}${waveformDetails(draft)}`;
@@ -364,16 +419,17 @@ export function generator(
 		syncActions();
 	}
 
-	function restorePreset() {
-		shape.value = preset.shape;
-		frequency.valueAsNumber = preset.hz / 10 ** frequencyPlaces;
-		vpp.valueAsNumber = preset.vpp;
-		offset.valueAsNumber = preset.offset;
-		duty.valueAsNumber = preset.duty ?? 50;
-		symmetry.valueAsNumber = preset.symmetry ?? 50;
-		phase.valueAsNumber = preset.phase ?? 0;
-		steps.valueAsNumber = preset.steps ?? 8;
-		cycles.valueAsNumber = preset.cycles;
+	function restorePreset(wave: Generator = preset) {
+		shape.value = wave.shape;
+		frequency.valueAsNumber = wave.hz / 10 ** frequencyPlaces;
+		vpp.valueAsNumber = wave.vpp;
+		offset.valueAsNumber = wave.offset;
+		duty.valueAsNumber = wave.duty ?? 50;
+		symmetry.valueAsNumber = wave.symmetry ?? 50;
+		phase.valueAsNumber = wave.phase ?? 0;
+		steps.valueAsNumber = wave.steps ?? 8;
+		cycles.valueAsNumber = wave.cycles;
+		table = wave.table;
 		cyclesEdited = editingPulse = false;
 	}
 	function saveDraft() {
@@ -382,6 +438,7 @@ export function generator(
 				draftKey,
 				JSON.stringify({
 					...Object.fromEntries(fields.map((field) => [field.id, field.value])),
+					table: draft.table,
 					cyclesEdited,
 				}),
 			);
@@ -392,6 +449,7 @@ export function generator(
 	restorePreset();
 	try {
 		const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+		if (validTable(saved?.table)) table = saved.table;
 		for (const field of fields) {
 			const value = saved?.[field.id];
 			if (typeof value !== "string") continue;
@@ -421,6 +479,11 @@ export function generator(
 		saveDraft();
 	};
 	form.oninput = (event) => {
+		if (
+			event.target instanceof Element &&
+			event.target.closest("#arb-editor,#presets")
+		)
+			return;
 		if (event.target === wired) {
 			syncActions();
 			return;
@@ -459,6 +522,22 @@ export function generator(
 				field.dispatchEvent(new Event("input", { bubbles: true }));
 		};
 	}
+	presets(
+		() => {
+			if (!valid)
+				throw new Error("Correct the waveform settings before saving.");
+			return { wave: draft, continuous };
+		},
+		({ wave, continuous: repeat }) => {
+			mode.value = repeat ? "continuous" : "burst";
+			restorePreset(wave);
+			cyclesEdited = !repeat;
+			loopback.value = "";
+			wired.checked = false;
+			refreshDraft();
+			saveDraft();
+		},
+	);
 	form.onsubmit = (event) => event.preventDefault();
 	action.onclick = () => {
 		if (action.disabled) return;

@@ -63,6 +63,29 @@ The solid trace is the measured return. Toggle **Ideal** for the dashed request 
 
 **Output safety:** Stop output before leaving the page. A closed tab, browser crash or lost USB connection can leave the generator running. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output. Restoring the 1 kHz sine preset does not send anything.
 
+### Arbitrary waveforms
+
+Choose **Arbitrary**. Treat the source as **one repeating period**. The frequency field sets repetitions per second, not necessarily the carrier frequency. At 1 kHz a period lasts 1 ms and a tone with 10 cycles per period plays at 10 kHz.
+
+- **Formula:** `sin(2*pi*x) + 0.25*sin(6*pi*x)` uses the period fraction `0 ≤ x < 1`. Use explicit multiplication, `+ - * / ^`, parentheses, `sin`, `cos`, `sqrt`, `abs` or `exp`.
+- **CSV or capture:** use one number per line or an exported scope CSV. For a capture, stop acquisition and select a region in Bench first. Without a selection the entire record repeats. Choose the source channel. Omit a duplicate endpoint. Gaps and constant signals cannot form a normalized table.
+- **Noise and multitone:** a seed reproduces the same noise period. Enter one `cycles,amplitude,phaseDegrees` row per tone. Amplitudes set relative weights, not individual output voltages.
+- **AM, FM and chirp:** use cycles per period for carrier, modulation frequency, FM deviation and sweep endpoints. AM depth is a percentage. A chirp can rise or fall, linearly or logarithmically. Check the join before repeating it.
+
+Normalize the source explicitly. The app linearly resamples to 4,096 points, including the interval back to the start, then maps the resulting low and high to the requested offset ± half the Vpp. This replaces the original DC level and scale. The table can miss short spikes or alias high frequencies. Inspect the preview, set the repetition rate, voltage and offset, then start separately. The app limits the repetition rate so each table entry has at least one DAC interval. A burst overlay fits a circular shift, not an absolute delay or a frequency reading.
+
+**Local waveform presets** stores up to 16 named drafts in this browser. Presets save the resulting table, not a link to a recording or a running output. Loading one clears the loopback input and wiring confirmation.
+
+### Stepped sine sweeps
+
+In the Generator tab, choose Continuous and Sine, set amplitude and offset, and stop acquisition and output. Select linear or logarithmic spacing and enter start and end frequencies in either order. Unlike a repeated chirp, a stepped sweep switches output off between frequencies. Dwell is the wait after each start, not a guarantee of total duration. USB commands, capture and browser scheduling add time.
+
+Use output only for an external instrument. For a response measurement, connect one channel to the signal entering the circuit and another to its output. Set probe factors, coupling and input ranges in **Inputs & trigger** first. Select reference and response channels in the sweep panel. Gain is response relative to reference; phase is wrapped. Review flagged points before exporting CSV. **Stop output** cancels the run. The browser cannot guarantee shutdown after disconnection.
+
+**Save sweep** preserves the plan, requested levels and completed points, including flagged measurements. **Open sweep** restores the plots and table without changing the draft or sending USB commands. A partial run stays partial.
+
+Arbitrary playback and stepped sweeps have software tests, not independent bench verification. Start with low amplitude and check the output before connecting a sensitive load.
+
 ### Acquisition controls
 
 Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a new capture, replaces the current unpinned history and shows proposed changes to the input ranges, timebase and trigger. Cancel leaves the settings unchanged.

@@ -1,3 +1,4 @@
+import { points, type WaveTable } from "./arb.ts";
 import { type Generator, voltage } from "./burst.ts";
 import { arithmetic } from "./measure.ts";
 
@@ -30,9 +31,71 @@ function sineThd(
 	return fundamental > 0 ? 100 * Math.sqrt(harmonics / fundamental) : undefined;
 }
 
+// Arbitrary tables may cross the midpoint many times. Fit only a cyclic
+// shift, using a bounded subset, then measure errors over the full record.
+function alignTable(
+	g: Generator,
+	table: WaveTable,
+	samples: Float64Array,
+	period: number,
+) {
+	const count = Math.min(192, samples.length);
+	const indices = new Uint16Array(count),
+		observed = new Float64Array(count);
+	let low = Infinity,
+		high = -Infinity;
+	for (const value of samples) {
+		low = Math.min(low, value);
+		high = Math.max(high, value);
+	}
+	if (!(high - low >= g.vpp / 2)) return;
+	for (let i = 0; i < count; i++) {
+		// Avoid repeatedly probing the same phase on a coherent record.
+		const index = Math.floor(
+			((i + ((i * 0.61803398875) % 1)) * samples.length) / count,
+		);
+		indices[i] = Math.floor((index / period) * points) % points;
+		observed[i] = (2 * (samples[index] - g.offset)) / g.vpp;
+	}
+	let best = Infinity,
+		shift = 0;
+	for (let k = 0; k < points; k++) {
+		let cost = 0;
+		for (let i = 0; i < count && cost < best; i++) {
+			const delta = observed[i] - table.samples[(indices[i] + k) % points];
+			cost += delta * delta;
+		}
+		if (cost < best) {
+			best = cost;
+			shift = k;
+		}
+	}
+	const ideal = Float64Array.from(
+		samples,
+		(_, i) =>
+			g.offset +
+			(g.vpp / 2) *
+				table.samples[(Math.floor((i / period) * points) + shift) % points],
+	);
+	const difference = arithmetic(samples, ideal, "-");
+	let squares = 0;
+	for (const v of difference) squares += v * v;
+	return {
+		ideal,
+		difference,
+		amplitudeError: high - low - g.vpp,
+		rms: Math.sqrt(squares / samples.length),
+		frequencyError: undefined,
+		drift: undefined,
+		thd: undefined,
+	};
+}
+
 export function compareBurst(g: Generator, samples: Float64Array, us: number) {
 	const period = 1e6 / (us * g.hz);
 	if (!(period >= 16 && samples.length >= period)) return;
+	if (g.shape === "Arbitrary")
+		return g.table ? alignTable(g, g.table, samples, period) : undefined;
 	let edgePhase = 0,
 		jump = false,
 		midpointStep = 0;

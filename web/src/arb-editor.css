@@ -1,0 +1,106 @@
+.arb-editor {
+	display: grid;
+	min-width: 0;
+	gap: 8px;
+	padding-top: 12px;
+	margin-top: 12px;
+	border-top: 1px solid var(--edge);
+	font-size: 12px;
+}
+
+.arb-editor h3 {
+	margin: 0;
+	font-size: 14px;
+}
+
+.arb-editor p {
+	margin: 0;
+	color: var(--muted);
+	line-height: 1.45;
+}
+
+.arb-fields:not([hidden]),
+.arb-stats:where(:not([hidden])) {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+	gap: 8px;
+}
+
+.arb-field:not([hidden]) {
+	display: grid;
+	min-width: 0;
+	gap: 4px;
+	align-content: start;
+}
+
+.arb-wide {
+	grid-column: 1 / -1;
+}
+
+.arb-editor :is(input[type="text"], textarea, input[type="file"]) {
+	width: 100%;
+	min-width: 0;
+	background: var(--base);
+	border: 1px solid #49453e;
+	border-radius: 4px;
+	padding: 8px;
+	color: inherit;
+	font: 13px var(--mono);
+}
+
+.arb-editor textarea {
+	resize: vertical;
+}
+
+.arb-editor input::file-selector-button {
+	margin-inline-end: 8px;
+	border: 0;
+	border-radius: 4px;
+	padding: 4px 8px;
+	background: var(--edge);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.arb-stats {
+	margin: 0;
+	padding: 8px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+}
+
+.arb-stats dt {
+	color: var(--muted);
+}
+
+.arb-stats dd {
+	margin: 3px 0 0;
+	font: 12px / 1.45 var(--mono);
+	overflow-wrap: anywhere;
+}
+
+.arb-editor .arb-status[data-error] {
+	color: #ff9288;
+}
+
+.arb-editor .arb-read,
+.arb-editor .arb-use {
+	justify-self: start;
+	align-self: end;
+	max-width: 100%;
+	border: 1px solid var(--edge);
+}
+
+.arb-editor .arb-use {
+	border-color: var(--c3);
+	color: var(--c3);
+}
+
+@media (pointer: coarse) {
+	.arb-editor :is(input[type="text"], textarea, input[type="file"]) {
+		min-height: 40px;
+		font-size: 16px;
+	}
+}

@@ -1,0 +1,114 @@
+<section class="arb-editor" aria-labelledby="arb-title">
+	<h3 id="arb-title">Arbitrary waveform</h3>
+	<label class="arb-field">
+		<span>Source</span>
+		<select data-field="source">
+			<option value="formula">Formula</option>
+			<option value="noise">Seeded noise</option>
+			<option value="multitone">Multitone</option>
+			<option value="modulation">AM / FM</option>
+			<option value="chirp">Chirp</option>
+			<option value="csv">CSV file</option>
+			<option value="capture">Stopped selection</option>
+		</select>
+	</label>
+	<div class="arb-fields" data-source="formula">
+		<label class="arb-field arb-wide">
+			<span>Expression</span>
+			<input type="text" data-field="expression" aria-describedby="arb-formula-help" value="sin(2*pi*x)" spellcheck="false" autocomplete="off" />
+		</label>
+		<p class="arb-wide" id="arb-formula-help">One table spans 0 ≤ <code>x</code> &lt; 1. Use <code>pi</code>, explicit multiplication, and <code>sin</code>, <code>cos</code>, <code>abs</code>, <code>sqrt</code>, or <code>exp</code>.</p>
+	</div>
+	<div class="arb-fields" data-source="noise" hidden>
+		<label class="arb-field">
+			<span>Seed</span>
+			<input type="number" data-field="seed" value="1" min="0" max="4294967295" step="1" />
+		</label>
+		<p class="arb-wide">Use an integer from 0 to 4,294,967,295. The same seed gives the same repeating noise table.</p>
+	</div>
+	<div class="arb-fields" data-source="multitone" hidden>
+		<label class="arb-field arb-wide">
+			<span>Tones</span>
+			<textarea data-field="tones" rows="3" aria-describedby="arb-tones-help" spellcheck="false">1,1,0
+3,0.3,90</textarea>
+		</label>
+		<p class="arb-wide" id="arb-tones-help">Enter up to 64 lines: cycles, amplitude, phase in degrees. Use 1–2,047 whole cycles per table for each tone.</p>
+	</div>
+	<div class="arb-fields" data-source="modulation" hidden>
+		<label class="arb-field">
+			<span>Modulation</span>
+			<select data-field="mode">
+				<option value="AM">AM</option>
+				<option value="FM">FM</option>
+			</select>
+		</label>
+		<label class="arb-field" data-field="depth-field">
+			<span>Depth (%)</span>
+			<input type="number" data-field="depth" value="50" min="0" max="100" step="any" />
+		</label>
+		<label class="arb-field" data-field="deviation-field" hidden>
+			<span>Peak deviation</span>
+			<input type="number" data-field="deviation" value="2" min="0" step="any" />
+		</label>
+		<label class="arb-field">
+			<span>Carrier cycles</span>
+			<input type="number" data-field="carrier" value="12" min="1" max="2047" step="1" />
+		</label>
+		<label class="arb-field">
+			<span>Modulator cycles</span>
+			<input type="number" data-field="mod-cycles" value="2" min="1" max="2047" step="1" />
+		</label>
+		<p class="arb-wide">Cycles and FM deviation are per table repeat. Use whole numbers for the carrier and modulator.</p>
+	</div>
+	<div class="arb-fields" data-source="chirp" hidden>
+		<label class="arb-field arb-wide">
+			<span>Sweep</span>
+			<select data-field="sweep">
+				<option value="linear">Linear</option>
+				<option value="log">Logarithmic</option>
+			</select>
+		</label>
+		<label class="arb-field">
+			<span>Start (cycles/table)</span>
+			<input type="number" data-field="chirp-start" value="2" min="0" step="any" />
+		</label>
+		<label class="arb-field">
+			<span>End (cycles/table)</span>
+			<input type="number" data-field="chirp-end" value="24" min="0" step="any" />
+		</label>
+		<p class="arb-wide">Use cycles per table repeat (less than 2,048). A logarithmic sweep needs positive endpoints.</p>
+	</div>
+	<div class="arb-fields" data-source="csv" hidden>
+		<label class="arb-field arb-wide">
+			<span>CSV file</span>
+			<input type="file" accept=".csv,text/csv" data-field="file" aria-describedby="arb-csv-help" />
+		</label>
+		<label class="arb-field" data-field="csv-channel-field" hidden>
+			<span>CSV input</span>
+			<select data-field="csv-channel"></select>
+		</label>
+		<p class="arb-wide" id="arb-csv-help">Use a scope CSV export or one numeric value per line with no header. For example, enter <code>0</code>, <code>1</code>, <code>0</code>, and <code>-1</code> on four lines.</p>
+	</div>
+	<div class="arb-fields" data-source="capture" hidden>
+		<button type="button" class="arb-read" data-field="read-capture">Read current selection</button>
+		<label class="arb-field" data-field="capture-channel-field" hidden>
+			<span>Scope input</span>
+			<select data-field="capture-channel"></select>
+		</label>
+		<p class="arb-wide">Stop acquisition and select a region on the scope. Read the selection again if it changes.</p>
+	</div>
+	<dl class="arb-stats" data-field="stats" hidden>
+		<div><dt>Source samples</dt><dd data-field="count"></dd></div>
+		<div><dt>Source low / high</dt><dd data-field="levels"></dd></div>
+		<div><dt>Table samples</dt><dd data-field="resampling"></dd></div>
+		<div><dt>Source wrap (last → first)</dt><dd data-field="wrap"></dd></div>
+		<div data-field="timing" hidden><dt>Match source duration at</dt><dd data-field="source-period"></dd></div>
+		<div data-field="original" hidden><dt>Original signal (estimate)</dt><dd data-field="original-hz"></dd></div>
+		<div><dt>Draft table repeat rate</dt><dd data-field="replay-hz"></dd></div>
+		<div data-field="replayed" hidden><dt>Replay signal (estimate)</dt><dd data-field="signal-hz"></dd></div>
+	</dl>
+	<p>Each table repeat plays the entire source, even if it contains several cycles. A gap where the end wraps to the start can cause a sharp transition.</p>
+	<p>Normalize maps the resampled low and high to −1 and +1. Generator Vpp and offset set the nominal voltage, not the source levels.</p>
+	<p class="arb-status" data-field="status" role="status"></p>
+	<button type="button" class="arb-use" data-field="use" disabled>Normalize &amp; use</button>
+</section>

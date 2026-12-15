@@ -62,13 +62,13 @@ Treat the generator as an instrument in its own right. A user can drive another 
 
 **Comparison:** preserve the generator request with loopback sessions. Show the measured return, an optional edge-aligned ideal trace and their voltage difference. Report amplitude and frequency errors, residual RMS, phase drift and sine harmonic distortion. Do not equate drift with absolute propagation delay. [Loopback measurements](docs/hardware.md#generator-waveform-checks) cover four shapes, not exact burst length or levels under an external load.
 
-**Planned, in priority order:**
+**Implementation and remaining bench checks:**
 
 1. **Reliable output control.** Verify standalone operation, cycle count, start and stop timing, and output levels under known loads. Investigate the early end of the square-wave capture. Characterize usable frequency and amplitude ranges by waveform. Test Stop, disconnect and host failure independently. Never assume that closing the browser turns the hardware off.
 2. **Pulse and waveform controls.** The editor links pulse width to duty and frequency, and supports both ramp directions, adjustable triangle symmetry, staircase levels and phase advance. [Range checks](docs/hardware.md#expanded-generator-range) cover selected unloaded settings. Characterize pulse fidelity near the DAC update limit.
-3. **Arbitrary waveforms.** Let users enter a formula, import CSV samples or send a selected region of a capture to the generator. Preview one period, including the wrap from the last point to the first. Show how resampling to the 4,096-point table affects timing and peaks. Require explicit scaling rather than silently clipping. Save reusable presets without saving an enabled output state.
-4. **Noise, tones and modulation.** Add seeded noise, multitone signals with per-tone amplitude and phase, AM with adjustable depth, and FM with adjustable deviation. Distinguish a repeating table from continuous noise or hardware modulation.
-5. **Sweeps and response measurements.** Add linear and logarithmic sweeps, chirps and stepped frequency runs. Set start and stop frequencies, duration, direction and dwell. With optional simultaneous acquisition, measure gain and phase against a reference input, plot a Bode response and export the measurements.
+3. **Arbitrary waveforms.** [The editor](README.md#arbitrary-waveforms) converts formulas, CSV and captured regions to normalized periodic tables. Verify playback, wrap and phase fitting with a known asymmetric signal.
+4. **Noise, tones and modulation.** Seeded noise, multitone, AM, FM and chirps repeat a fixed table. Check spectra and aliasing at several repetition rates. These are not streaming modulation or nonrepeating noise.
+5. **Sweeps and response measurements.** [Stepped sweeps](README.md#stepped-sine-sweeps) support both directions, linear and logarithmic spacing, optional two-channel response plots and CSV. Compare the inputs on a common source, then measure a known filter before relying on phase or gain. Characterize dwell jitter and channel skew.
 
 For each feature, distinguish requested settings from measured output. Document the tested board revision, load, limits and timing accuracy. Verify output independently where loopback cannot establish them.
 

@@ -63,10 +63,16 @@ function showComparison(frame: Frame, view?: View) {
 	);
 	const errors = node("#errors");
 	if (!comparison) {
-		errors.textContent = "No reliable rising edge for alignment";
+		errors.textContent = "Not enough resolved samples to align";
 		return;
 	}
 	const { amplitudeError, frequencyError, rms, drift, thd } = comparison;
+	if (g.shape === "Arbitrary") {
+		errors.textContent = `Best phase fit · ΔVpp ${(amplitudeError * 1000).toFixed(2)} mV · RMS error ${(rms * 1000).toFixed(2)} mV`;
+		errors.title =
+			"Cyclic fit to the requested table. Trigger delay and frequency drift are not inferred.";
+		return;
+	}
 	const format = (n: number | undefined, unit: string) =>
 		n === undefined ? "—" : `${Number(n.toFixed(2))} ${unit}`;
 	errors.textContent = `Full record · ΔVpp ${format(amplitudeError * 1000, "mV")} · Δf ${format(frequencyError, "Hz")} · RMS error ${format(rms * 1000, "mV")} · Phase drift ${format(drift, "°")}${g.shape === "Sine" ? ` · THD₂–₅ ${format(thd, "%")}` : ""}`;
@@ -1017,6 +1023,7 @@ window.onkeydown = (e) => {
 	if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || drag) return;
 	if (
 		e.target instanceof HTMLSelectElement ||
+		e.target instanceof HTMLTextAreaElement ||
 		e.target instanceof HTMLInputElement ||
 		document.querySelector("dialog[open]")
 	)

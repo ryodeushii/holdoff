@@ -745,6 +745,39 @@ body[data-mode="generator"] .transport {
 #wave-summary[data-error] {
 	color: #ff9288;
 }
+.generator-preview,
+.generator-controls,
+#arb-editor {
+	min-width: 0;
+}
+#presets {
+	margin-top: 14px;
+	padding: 12px 0;
+	border-top: 1px solid var(--edge);
+	font-size: 13px;
+}
+#presets summary {
+	cursor: pointer;
+}
+.preset-row {
+	display: flex;
+	gap: 6px;
+	margin-block: 8px;
+	flex-wrap: wrap;
+}
+.preset-row :is(input, select) {
+	flex: 1 1 124px;
+	min-width: 0;
+	background: var(--base);
+	color: inherit;
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	padding: 7px;
+}
+#output-summary,
+#wave-summary {
+	overflow-wrap: anywhere;
+}
 .generator-fields {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -780,6 +813,9 @@ body[data-mode="generator"] .transport {
 }
 #generator-form :is(input[type="number"], select) {
 	min-width: 0;
+}
+#generator-panel[data-surface="remote"] #sweep-panel {
+	display: none;
 }
 #generator-panel[data-surface="remote"] #wave-plot {
 	height: 100px;
