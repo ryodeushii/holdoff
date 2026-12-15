@@ -4,6 +4,7 @@ import {
 	compareSignals,
 } from "./compare-data.ts";
 import { node } from "./dom.ts";
+import { FailureQuota, failureLimit } from "./failure-quota.ts";
 import { type Frame, load } from "./record.ts";
 import { tracePath } from "./trace-samples.ts";
 
@@ -57,6 +58,9 @@ export function recordedReference(
 		limit = node<HTMLInputElement>("#base-limit"),
 		shift = node<HTMLInputElement>("#base-shift"),
 		stop = node<HTMLInputElement>("#base-stop"),
+		quota = node<HTMLSelectElement>("#base-count"),
+		post = node<HTMLSelectElement>("#base-post"),
+		progress = node("#base-progress"),
 		find = node<HTMLButtonElement>("#base-find");
 	let saved: Frame | undefined,
 		cached: Frame | undefined,
@@ -67,9 +71,21 @@ export function recordedReference(
 	function visible() {
 		return !!saved && view.value !== "xy";
 	}
+	for (let i = 0; i <= failureLimit; i++) {
+		if (i) quota.add(new Option(String(i)));
+		post.add(new Option(String(i)));
+	}
+	let counter: FailureQuota | undefined;
+	function reset() {
+		counter = undefined;
+		progress.textContent = "";
+	}
 	function disarm() {
 		stop.checked = false;
+		reset();
 	}
+	stop.onchange = reset;
+	quota.onchange = post.onchange = disarm;
 	function mode() {
 		disarm();
 		pair.hidden = visible();
@@ -164,10 +180,16 @@ export function recordedReference(
 		});
 		return result;
 	}
-	function failure(frame: Frame) {
+	function monitor(frame: Frame, marked: number) {
 		const r = evaluate(frame);
-		if (stop.checked && r.firstFailure !== undefined && r.firstFailure >= 0)
-			return r.firstFailure;
+		if (!stop.checked) return;
+		counter ??= new FailureQuota(
+			Math.min(Number(quota.value), failureLimit - marked),
+			Number(post.value),
+		);
+		const result = counter.observe(r.firstFailure);
+		progress.textContent = `${counter.failures}/${counter.limit} failed${counter.extra ? ` · ${result.after}/${counter.extra} after` : ""}`;
+		return result;
 	}
 	find.onclick = () => {
 		const i = result?.firstFailure;
@@ -285,7 +307,8 @@ export function recordedReference(
 	return {
 		visible,
 		plot,
-		failure,
+		monitor,
+		reset,
 		disarm,
 		armed: () => visible() && stop.checked,
 	};

@@ -112,7 +112,7 @@ Load a known-good session or CSV as a reference without replacing the current ca
 
 - Overlay a dashed reference, compare synchronized plots side by side or plot measured minus reference. Share zoom, pan, cursor and selection. Use physical time and volts, not pixel coordinates.
 - Align by nominal trigger, corresponding edge or manual offset. Show the applied shift and any interpolation. Edge alignment can hide timing faults. Never extrapolate, interpolate across gaps or infer synchronization from unrelated captures.
-- Draw an adjustable voltage tolerance band and mark excursions. Check every acquired frame before display throttling. On request, stop acquisition at the first failing frame and retain it for inspection. Missing samples cannot pass, and time between acquisitions remains unobserved.
+- Draw an adjustable voltage tolerance band and mark excursions. Check every acquired frame before display throttling. [Stop after a chosen number of failing frames](README.md#workstation-controls), retain post-event context and index the failures for replay. Missing samples cannot pass, and time between acquisitions remains unobserved.
 
 ### Positioning and channel math
 

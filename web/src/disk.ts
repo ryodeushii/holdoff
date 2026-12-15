@@ -1,7 +1,9 @@
+import { failureLimit } from "./failure-quota.ts";
 import { MiB, type RawRecord } from "./history.ts";
 import { captureLayout, type Settings, validate } from "./settings.ts";
 
 export type RecordingInfo = {
+	faults?: { index: number; sample: number }[];
 	id: string;
 	started: number;
 	count: number;
@@ -127,7 +129,7 @@ export async function createRecording(
 	settings: Settings,
 	maxBytes: number,
 ): Promise<{
-	append(frame: RawRecord): Promise<void>;
+	append(frame: RawRecord, failureSample?: number): Promise<void>;
 	finish(): Promise<void>;
 }> {
 	if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)
@@ -164,7 +166,10 @@ export async function createRecording(
 		});
 	}
 	return {
-		async append({ raw, triggered, time, sequence, settings: applied }) {
+		async append(
+			{ raw, triggered, time, sequence, settings: applied },
+			failureSample,
+		) {
 			try {
 				await update(bothStores, (entry, tx) => {
 					if (entry.complete)
@@ -185,6 +190,18 @@ export async function createRecording(
 						item.settings = edgeSettings;
 					} else if (applied !== settings) {
 						item.settings = applied;
+					}
+					if (failureSample !== undefined) {
+						entry.faults ??= [];
+						const faults = entry.faults;
+						if (
+							faults.length >= failureLimit ||
+							!Number.isInteger(failureSample) ||
+							failureSample < 0 ||
+							failureSample >= applied.samples
+						)
+							throw new Error("Invalid mask failure marker.");
+						faults.push({ index: entry.count, sample: failureSample });
 					}
 					tx.objectStore(frames).add(item, [id, entry.count]);
 					entry.count++;
@@ -211,7 +228,8 @@ export function listRecordings(): Promise<RecordingInfo[]> {
 			after(tx.objectStore(recordings).getAll(), (entries: Recording[]) => {
 				result(
 					entries
-						.map(({ id, started, count, bytes, complete }) => ({
+						.map(({ id, started, count, bytes, complete, faults }) => ({
+							...(faults && { faults }),
 							id,
 							started,
 							count,
@@ -269,7 +287,7 @@ type ArchiveFrame = Pick<RawRecord, "time" | "sequence" | "triggered"> & {
 	settings: number;
 	bytes: number;
 };
-type Archive = {
+type Archive = Pick<RecordingInfo, "faults"> & {
 	started: number;
 	complete: boolean;
 	settings: Settings[]; // entry zero is the acquisition's initial settings
@@ -358,7 +376,7 @@ function checkArchive(
 	payloadBytes: number,
 ): asserts value is Archive {
 	if (
-		!fields(value, ["started", "complete", "settings", "frames"]) ||
+		!fields(value, ["started", "complete", "settings", "frames", "faults"]) ||
 		!validTime(value.started) ||
 		!Number.isSafeInteger(value.started) ||
 		typeof value.complete !== "boolean" ||
@@ -398,6 +416,27 @@ function checkArchive(
 		time = item.time;
 		sequence = item.sequence;
 	}
+	if (value.faults !== undefined) {
+		if (!Array.isArray(value.faults) || value.faults.length > failureLimit)
+			invalidArchive("invalid failure index.");
+		let last = -1;
+		for (const marker of value.faults) {
+			if (
+				!fields(marker, ["index", "sample"]) ||
+				typeof marker.index !== "number" ||
+				!Number.isInteger(marker.index) ||
+				marker.index <= last ||
+				marker.index >= value.frames.length ||
+				typeof marker.sample !== "number" ||
+				!Number.isInteger(marker.sample) ||
+				marker.sample < 0 ||
+				marker.sample >=
+					value.settings[value.frames[marker.index].settings].samples
+			)
+				invalidArchive("invalid failure marker.");
+			last = marker.index;
+		}
+	}
 	if (remaining !== 0)
 		invalidArchive("raw data length does not match the frames.");
 }
@@ -424,6 +463,7 @@ export async function exportRecording(id: string): Promise<Blob> {
 					archiveTooLarge();
 				const { started, complete, settings } = entry;
 				const metadata: Archive = {
+					faults: entry.faults,
 					started,
 					complete,
 					settings: [settings],
@@ -520,6 +560,7 @@ export async function importRecording(file: Blob): Promise<RecordingInfo> {
 	const payload = await file.slice(payloadStart).arrayBuffer();
 	const { started, complete, frames: entries, settings } = metadata;
 	const info: RecordingInfo = {
+		...(metadata.faults && { faults: metadata.faults }),
 		id: crypto.randomUUID(),
 		started,
 		complete,

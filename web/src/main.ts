@@ -358,7 +358,10 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 			? { ...settings, auto: true, alternate: undefined, mode: undefined }
 			: settings;
 	let hit: Match | undefined;
-	let maskFailure: number | undefined;
+	let mask: ReturnType<typeof baseline.monitor>;
+	let marked = 0;
+	let lastFailure: number | undefined;
+	if (running) baseline.reset();
 	let matchedFrame: Frame | undefined;
 	let frames = 0,
 		skips = 0,
@@ -406,12 +409,20 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 		}
 		deck.push(record, storage.retention);
 		const monitor = running && baseline.armed();
+		mask = undefined;
 		if (condition || monitor) {
 			matchedFrame = decodeFrame(record);
 			if (condition) hit = matches(matchedFrame, condition, 1)[0];
-			if (monitor) maskFailure = baseline.failure(matchedFrame);
+			if (monitor) {
+				mask = baseline.monitor(matchedFrame, marked);
+				if (mask?.sample !== undefined) {
+					deck.mark(record, mask.sample);
+					lastFailure = mask.sample;
+					marked++;
+				}
+			}
 		} else matchedFrame = undefined;
-		if (!running || hit || maskFailure !== undefined) session.abort();
+		if (!running || hit || mask?.done) session.abort();
 		if (pending) skips++;
 		else pending = requestAnimationFrame(paintLatest);
 		const source = `CH${applied.source + 1} ${describeMode(applied.mode, applied.falling)}`;
@@ -454,7 +465,7 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 		}
 		if (recording) {
 			writer ??= await createRecording(s, diskLimit);
-			await writer.append(record);
+			await writer.append(record, mask?.sample);
 			savedBytes += raw.byteLength;
 			if (savedBytes + raw.byteLength > diskLimit) {
 				reachedLimit = true;
@@ -537,6 +548,7 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 			if (writer)
 				message += ` Saved ${(savedBytes / MiB).toFixed(2)} MiB locally.`;
 			if (reachedLimit) message += " Disk limit reached.";
+			if (marked) message += ` ${marked} failing frames marked.`;
 			report(message, "Stopped");
 			if (action === "autoset" && frames) {
 				flush();
@@ -574,10 +586,10 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 		recording = false;
 		searching = false;
 		controls();
-		if (maskFailure !== undefined && node("#state").dataset.state !== "Error") {
+		if (mask?.done && node("#state").dataset.state !== "Error") {
 			baseline.disarm();
 			report(
-				`Frame ${frames} · First tolerance failure at sample ${maskFailure} · Acquisition stopped${outputDrive.active ? " · Generator still running" : ""}`,
+				`${frames} frames · ${marked} marked · Last failure at sample ${lastFailure} · ${mask?.after ?? 0} after · ${writer ? "Saved locally · " : ""}Acquisition stopped${outputDrive.active ? " · Generator still running" : ""}`,
 				"Stopped",
 			);
 		} else if (hit && condition) {

@@ -172,7 +172,10 @@
         <label>Align <select id="base-align"><option value="start">Start</option><option value="trigger">Nominal T</option><option value="rise">Rising edge</option><option value="fall">Falling edge</option></select></label>
         <label title="Positive shifts move the reference later">Shift <input type="number" step="any" id="base-shift" value="0" required> µs</label>
         <label>Tolerance ± <input type="number" min="0" step="any" id="base-limit" value="0.1" required> V</label>
-        <label title="Check each Run frame, not time between captures. Does not stop the generator."><input type="checkbox" id="base-stop"> Stop on fail</label>
+        <label title="Counts failing frames, not individual samples. Does not stop generator output."><input type="checkbox" id="base-stop"> Stop after</label>
+        <label><select id="base-count" aria-label="Failing frames before stop"></select> failing frames</label>
+        <label>+ <select id="base-post" aria-label="Additional frames after failure quota"></select> after</label>
+        <output id="base-progress"></output>
         <button id="base-clear">Remove</button>
       </div>
       <div class="base-controls"><output id="base-state"></output><output id="base-values"></output><button id="base-find">First failure</button></div>
@@ -220,6 +223,7 @@
       <button id="next" aria-label="Next frame">›</button><output id="position"></output>
       <button id="pin">Pin</button>
       <select id="bookmarks" aria-label="Bookmarks"><option value="">Pins</option></select>
+      <select id="faults" aria-label="Recorded mask failures" hidden></select>
       <output id="stamp"></output><output id="usage"></output>
     </div>
     <canvas hidden id="loupe" width="320" height="160" aria-hidden="true"></canvas>

@@ -5,7 +5,7 @@ import { HistoryRing, MiB, type RawRecord, type Retention } from "./history.ts";
 import type { DisplayFrame } from "./processing.ts";
 import type { Frame, View } from "./record.ts";
 import { decode, intervalUs } from "./settings.ts";
-import { bindEvidence, show } from "./workspace.ts";
+import { bindEvidence, selectInterval, show } from "./workspace.ts";
 
 const slider = node<HTMLInputElement>("#history");
 const play = node<HTMLButtonElement>("#play"),
@@ -61,10 +61,48 @@ export function playback(
 	let timer = 0,
 		generation = 0;
 	const pins = new Map<number, RawRecord>();
+	const faults = node<HTMLSelectElement>("#faults");
+	const retained: { record: RawRecord; sample: number }[] = [];
+	function resetFaults(source?: RecordingInfo) {
+		retained.length = 0;
+		faults.replaceChildren(new Option("Failures", ""));
+		for (const { index, sample } of source?.faults ?? [])
+			faults.add(new Option(`#${index + 1} · sample ${sample}`, String(index)));
+		faults.hidden = faults.options.length === 1;
+	}
+	function mark(record: RawRecord, sample: number) {
+		retained.push({ record, sample });
+		faults.add(
+			new Option(
+				`#${record.sequence} · sample ${sample}`,
+				String(record.sequence - 1),
+			),
+		);
+		faults.hidden = false;
+	}
+	faults.onchange = async () => {
+		if (!faults.value || busy) return;
+		const target = Number(faults.value);
+		faults.value = "";
+		if (disk) {
+			const marker = disk.faults?.find((m) => m.index === target);
+			if (marker && (await seek(target)))
+				selectInterval(marker.sample, marker.sample + 1);
+			return;
+		}
+		const hit = retained.find((m) => m.record.sequence === target + 1);
+		if (!hit || !ring) return;
+		pause();
+		const offset = hit.record.sequence - ring.at(0).sequence;
+		display(hit.record, Math.max(0, offset));
+		if (offset < 0) position.textContent = "Retained failure";
+		selectInterval(hit.sample, hit.sample + 1);
+	};
 	let imported: { frame: Frame; view?: View } | undefined;
 	const length = () => disk?.count ?? ring?.length ?? 1;
 	function controls(active: boolean) {
 		busy = active;
+		faults.disabled = active;
 		const disabled = active || length() < 2;
 		slider.disabled = play.disabled = disabled;
 		prev.disabled = disabled || index === 0;
@@ -114,6 +152,7 @@ export function playback(
 	function replay(frame: Frame, view?: View) {
 		pause();
 		disk = ring = current = undefined;
+		resetFaults();
 		imported = { frame, view };
 		index = 0;
 		bookmarks.value = "";
@@ -155,6 +194,7 @@ export function playback(
 			imported = undefined;
 			disk = undefined;
 			ring = new HistoryRing(record, retention);
+			resetFaults();
 		} else ring?.push(record);
 	}
 	function latest(reset: boolean, decoded?: Frame) {
@@ -169,6 +209,7 @@ export function playback(
 			if (!frame || token !== generation) return false;
 			if (open) {
 				disk = source;
+				resetFaults(source);
 				ring = undefined;
 				imported = undefined;
 			}
@@ -288,6 +329,7 @@ export function playback(
 		pause,
 		push,
 		latest,
+		mark,
 		replay,
 		open: (info: RecordingInfo) => seek(0, info, true),
 		get diskId() {

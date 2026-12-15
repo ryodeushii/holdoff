@@ -240,7 +240,8 @@ async function archiveSource() {
 		};
 	});
 	const writer = await createRecording(firstSettings, 1024 * 1024);
-	for (const item of captured) await writer.append(item);
+	for (const [i, item] of captured.entries())
+		await writer.append(item, i === 1 ? 0 : undefined);
 	return { writer, captured, source: (await listRecordings())[0] };
 }
 
@@ -250,6 +251,7 @@ test("archives replay all committed raw frames and applied settings without repl
 	const archive = await disk.exportRecording(source.id);
 	const imported = await disk.importRecording(archive);
 	assert.notEqual(imported.id, source.id);
+	assert.deepEqual(imported.faults, [{ index: 1, sample: 0 }]);
 	assert.deepEqual(imported, { ...source, id: imported.id });
 	assert.equal(imported.complete, false);
 	assert.deepEqual(
@@ -312,6 +314,15 @@ test("invalid settings or a malformed later frame prevents import of the entire 
 	for (const change of [
 		(header) => {
 			header.complete = "true";
+		},
+		(header) => {
+			header.faults[0].sample = 8192;
+		},
+		(header) => {
+			header.faults[0].index = 2;
+		},
+		(header) => {
+			header.faults.push(header.faults[0]);
 		},
 		(header) => {
 			header.frames[1].settings = header.settings.length;
