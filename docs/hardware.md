@@ -217,7 +217,7 @@ Two nominal 1 kΩ resistors in series connected OUT to common ground. CH3 measur
 | 10 kHz | 0.9956 | 0.5068 | −5.8647 | −6.0109 | −0.089 |
 | 100 kHz | 0.9996 | 0.5109 | −5.8293 | −6.0351 | −1.867 |
 
-Subtracting the last direct CH4/CH3 gain at each matching frequency gave voltage ratios within 0.17% of the nominal 0.5. This calculation was offline, not an app correction. The actual resistances and loading were not measured independently. The observed lag increased with frequency; the divider alone does not establish a calibrated phase reference.
+Subtracting the last direct CH4/CH3 gain at each matching frequency gave voltage ratios within 0.17% of the nominal 0.5. Replaying both recordings in the browser matched all nine points. The corrected CSV reproduced the independent gain and phase subtractions, and saving JSON preserved the original gains and ADC bytes. No −3 dB crossing was bracketed. The actual resistances and loading were not measured independently. The observed lag increased with frequency; the divider alone does not establish a calibrated phase reference.
 
 ### Continuous output and independent acquisition
 

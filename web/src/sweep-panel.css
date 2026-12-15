@@ -105,9 +105,40 @@
 	display: none;
 }
 .sweep-chart canvas {
+	touch-action: pan-y;
+	cursor: crosshair;
 	display: block;
 	width: 100%;
 	height: 118px;
+}
+.response-controls {
+	border-top: 1px solid var(--edge);
+	overflow-wrap: anywhere;
+}
+.response-cursors {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	align-items: center;
+	gap: 5px 16px;
+}
+.response-cursors label {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 10px;
+}
+.response-cursors output,
+#response-delta {
+	font: 12px var(--mono);
+}
+.response-controls select {
+	max-width: 100%;
+	font: 12px var(--mono);
+}
+@media (max-width: 600px) {
+	.response-cursors {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 .sweep-results > .sweep-actions {
 	justify-content: space-between;

@@ -1,4 +1,6 @@
 import "./sweep-panel.css";
+import { frequencyScale, plotLeft, plotRight } from "./response.ts";
+import { responseControls, responseTemplate } from "./response-controls.ts";
 import { timing } from "./settings.ts";
 import {
 	defaultMinimumCycles,
@@ -52,6 +54,7 @@ const template = `<details class="sweep-panel">
 	</div>
 	<figure class="sweep-charts" hidden>
 		<figcaption>Frequency response <span id="sweep-chart-note"></span></figcaption>
+		${responseTemplate}
 		<div class="sweep-chart"><strong>Gain (dB)</strong><canvas id="sweep-gain" role="img" aria-label="Gain in decibels versus frequency in Hz. Values are in the results table."></canvas></div>
 		<div class="sweep-chart"><strong>Phase (°)</strong><canvas id="sweep-phase" role="img" aria-label="Phase in degrees versus frequency in Hz. Values are in the results table."></canvas></div>
 	</figure>
@@ -106,6 +109,7 @@ function draw(
 	points: SweepPoint[],
 	plan: SweepPlan,
 	metric: Metric,
+	markers: number[],
 ) {
 	const width = canvas.clientWidth;
 	const height = canvas.clientHeight;
@@ -123,8 +127,8 @@ function draw(
 	const ink = style.getPropertyValue("--muted");
 	const phase = metric === "phaseDeg";
 	const trace = style.getPropertyValue(phase ? "--c4" : "--c3");
-	const left = 44;
-	const right = width - 10;
+	const left = plotLeft;
+	const right = width - plotRight;
 	const top = 9;
 	const bottom = height - 23;
 	const plotWidth = right - left;
@@ -133,9 +137,8 @@ function draw(
 	const lastHz = Math.max(plan.start, plan.end);
 	const low = plan.log ? Math.log10(firstHz) : firstHz;
 	const high = plan.log ? Math.log10(lastHz) : lastHz;
-	const x = (hz: number) =>
-		left +
-		(((plan.log ? Math.log10(hz) : hz) - low) / (high - low)) * plotWidth;
+	const scale = frequencyScale(plan);
+	const x = (hz: number) => left + scale(hz) * plotWidth;
 	let min = Infinity;
 	let max = -Infinity;
 	for (const point of points) {
@@ -145,15 +148,21 @@ function draw(
 		max = Math.max(max, value);
 	}
 	const hasValues = min <= max;
-	if (phase) {
-		min = -180;
-		max = 180;
+	if (phase && hasValues) {
+		const extent = Math.min(
+			180,
+			Math.max(1, Math.ceil(Math.max(Math.abs(min), Math.abs(max)))),
+		);
+		min = -extent;
+		max = extent;
 	} else if (hasValues) {
-		min = Math.floor(min);
-		max = Math.ceil(max);
+		// Keep small passband variations visible without magnifying numerical noise.
+		const step = Math.max(0.05, 10 ** Math.floor(Math.log10(max - min)));
+		min = Math.floor(min / step) * step;
+		max = Math.ceil(max / step) * step;
 		if (min === max) {
-			min -= 1;
-			max += 1;
+			min -= step;
+			max += step;
 		}
 	}
 	const y = (value: number) =>
@@ -165,7 +174,7 @@ function draw(
 	ctx.beginPath();
 	ctx.textAlign = "right";
 	ctx.textBaseline = "middle";
-	if (hasValues || phase) {
+	if (hasValues) {
 		for (let i = 0; i <= 2; ++i) {
 			const value = min + ((max - min) * i) / 2;
 			const row = y(value);
@@ -177,8 +186,12 @@ function draw(
 	ctx.textBaseline = "top";
 	const span = lastHz - firstHz;
 	const exactTicks = span / lastHz < 0.01;
-	const divisions = Math.min(span, width >= 480 ? 4 : width >= 220 ? 2 : 1);
+	const divisions = Math.max(
+		1,
+		Math.min(span, width >= 480 ? 4 : width >= 220 ? 2 : 1),
+	);
 	for (let i = 0; i <= divisions; ++i) {
+		if (!span && i) break;
 		const scaled = low + ((high - low) * i) / divisions;
 		const hz = plan.log ? 10 ** scaled : scaled;
 		const tick = x(exactTicks ? Math.round(hz) : hz);
@@ -231,6 +244,21 @@ function draw(
 		ctx.arc(px, py, 2, 0, 2 * Math.PI);
 	}
 	ctx.fill();
+	ctx.strokeStyle = ctx.fillStyle = style.getPropertyValue("--muted");
+	ctx.textBaseline = "top";
+	ctx.lineWidth = 1;
+	for (const [i, hz] of markers.entries()) {
+		const px = x(hz);
+		ctx.setLineDash(i ? [2, 3] : [6, 3]);
+		ctx.beginPath();
+		ctx.moveTo(px, top);
+		ctx.lineTo(px, bottom);
+		ctx.stroke();
+		const align = px > right - 18 ? -1 : 1;
+		ctx.textAlign = align < 0 ? "right" : "left";
+		ctx.fillText(i ? "B" : "A", px + align * 4, top + 2 + i * 13);
+	}
+	ctx.setLineDash([]);
 }
 
 const values = (point: SweepPoint) => [
@@ -241,14 +269,22 @@ const values = (point: SweepPoint) => [
 	point.responseVpp,
 ];
 
-function exportCsv(points: SweepPoint[]) {
+function exportCsv(points: SweepPoint[], raw: SweepPoint[]) {
+	const corrected = points !== raw;
 	const lines = [
-		"frequency_hz,point_elapsed_ms,gain_db,phase_deg,reference_vpp,response_vpp,issue",
+		`frequency_hz,point_elapsed_ms,${corrected ? "corrected_gain_db,corrected_phase_deg,raw_gain_db,raw_phase_deg" : "gain_db,phase_deg"},reference_vpp,response_vpp,issue`,
 	];
-	for (const point of points) {
+	for (const [i, point] of points.entries()) {
 		const cells = values(point).map((value) =>
 			finite(value) ? String(value) : "",
 		);
+		if (corrected)
+			cells.splice(
+				3,
+				0,
+				String(raw[i].gainDb ?? ""),
+				String(raw[i].phaseDeg ?? ""),
+			);
 		cells.push(point.issue ? `"${point.issue.replaceAll('"', '""')}"` : "");
 		lines.push(`${point.hz},${cells.join(",")}`);
 	}
@@ -407,10 +443,29 @@ export function sweepPanel(
 		}
 		syncControls();
 	}
+	let shown = points;
+	const responseView = responseControls(
+		root,
+		[gain, phase],
+		(data, corrected) => {
+			shown = data;
+			const prefix = corrected ? "Corrected " : "";
+			element("thead th:nth-child(3)").textContent = `${prefix}Gain (dB)`;
+			element("thead th:nth-child(4)").textContent = `${prefix}Phase (°)`;
+			for (const [i, p] of data.entries()) {
+				const cells = rows.rows[i].cells;
+				cells[2].textContent = finite(p.gainDb) ? compact(p.gainDb) : "—";
+				cells[3].textContent = finite(p.phaseDeg) ? compact(p.phaseDeg) : "—";
+				cells[6].textContent = p.issue ?? "—";
+			}
+		},
+		repaint,
+	);
 	function repaint() {
 		if (!run || charts.hidden) return;
-		draw(gain, points, run, "gainDb");
-		draw(phase, points, run, "phaseDeg");
+		const markers = responseView.markers();
+		draw(gain, shown, run, "gainDb", markers);
+		draw(phase, shown, run, "phaseDeg", markers);
 	}
 	const resize = new ResizeObserver(repaint);
 	resize.observe(charts);
@@ -430,7 +485,7 @@ export function sweepPanel(
 		if (!point || !run) return;
 		const stimulus = showingRepeat && lastRepeat ? lastRepeat : levels;
 		evidencePanel.hidden = false;
-		evidenceTitle.textContent = `Point evidence · ${point.hz.toLocaleString("en-US")} Hz`;
+		evidenceTitle.textContent = `Raw point evidence · ${point.hz.toLocaleString("en-US")} Hz`;
 		evidenceVersions.hidden = lastRepeat?.point.hz !== point.hz;
 		originalVersion.setAttribute("aria-pressed", String(!showingRepeat));
 		repeatVersion.setAttribute("aria-pressed", String(showingRepeat));
@@ -490,7 +545,8 @@ export function sweepPanel(
 	startButton.onclick = () => {
 		if (!startButton.disabled && draft) start(draft);
 	};
-	element<HTMLButtonElement>("#sweep-export").onclick = () => exportCsv(points);
+	element<HTMLButtonElement>("#sweep-export").onclick = () =>
+		exportCsv(shown, points);
 	validate();
 
 	const panel = {
@@ -511,6 +567,10 @@ export function sweepPanel(
 				offline = false;
 				issues = 0;
 				points.length = 0;
+				responseView.reset();
+				shown = points;
+				element("thead th:nth-child(3)").textContent = "Gain (dB)";
+				element("thead th:nth-child(4)").textContent = "Phase (°)";
 				selected = undefined;
 				lastRepeat = undefined;
 				showingRepeat = false;
@@ -592,6 +652,7 @@ export function sweepPanel(
 				return;
 			}
 			offline = replay;
+			if (run) responseView.show({ plan: run, points, ...levels });
 			const summary = `${points.length} of ${progress.max} points${issues ? `, ${issues} with issues` : ""}.`;
 			status.textContent = error
 				? `${error} (${summary})`

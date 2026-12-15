@@ -106,6 +106,12 @@ For response measurements, choose 4–32 minimum measured cycles. This sets the 
 
 [CH3 loopback checks](docs/hardware.md#arbitrary-playback-and-stepped-sweeps) cover arbitrary playback, a five-point sweep and cancellation. A [shared-source sweep](docs/hardware.md#shared-source-on-ch3-and-ch4) found frequency-dependent differences between the two paths. Measure a baseline with your wiring before interpreting small gain or phase changes. Start with low amplitude and check the output before connecting a sensitive load.
 
+**Normalize a response.** Measure a direct connection to both inputs and choose **Save sweep**. Measure the circuit or open its saved sweep, then choose **Load baseline** and select the direct sweep. Use the same wiring, loading, channels, ranges, probes and stimulus where possible. **Corrected** subtracts baseline gain in dB and wraps phase differences to −180° through +180° (exclusive). It uses exact frequency matches with fit evidence, matching input settings and timebase. Missing or flagged matches leave gaps. This is a relative comparison, not instrument calibration.
+
+**Raw** shows the original fits. **Remove baseline** forgets the baseline, otherwise it remains in this tab for subsequent compatible sweeps. Input amplitudes, point inspection and saved JSON always stay raw. Corrected CSV includes both raw and corrected gain and phase. Keep both JSON files to reproduce the comparison.
+
+**Frequency cursors.** Drag the nearest A or B line on either chart, Shift-drag A, or select measured frequencies from the lists. Set A in the passband. The −3 dB estimate searches outward on both sides of A until the first crossing or gap. It interpolates gain in dB on the displayed frequency scale. No crossing means the available samples do not bracket a cutoff, not that the circuit has none.
+
 ### Acquisition controls
 
 Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a separate capture and previews changes to the input ranges, timebase and trigger. If a capture was already displayed, its samples, cursors and history stay in place. Cancel leaves the settings unchanged.
