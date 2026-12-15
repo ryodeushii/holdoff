@@ -1,4 +1,7 @@
+import { durationMs, type Generator } from "./burst.ts";
+
 export interface Frame {
+	generator?: Generator;
 	name: string;
 	channels: number[];
 	values: Float64Array[];
@@ -9,6 +12,7 @@ export interface Frame {
 	setup?: string;
 }
 export interface View {
+	overlay?: { ideal: boolean; difference: boolean };
 	first: number;
 	span: number;
 	cursor: number;
@@ -145,8 +149,26 @@ function session(text: string, name: string) {
 		)
 			throw invalid;
 	}
+	if (s.generator !== undefined) {
+		if (
+			!s.generator ||
+			s.channels.length !== 1 ||
+			s.generator.loopback !== s.channels[0] ||
+			s.triggered !== true
+		)
+			throw invalid;
+		durationMs(s.generator);
+	}
+	if (
+		view.overlay !== undefined &&
+		(!s.generator ||
+			typeof view.overlay?.ideal !== "boolean" ||
+			typeof view.overlay?.difference !== "boolean")
+	)
+		throw invalid;
 	const frame: Frame = {
 		name,
+		generator: s.generator,
 		channels: s.channels,
 		us: s.us,
 		ranges: s.ranges,

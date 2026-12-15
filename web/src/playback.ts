@@ -21,6 +21,7 @@ function decodeFrame(record: RawRecord): Frame {
 	const enabled = s.channels.filter((c) => c.enabled);
 	return {
 		raw,
+		generator: record.generator,
 		name: `${s.roll ? "Block" : "Frame"} ${sequence}`,
 		triggered: s.roll ? null : triggered,
 		channels: s.channels.flatMap((c, i) => (c.enabled ? [i + 1] : [])),

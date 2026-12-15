@@ -194,6 +194,7 @@ async function start(action: Action, diskLimit = 0) {
 		const now = performance.now();
 		if (!frames) windowStart = now - elapsed;
 		const record: RawRecord = {
+			generator: output,
 			raw,
 			settings: s,
 			triggered,

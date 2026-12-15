@@ -47,6 +47,12 @@
       <div class="zoom"><button id="less" aria-label="Zoom out">−</button><output id="scale"></output><button id="more" aria-label="Zoom in">+</button></div>
       <button id="fit">Fit</button>
     </section>
+    <section id="comparison" aria-label="Generator comparison" hidden>
+      <span id="request"></span>
+      <button id="ideal" aria-pressed="false">Ideal</button>
+      <button id="difference" aria-pressed="false">Measured − ideal</button>
+      <output id="errors"></output>
+    </section>
     <section class="overview"><span>Record</span><canvas id="overview" aria-label="Full record, click to navigate"></canvas></section>
     <div class="tools">
       <div role="group" aria-label="Drag waveform"><button id="select" aria-pressed="true">Select</button><button id="pan" aria-pressed="false">Pan</button></div>
@@ -167,7 +173,7 @@
     <p id="external-info">Output only · No scope inputs required. Check the receiving device’s input limits. Actual peaks can exceed the preview.</p>
     <p id="generator-offline" hidden>Preview only. Sending requires WebUSB in Chromium on HTTPS or localhost.</p>
     <div id="loopback-wiring" hidden>
-      <p>The preview is the requested signal. The scope shows only the measured return, triggered on the same input.</p>
+      <p>The scope triggers on this input. Compare the measured return with the dashed ideal waveform and show their difference after capture.</p>
       <label class="wiring"><input id="wired" type="checkbox"><span id="wire-label"></span></label>
     </div>
     <p>Use Stop to cancel. If interrupted, unplug USB power before changing cables.</p>

@@ -3,6 +3,7 @@ import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { createAnalysis } from "./analysis.ts";
 import { arithmetic, measure } from "./measure.ts";
+import { compareBurst } from "./overlay.ts";
 import type { Frame, View } from "./record.ts";
 
 export function node<T extends HTMLElement = HTMLElement>(selector: string) {
@@ -31,6 +32,45 @@ let labels: string[] = [];
 let inputs = 0;
 let reference: Float64Array[] | undefined;
 const pin = node("#reference");
+const ideal = node<HTMLButtonElement>("#ideal"),
+	difference = node<HTMLButtonElement>("#difference");
+let comparison: ReturnType<typeof compareBurst>;
+const pressed = (button: HTMLButtonElement) =>
+	button.getAttribute("aria-pressed") === "true";
+for (const button of [ideal, difference])
+	button.onclick = () => {
+		button.setAttribute("aria-pressed", String(!pressed(button)));
+		draw();
+	};
+function showComparison(frame: Frame, view?: View) {
+	const g = frame.generator;
+	node("#comparison").hidden = !g;
+	comparison = undefined;
+	if (!g) return;
+	comparison = compareBurst(g, frame.values[0], frame.us);
+	node("#request").textContent =
+		`${g.shape} · ${g.hz} Hz · ${g.vpp} Vpp · ${g.offset} V DC`;
+	ideal.disabled = difference.disabled = !comparison;
+	ideal.setAttribute(
+		"aria-pressed",
+		String(!!comparison && (view?.overlay?.ideal ?? true)),
+	);
+	difference.setAttribute(
+		"aria-pressed",
+		String(!!comparison && (view?.overlay?.difference ?? false)),
+	);
+	const errors = node("#errors");
+	if (!comparison) {
+		errors.textContent = "No reliable rising edge for alignment";
+		return;
+	}
+	const { amplitudeError, frequencyError, rms, drift, thd } = comparison;
+	const format = (n: number | undefined, unit: string) =>
+		n === undefined ? "—" : `${Number(n.toFixed(2))} ${unit}`;
+	errors.textContent = `Full record · ΔVpp ${format(amplitudeError * 1000, "mV")} · Δf ${format(frequencyError, "Hz")} · RMS error ${format(rms * 1000, "mV")} · Phase drift ${format(drift, "°")}${g.shape === "Sine" ? ` · THD₂–₅ ${format(thd, "%")}` : ""}`;
+	errors.title =
+		"Ideal aligned to the rising midpoint nearest the center. Drift is measured between first and last rising edges, not absolute phase. THD uses harmonics 2–5.";
+}
 const record = node("#record");
 let current: Frame | undefined;
 const palette = ["#85b9ff", "#f28eae", "#66e1cc", "#f6bc68", "#bda9ff"];
@@ -364,6 +404,18 @@ function waveform() {
 		}
 		ctx.lineWidth = 1.55;
 		path(data[c]);
+		if (c === 0 && comparison) {
+			if (pressed(ideal)) {
+				ctx.strokeStyle = ink;
+				ctx.setLineDash([7, 5]);
+				path(comparison.ideal);
+				ctx.setLineDash([]);
+			}
+			if (pressed(difference)) {
+				ctx.strokeStyle = palette[4];
+				path(comparison.difference);
+			}
+		}
 		const cx = left + ((cursor - first) * width) / span;
 		ctx.fillStyle = colors[c];
 		ctx.beginPath();
@@ -647,6 +699,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 		drag = undefined;
 		loupe.hidden = true;
 	}
+	if (frame.generator || current?.generator) showComparison(frame, view);
 	current = frame;
 	record.hidden = false;
 	node("#welcome").hidden = true;
@@ -706,6 +759,9 @@ export function snapshot(): View {
 		first,
 		span,
 		cursor,
+		overlay: current?.generator
+			? { ideal: pressed(ideal), difference: pressed(difference) }
+			: undefined,
 		shifts: [...shifts],
 		math: math.value,
 		region,

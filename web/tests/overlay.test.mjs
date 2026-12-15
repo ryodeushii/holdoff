@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { preset, shapes, voltage } from "../src/burst.ts";
+import { compareBurst } from "../src/overlay.ts";
+import { load, serialize } from "../src/record.ts";
+
+const g = { ...preset, loopback: 2 };
+const series = (fn) => Float64Array.from({ length: 4096 }, (_, i) => fn(i));
+test("all four shapes align away from record center without fitting away gain or bias", () => {
+	for (const shape of shapes) {
+		const request = { ...g, shape };
+		const samples = series(
+			(i) => 0.04 + 0.9 * voltage(request, ((i + 137.5) % 1000) / 1000),
+		);
+		const result = compareBurst(request, samples, 1);
+		assert.ok(Math.abs(result.amplitudeError + 0.1) < 0.002, shape);
+		assert.ok(Math.abs(result.frequencyError) < 0.001);
+		assert.ok(Math.abs(result.drift) < 0.001);
+		for (let i = 0; i < samples.length; i++)
+			assert.ok(
+				Math.abs(result.difference[i] - (samples[i] - 0.04) * (-1 / 9) - 0.04) <
+					0.001,
+				shape,
+			);
+	}
+});
+test("frequency error and accumulated drift keep their sign; THD measures the second harmonic", () => {
+	const samples = series((i) => {
+		// Leave room for the hysteresis band before and after all five crossings.
+		const a = (2 * Math.PI * (i - 60)) / 990;
+		return 0.4 * Math.sin(a) + 0.02 * Math.sin(2 * a);
+	});
+	const result = compareBurst(g, samples, 1);
+	assert.ok(Math.abs(result.frequencyError - 10.101) < 0.001);
+	assert.ok(Math.abs(result.drift - 14.4) < 0.001);
+	assert.ok(Math.abs(result.thd - 5) < 0.001);
+	assert.ok(result.rms > 0.06);
+});
+test("flat, gapped and short captures do not invent phase or harmonics", () => {
+	assert.equal(
+		compareBurst(
+			g,
+			series(() => 0),
+			1,
+		),
+		undefined,
+	);
+	const samples = series((i) => Math.sin((2 * Math.PI * (i - 50)) / 1000) / 2);
+	const single = compareBurst(g, samples.slice(0, 1000), 1);
+	assert.equal(single.frequencyError, undefined);
+	assert.equal(single.thd, undefined);
+	samples[255] = NaN;
+	assert.equal(compareBurst(g, samples, 1), undefined);
+});
+test("sessions preserve comparison settings and reject a different return channel", () => {
+	const frame = {
+		generator: g,
+		channels: [2],
+		us: 1,
+		ranges: [0.2],
+		values: [series((i) => Math.sin(i / 100))],
+		triggered: true,
+	};
+	const view = {
+		first: 0,
+		span: 4096,
+		cursor: 2048,
+		shifts: [0, 0, 0, 0, 0],
+		math: "",
+		overlay: { ideal: false, difference: true },
+	};
+	const result = load(serialize(frame, view), "loopback.json");
+	assert.deepEqual(result.frame.generator, g);
+	assert.deepEqual(result.view.overlay, view.overlay);
+	assert.throws(
+		() => load(serialize({ ...frame, channels: [3] }, view), "wrong.json"),
+		/Invalid/,
+	);
+});

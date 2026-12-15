@@ -1,6 +1,8 @@
+import type { Generator } from "./burst.ts";
 import type { Settings } from "./settings.ts";
 
 export type RawRecord = {
+	generator?: Generator;
 	raw: DataView;
 	settings: Settings;
 	triggered: boolean;
