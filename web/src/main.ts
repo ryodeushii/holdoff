@@ -171,11 +171,7 @@ async function start(action: Action, diskLimit = 0) {
 	const output = typeof action === "object" ? action : undefined;
 	const generatorButton = button("generator");
 	if (output) generatorButton.textContent = "Checking…";
-	const s = output
-		? defaults
-		: action === "autoset"
-			? { ...settings, auto: true }
-			: settings;
+	let s = action === "autoset" ? { ...settings, auto: true } : settings;
 	let frames = 0,
 		skips = 0,
 		windowStart = 0;
@@ -281,7 +277,10 @@ async function start(action: Action, diskLimit = 0) {
 									generatorButton.textContent = `Output: ${state}`;
 								},
 							);
-							if (samples) await capture(samples, 0, true);
+							if (samples) {
+								s = samples.settings;
+								await capture(samples.raw, 0, true);
+							}
 						} else
 							await acquire(
 								device,
@@ -315,7 +314,7 @@ async function start(action: Action, diskLimit = 0) {
 				? `Roll · ${frames} ${frames === 1 ? "block" : "blocks"}`
 				: `${frames} complete`;
 			let message = `${summary} · Scope released.`;
-			if (output) message += " Output off · CH3 idle.";
+			if (output) message += ` Output off · CH${output.loopback} idle.`;
 			if (writer)
 				message += ` Saved ${(savedBytes / MiB).toFixed(2)} MiB locally.`;
 			if (reachedLimit) message += " Disk limit reached.";

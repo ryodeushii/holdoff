@@ -155,10 +155,21 @@
       <button type="button" id="generator-reset">Restore 1 kHz sine</button>
     </div>
     <p>500–4,000 Hz · 0.3–1 Vpp · ±0.5 V nominal peaks. Sending replaces the generator waveform.</p>
-    <label class="wiring"><input id="loopback" type="checkbox"> Also capture loopback on CH3</label>
+    <label class="wiring">Measure output
+      <select id="loopback">
+        <option value="">Output only</option>
+        <option value="1">Loopback · CH1</option>
+        <option value="2">Loopback · CH2</option>
+        <option value="3">Loopback · CH3</option>
+        <option value="4">Loopback · CH4</option>
+      </select>
+    </label>
     <p id="external-info">Output only · No scope inputs required. Check the receiving device’s input limits. Actual peaks can exceed the preview.</p>
     <p id="generator-offline" hidden>Preview only. Sending requires WebUSB in Chromium on HTTPS or localhost.</p>
-    <label class="wiring" id="loopback-wiring" hidden><input id="wired" type="checkbox"> Output wired directly to CH3, ×1 compensation probe on CH4 and no other circuits.</label>
+    <div id="loopback-wiring" hidden>
+      <p>The preview is the requested signal. The scope shows only the measured return, triggered on the same input.</p>
+      <label class="wiring"><input id="wired" type="checkbox"><span id="wire-label"></span></label>
+    </div>
     <p>Use Stop to cancel. If interrupted, unplug USB power before changing cables.</p>
     <div class="actions"><button type="button" data-close>Cancel</button><button type="button" id="burst" disabled>Send one burst</button></div>
   </form>

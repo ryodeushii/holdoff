@@ -630,8 +630,9 @@ header small {
 .wiring {
 	line-height: 1.45;
 }
-.wiring[hidden] {
-	display: none;
+#loopback {
+	width: auto;
+	flex: 1;
 }
 @media (max-width: 540px) {
 	header .actions {

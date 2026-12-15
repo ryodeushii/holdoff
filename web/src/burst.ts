@@ -7,13 +7,12 @@ const off = [0x30, 0, 1, 0];
 const burstMode = [0x34, 0, 5, 0];
 const points = 4096;
 const idleLimit = 0.15;
-const idleSettings = { ...defaults, auto: true };
 
 type CapturedFrame = { raw: DataView; triggered: boolean };
 
 export const shapes = ["Sine", "Square", "Triangle", "Ramp"] as const;
 export type Generator = {
-	loopback: boolean;
+	loopback: number | null;
 	shape: (typeof shapes)[number];
 	hz: number;
 	vpp: number;
@@ -22,7 +21,7 @@ export type Generator = {
 };
 
 export const preset: Generator = {
-	loopback: true,
+	loopback: null,
 	shape: "Sine",
 	hz: 1000,
 	vpp: 1,
@@ -31,8 +30,11 @@ export const preset: Generator = {
 };
 
 export function durationMs(g: Generator) {
-	if (typeof g.loopback !== "boolean")
-		throw new Error("Choose an output mode.");
+	if (
+		g.loopback !== null &&
+		(!Number.isInteger(g.loopback) || g.loopback < 1 || g.loopback > 4)
+	)
+		throw new Error("Choose output only or a loopback input from CH1 to CH4.");
 	if (!shapes.includes(g.shape))
 		throw new Error("Choose a supported waveform.");
 	if (!Number.isInteger(g.hz) || g.hz < 500 || g.hz > 4000)
@@ -114,7 +116,7 @@ function loopbackAmplitude(
 	triggered: boolean,
 ) {
 	const [loopback] = decode(raw, settings, triggered);
-	if (!loopback?.length) throw new Error("Missing CH3 loopback samples.");
+	if (!loopback?.length) throw new Error("Missing loopback samples.");
 	let low = Infinity;
 	let high = -Infinity;
 	for (const sample of loopback) {
@@ -122,8 +124,7 @@ function loopbackAmplitude(
 		if (sample > high) high = sample;
 	}
 	const amplitude = high - low;
-	if (!Number.isFinite(amplitude))
-		throw new Error("Invalid CH3 loopback samples.");
+	if (!Number.isFinite(amplitude)) throw new Error("Invalid loopback samples.");
 	return amplitude;
 }
 
@@ -135,8 +136,22 @@ export async function burst(
 	report: (text: string) => void,
 	g: Generator,
 	outputState: (state: "Active" | "Off" | "Unknown") => void,
-): Promise<DataView | undefined> {
+): Promise<{ raw: DataView; settings: Settings } | undefined> {
 	const duration = durationMs(g);
+	const input = g.loopback;
+	const settings: Settings | undefined =
+		input === null
+			? undefined
+			: {
+					...defaults,
+					channels: defaults.channels.map((channel, i) => ({
+						...channel,
+						enabled: i === input - 1,
+						volts: 0.2,
+					})),
+					source: input - 1,
+					level: g.offset,
+				};
 	signal.throwIfAborted();
 	async function disable() {
 		try {
@@ -174,20 +189,22 @@ export async function burst(
 	}
 
 	async function verifyIdle(
+		config: Settings,
 		when: "Before" | "After",
 		beforeArm?: () => Promise<void>,
 	) {
+		const idleSettings = { ...config, auto: true };
 		const { raw, triggered } = await capture(idleSettings, beforeArm);
 		const amplitude = loopbackAmplitude(raw, idleSettings, triggered);
 		if (amplitude > idleLimit)
 			throw new Error(
-				`${when}: CH3 is not idle (${amplitude.toFixed(3)} Vpp).`,
+				`${when}: CH${input} is not idle (${amplitude.toFixed(3)} Vpp).`,
 			);
-		report(`${when}: CH3 idle (${amplitude.toFixed(3)} Vpp).`);
+		report(`${when}: CH${input} idle (${amplitude.toFixed(3)} Vpp).`);
 	}
 
 	// Standalone output checks the same FPGA without configuring any inputs.
-	if (g.loopback) await verifyIdle("Before", disable);
+	if (settings) await verifyIdle(settings, "Before", disable);
 	else {
 		const version = await query(device, profile.reset, 2);
 		if (version.getUint16(0, true) !== profile.fpga)
@@ -234,7 +251,7 @@ export async function burst(
 		if (g.loopback) await delay(5);
 	}
 	try {
-		if (g.loopback) active = await capture(defaults, fire);
+		if (settings) active = await capture(settings, fire);
 		else await fire();
 		signal.throwIfAborted();
 		// Readback can finish before the hardware cycle counter. Don't truncate it.
@@ -251,21 +268,21 @@ export async function burst(
 	} finally {
 		if (touched) {
 			await disable();
-			if (g.loopback && !signal.aborted) {
+			if (settings && !signal.aborted) {
 				await delay(80);
-				await verifyIdle("After");
+				await verifyIdle(settings, "After");
 			}
 		}
 	}
 	signal.throwIfAborted();
-	if (!active) return;
+	if (!active || !settings) return;
 	if (!active.triggered)
-		throw new Error("Burst capture did not trigger on CH4.");
-	const amplitude = loopbackAmplitude(active.raw, defaults, active.triggered);
+		throw new Error(`Burst capture did not trigger on CH${input}.`);
+	const amplitude = loopbackAmplitude(active.raw, settings, active.triggered);
 	if (amplitude < Math.max(idleLimit, g.vpp * 0.5))
 		throw new Error(
-			`CH3 did not capture the burst (${amplitude.toFixed(3)} Vpp).`,
+			`CH${input} did not capture the burst (${amplitude.toFixed(3)} Vpp).`,
 		);
-	report(`Burst: CH3 ${amplitude.toFixed(3)} Vpp; CH4 triggered; output off.`);
-	return active.raw;
+	report(`Burst: CH${input} ${amplitude.toFixed(3)} Vpp; output off.`);
+	return { raw: active.raw, settings };
 }

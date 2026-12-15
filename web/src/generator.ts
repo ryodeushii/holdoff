@@ -19,7 +19,7 @@ export function generator(
 		vpp = input("amplitude"),
 		offset = input("offset"),
 		cycles = input("cycles"),
-		loopback = input("loopback"),
+		loopback = node<HTMLSelectElement>("#loopback"),
 		wired = input("wired");
 	const preview = node("#wave-preview"),
 		summary = node("#wave-summary"),
@@ -28,7 +28,7 @@ export function generator(
 	for (const name of shapes) shape.add(new Option(name));
 	function read(): Generator {
 		return {
-			loopback: loopback.checked,
+			loopback: loopback.value ? Number(loopback.value) : null,
 			shape: shapes[shape.selectedIndex],
 			hz: hz.valueAsNumber,
 			vpp: vpp.valueAsNumber,
@@ -39,7 +39,10 @@ export function generator(
 	function update() {
 		const g = read();
 		node("#loopback-wiring").hidden = !g.loopback;
-		node("#external-info").hidden = g.loopback;
+		node("#external-info").hidden = g.loopback !== null;
+		if (g.loopback)
+			node("#wire-label").textContent =
+				`I connected generator OUT directly to CH${g.loopback} by BNC with no other circuit on that input.`;
 		send.textContent = g.loopback ? "Send and capture" : "Send one burst";
 		send.disabled = true;
 		try {
@@ -52,7 +55,7 @@ export function generator(
 			preview.setAttribute("d", path);
 			summary.textContent = `${(g.offset - g.vpp / 2).toFixed(3)} to ${(g.offset + g.vpp / 2).toFixed(3)} V · ${Number(duration.toFixed(2))} ms burst`;
 			summary.removeAttribute("data-error");
-			send.disabled = !available || (g.loopback && !wired.checked);
+			send.disabled = !available || (g.loopback !== null && !wired.checked);
 		} catch (error) {
 			preview.removeAttribute("d");
 			summary.dataset.error = "true";

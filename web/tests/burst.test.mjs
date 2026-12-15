@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { burst, preset } from "../src/burst.ts";
 
+const loopback = { ...preset, loopback: 3 };
 const off = [0x30, 0, 1, 0];
 const launch = [0x34, 0, 0x45, 0];
 const offset = new DataView(new ArrayBuffer(1154));
@@ -100,7 +101,7 @@ function fixture({
 		get output() {
 			return output;
 		},
-		run: (settings = preset) =>
+		run: (settings = loopback) =>
 			burst(
 				device,
 				offset,
@@ -116,14 +117,14 @@ function fixture({
 const dds = ({ commands }) =>
 	commands.filter(([opcode]) => opcode >= 0x30 && opcode <= 0x35);
 
-test("returns the CH4-triggered frame between verified idle captures and uses the finite native DDS settings", async () => {
+test("returns the selected loopback frame between verified idle captures and uses finite DDS settings", async () => {
 	const f = fixture();
 	const result = await f.run();
 	assert.deepEqual(
 		f.captures.map(({ output }) => output),
 		[false, true, false],
 	);
-	assert.equal(result, f.captures[1].data);
+	assert.equal(result.raw, f.captures[1].data);
 	assert.deepEqual(f.states, ["Off", "Active", "Off"]);
 	const commands = dds(f);
 	assert.deepEqual(commands.slice(0, 2), [off, [0x34, 0, 5, 0]]);
@@ -212,13 +213,46 @@ test("signed tables encode offset, amplitude and shape while the DDS times the b
 	}
 });
 
+test("each return channel is the only enabled input and triggers at the waveform midpoint", async () => {
+	for (const input of [1, 2, 3, 4]) {
+		const f = fixture();
+		const result = await f.run({
+			...preset,
+			loopback: input,
+			vpp: 0.5,
+			offset: -0.125,
+		});
+		assert.deepEqual(
+			result.settings.channels.flatMap((c, i) => (c.enabled ? [i + 1] : [])),
+			[input],
+		);
+		assert.equal(result.settings.source, input - 1);
+		assert.equal(result.settings.level, -0.125);
+		assert.equal(result.raw.byteLength, 4096);
+		assert.ok(
+			f.reports.some((line) => line.startsWith(`After: CH${input} idle`)),
+		);
+		assert.equal(f.output, false);
+	}
+});
+test("invalid return inputs cannot program the generator", async () => {
+	for (const input of [0, 5, 1.5, true, undefined]) {
+		const f = fixture();
+		await assert.rejects(
+			f.run({ ...preset, loopback: input }),
+			/loopback input/,
+		);
+		assert.deepEqual(f.commands, []);
+	}
+});
+
 test("output only never arms inputs or requires a loopback signal", async () => {
 	const f = fixture({
 		initialSignal: true,
 		missingTrigger: true,
 		missingLoopback: true,
 	});
-	assert.equal(await f.run({ ...preset, loopback: false }), undefined);
+	assert.equal(await f.run(preset), undefined);
 	assert.deepEqual(f.captures, []);
 	assert.deepEqual(
 		f.commands.filter(([op]) => op < 0x30),
@@ -228,7 +262,7 @@ test("output only never arms inputs or requires a loopback signal", async () => 
 	assert.deepEqual(dds(f).at(-1), off);
 });
 test("standalone output checks the FPGA and shuts down on cancellation", async () => {
-	const g = { ...preset, loopback: false };
+	const g = preset;
 	const wrong = fixture({ version: 0xe004 });
 	await assert.rejects(wrong.run(g), /E005/);
 	assert.deepEqual(dds(wrong), []);
@@ -280,7 +314,7 @@ test("an untriggered active capture is rejected and the generator is shut down",
 	assert.equal(f.output, false);
 });
 
-test("a CH4 trigger with no active signal on CH3 is not a loopback result", async () => {
+test("a trigger with no active signal on the return input is not a loopback result", async () => {
 	const f = fixture({ missingLoopback: true });
 	await assert.rejects(f.run(), /CH3 did not capture/);
 	assert.deepEqual(
