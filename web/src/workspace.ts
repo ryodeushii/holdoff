@@ -12,6 +12,7 @@ import { compareBurst } from "./overlay.ts";
 import { type DisplayResult, processing } from "./processing.ts";
 import { readings } from "./readings.ts";
 import type { Frame, View } from "./record.ts";
+import { recordedReference } from "./recorded-reference.ts";
 import { timeLabel } from "./settings.ts";
 import { tools } from "./tools.ts";
 import { snapSample, tracePath } from "./trace-samples.ts";
@@ -504,6 +505,24 @@ function navigatorPlot() {
 	ctx.strokeRect(x + 0.5, 0.5, dx - 1, h - 1);
 	rangeOverlay(ctx, 0, w, 0, h, 0, size, false);
 }
+export const baseline = recordedReference(
+	phase,
+	draw,
+	() => {
+		node<HTMLButtonElement>('nav [data-mode="compare"]').click();
+	},
+	() => current,
+	selectInterval,
+	{
+		cursor(i) {
+			cursor = i;
+			draw();
+		},
+		zoom,
+		move,
+		panning: () => pan,
+	},
+);
 function xy() {
 	const { ctx, w, h, line, text } = surface(phase);
 	const left = 58,
@@ -541,7 +560,19 @@ function draw() {
 	if (current) notes.update(current, cursor, region);
 	waveform();
 	if (document.body.dataset.mode === "timeline") navigatorPlot();
-	if (document.body.dataset.mode === "compare") xy();
+	if (document.body.dataset.mode === "compare" && current) {
+		if (baseline.visible()) {
+			baseline.plot(
+				current,
+				surface(phase),
+				first,
+				span,
+				cursor,
+				region,
+				colors,
+			);
+		} else xy();
+	}
 	if (document.body.dataset.mode === "analysis" && current)
 		analysis.update(data, labels, us, first, first + span, region, units);
 	less.disabled = span === size;
@@ -1055,6 +1086,7 @@ zoomRegion.onclick = () => {
 for (const mode of modes)
 	mode.onclick = () => {
 		document.body.dataset.mode = mode.dataset.mode;
+		if (mode.dataset.mode !== "compare") baseline.disarm();
 		for (const m of modes) m.setAttribute("aria-pressed", String(m === mode));
 		draw();
 	};

@@ -22,7 +22,7 @@ import { demo, type Frame, load, type View } from "./record.ts";
 import { defaults, type Settings } from "./settings.ts";
 import { type SweepPlan, type SweepPoint, sweep } from "./sweep.ts";
 import { describeMode } from "./trigger.ts";
-import { snapshot } from "./workspace.ts";
+import { baseline, snapshot } from "./workspace.ts";
 
 const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
 const run = button("run"),
@@ -314,6 +314,7 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 			? { ...settings, auto: true, alternate: undefined, mode: undefined }
 			: settings;
 	let hit: Match | undefined;
+	let maskFailure: number | undefined;
 	let matchedFrame: Frame | undefined;
 	let frames = 0,
 		skips = 0,
@@ -351,11 +352,13 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 			sequence: ++frames,
 		};
 		deck.push(record, storage.retention);
-		if (condition) {
+		const monitor = running && baseline.armed();
+		if (condition || monitor) {
 			matchedFrame = decodeFrame(record);
-			hit = matches(matchedFrame, condition, 1)[0];
-		}
-		if (!running || hit) session.abort();
+			if (condition) hit = matches(matchedFrame, condition, 1)[0];
+			if (monitor) maskFailure = baseline.failure(matchedFrame);
+		} else matchedFrame = undefined;
+		if (!running || hit || maskFailure !== undefined) session.abort();
 		if (pending) skips++;
 		else pending = requestAnimationFrame(paintLatest);
 		const source = `CH${applied.source + 1} ${describeMode(applied.mode, applied.falling)}`;
@@ -517,7 +520,13 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 		recording = false;
 		searching = false;
 		controls();
-		if (hit && condition) {
+		if (maskFailure !== undefined && node("#state").dataset.state !== "Error") {
+			baseline.disarm();
+			report(
+				`Frame ${frames} · First tolerance failure at sample ${maskFailure} · Acquisition stopped${outputDrive.active ? " · Generator still running" : ""}`,
+				"Stopped",
+			);
+		} else if (hit && condition) {
 			search.found(hit, condition);
 			if (node("#state").dataset.state !== "Error")
 				report(

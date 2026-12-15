@@ -55,12 +55,9 @@ export function suggest(frame: Frame, s: Settings) {
 	for (const [index, values] of frame.values.entries()) {
 		const ch = frame.channels[index] - 1;
 		const input = result.channels[ch];
-		const stats = measure(
-			values,
-			frame.triggered ? 0 : 16,
-			values.length,
-			frame.us,
-		);
+		let end = values.length;
+		while (end && !Number.isFinite(values[end - 1])) end--;
+		const stats = measure(values, frame.triggered ? 0 : 16, end, frame.us);
 		if (!("peak" in stats) || !stats.peak) continue;
 		const fraction = stats.peak / (input.volts * input.probe);
 		if (fraction < 0.25) continue;
@@ -295,7 +292,7 @@ export function editor(apply: (s: Settings) => void) {
 				? `Alternating acquisitions during Run: first ${crossing(settings)}, then ${crossing(alternate)}. Only one edge is armed per record.`
 				: `Trigger when ${crossing(settings)}.`;
 			condition.textContent = settings.auto
-				? `${rule} Auto can show an untriggered trace. If no record is ready within 2 s, acquisition stops.`
+				? `${rule} Auto can show an untriggered trace. Timeout: one record duration plus 2 s.`
 				: `${rule} Normal waits for the armed edge until you stop.`;
 		} catch (e) {
 			error.textContent = e instanceof Error ? e.message : String(e);

@@ -1,0 +1,381 @@
+import {
+	type Alignment,
+	type Comparison,
+	compareSignals,
+} from "./compare-data.ts";
+import { node } from "./dom.ts";
+import { type Frame, load } from "./record.ts";
+import { tracePath } from "./trace-samples.ts";
+
+interface Surface {
+	ctx: CanvasRenderingContext2D;
+	w: number;
+	h: number;
+	text: (
+		value: string,
+		x: number,
+		y: number,
+		color?: string,
+		align?: CanvasTextAlign,
+	) => void;
+	line: (x: number, y: number, x2: number, y2: number, color?: string) => void;
+}
+type Region = { start: number; end: number };
+type Navigation = {
+	cursor: (index: number) => void;
+	zoom: (factor: number, at: number) => void;
+	move: (first: number) => void;
+	panning: () => boolean;
+};
+const left = 53,
+	right = 15;
+function channels(select: HTMLSelectElement, ids: number[], preferred: number) {
+	select.replaceChildren(...ids.map((id) => new Option(`CH${id}`, String(id))));
+	if (ids.includes(preferred)) select.value = String(preferred);
+}
+const reading = (n: number) => (Number.isFinite(n) ? n.toFixed(3) : "—");
+export function recordedReference(
+	canvas: HTMLCanvasElement,
+	redraw: () => void,
+	open: () => void,
+	current: () => Frame | undefined,
+	select: (a: number, b: number) => void,
+	nav: Navigation,
+) {
+	const panel = node("#baseline"),
+		title = node(".xy strong"),
+		pair = node("#pair"),
+		name = node("#base-name"),
+		state = node("#base-state"),
+		values = node("#base-values"),
+		error = node("#base-error");
+	const file = node<HTMLInputElement>("#base-file"),
+		input = node<HTMLSelectElement>("#base-live"),
+		reference = node<HTMLSelectElement>("#base-ref"),
+		alignment = node<HTMLSelectElement>("#base-align"),
+		view = node<HTMLSelectElement>("#base-view"),
+		limit = node<HTMLInputElement>("#base-limit"),
+		shift = node<HTMLInputElement>("#base-shift"),
+		stop = node<HTMLInputElement>("#base-stop"),
+		find = node<HTMLButtonElement>("#base-find");
+	let saved: Frame | undefined,
+		cached: Frame | undefined,
+		result: Comparison | undefined,
+		ids = "",
+		first = 0,
+		span = 1;
+	function visible() {
+		return !!saved && view.value !== "xy";
+	}
+	function disarm() {
+		stop.checked = false;
+	}
+	function mode() {
+		disarm();
+		pair.hidden = visible();
+		title.textContent = visible() ? "Recorded reference" : "XY plot";
+		canvas.toggleAttribute("data-recorded", visible());
+		canvas.setAttribute(
+			"aria-label",
+			visible()
+				? "Recorded comparison in volts. Drag to select, shift-drag to pan."
+				: "Second input voltage against first input voltage",
+		);
+		stop.disabled = !visible();
+		find.hidden = !visible();
+		state.hidden = values.hidden = !visible();
+	}
+	function invalidate() {
+		cached = undefined;
+		result = undefined;
+		disarm();
+		redraw();
+	}
+	node("#load-base").onclick = () => file.click();
+	file.onchange = async () => {
+		const source = file.files?.[0];
+		file.value = "";
+		if (!source) return;
+		try {
+			if (source.size > 4 * 1024 * 1024)
+				throw Error("Choose a session or CSV up to 4 MiB.");
+			const { frame } = load(await source.text(), source.name);
+			const live = current();
+			if (!live) return;
+			saved = frame;
+			name.textContent = name.title = source.name;
+			error.hidden = true;
+			panel.hidden = false;
+			const trigger = live.trigger?.channel;
+			const common =
+				trigger &&
+				frame.channels.includes(trigger) &&
+				live.channels.includes(trigger)
+					? trigger
+					: (frame.channels.find((c) => live.channels.includes(c)) ??
+						live.channels[0]);
+			ids = live.channels.join();
+			channels(input, live.channels, common);
+			channels(reference, frame.channels, common);
+			alignment.value =
+				live.triggered && live.trigger && frame.triggered && frame.trigger
+					? "trigger"
+					: "start";
+			shift.value = "0";
+			view.value = "overlay";
+			mode();
+			cached = undefined;
+			result = undefined;
+			open();
+		} catch (e) {
+			error.hidden = false;
+			error.textContent = `Reference not loaded: ${e instanceof Error ? e.message : String(e)}`;
+		}
+	};
+	node("#base-clear").onclick = () => {
+		saved = undefined;
+		panel.hidden = error.hidden = true;
+		mode();
+		invalidate();
+	};
+	view.onchange = () => {
+		mode();
+		redraw();
+	};
+	for (const field of [input, reference, alignment, shift, limit])
+		field.oninput = invalidate;
+	function evaluate(frame: Frame) {
+		if (!saved) throw Error("No recorded reference");
+		if (cached === frame && result) return result;
+		const key = frame.channels.join();
+		if (key !== ids) {
+			ids = key;
+			const previous = Number(input.value);
+			channels(input, frame.channels, previous);
+			if (!frame.channels.includes(previous)) disarm();
+		}
+		cached = frame;
+		result = compareSignals(frame, saved, {
+			input: Number(input.value),
+			reference: Number(reference.value),
+			alignment: alignment.value as Alignment,
+			shiftUs: shift.valueAsNumber,
+			tolerance: limit.valueAsNumber,
+		});
+		return result;
+	}
+	function failure(frame: Frame) {
+		const r = evaluate(frame);
+		if (stop.checked && r.firstFailure !== undefined && r.firstFailure >= 0)
+			return r.firstFailure;
+	}
+	find.onclick = () => {
+		const i = result?.firstFailure;
+		if (i !== undefined && i >= 0) {
+			nav.cursor(i);
+			select(i, i + 1);
+		}
+	};
+	function plot(
+		frame: Frame,
+		surface: Surface,
+		start: number,
+		count: number,
+		cursor: number,
+		region: Region | undefined,
+		colors: string[],
+	) {
+		first = start;
+		span = count;
+		const r = evaluate(frame);
+		find.disabled = !r.failures;
+		stop.disabled = !stop.checked && (!!r.error || !r.compared);
+		state.dataset.fail = String(!!r.failures);
+		if (r.error !== undefined) {
+			state.textContent = r.error;
+			values.textContent = "";
+			return;
+		}
+		const verdict = r.failures
+			? `FAIL · ${r.failures} outside`
+			: r.compared === r.measured.length
+				? "PASS"
+				: r.compared
+					? "Partial · no violations"
+					: "No overlap";
+		const summary = `${verdict} · ${r.compared}/${r.measured.length} · shift ${Number(r.shift.toPrecision(5))} µs${r.interpolated ? " · linear" : ""}`;
+		state.textContent = summary;
+		state.title = `Full record · ${r.compared} paired samples · ${r.failures} outside tolerance`;
+		values.textContent = `Ref ${reading(r.aligned[cursor])} · Δ ${reading(r.delta[cursor])} · RMS ${reading(r.rms)} · max |Δ| ${reading(r.compared ? r.peak : NaN)} V`;
+		const delta = view.value === "delta",
+			split = view.value === "split";
+		title.textContent = delta
+			? `CH${input.value} − REF${reference.value} · V`
+			: split
+				? `REF${reference.value} · V`
+				: `CH${input.value} + dashed REF${reference.value} · V`;
+		const range =
+			Math.max(
+				frame.ranges[r.lane],
+				saved?.ranges[saved.channels.indexOf(Number(reference.value))] ?? 0,
+			) * 6;
+		paint(
+			surface,
+			r,
+			first,
+			span,
+			cursor,
+			region,
+			range,
+			colors[r.lane],
+			delta,
+			split,
+			frame.us,
+		);
+	}
+	const fraction = (e: MouseEvent) =>
+		Math.max(
+			0,
+			Math.min(
+				1,
+				(e.clientX - canvas.getBoundingClientRect().left - left) /
+					(canvas.clientWidth - left - right),
+			),
+		);
+	canvas.onwheel = (e) => {
+		if (visible()) {
+			e.preventDefault();
+			nav.zoom(e.deltaY < 0 ? 0.5 : 2, fraction(e));
+		}
+	};
+	let drag:
+		| { id: number; x: number; anchor: number; start: number; pan: boolean }
+		| undefined;
+	const index = (e: PointerEvent) =>
+		first + Math.min(span - 1, Math.floor(span * fraction(e)));
+	canvas.onpointerdown = (e) => {
+		if (!visible() || drag || e.button !== 0) return;
+		canvas.setPointerCapture(e.pointerId);
+		drag = {
+			id: e.pointerId,
+			x: e.clientX,
+			anchor: index(e),
+			start: first,
+			pan: e.shiftKey || nav.panning(),
+		};
+	};
+	canvas.onpointermove = (e) => {
+		if (!drag || drag.id !== e.pointerId) return;
+		const dx = e.clientX - drag.x;
+		if (drag.pan)
+			nav.move(drag.start - (dx * span) / (canvas.clientWidth - left - right));
+		else if (Math.abs(dx) > 3) {
+			const i = index(e);
+			select(Math.min(i, drag.anchor), Math.max(i, drag.anchor) + 1);
+		}
+	};
+	canvas.onpointerup = (e) => {
+		if (drag?.id === e.pointerId && Math.abs(e.clientX - drag.x) <= 3)
+			nav.cursor(index(e));
+		drag = undefined;
+	};
+	canvas.onpointercancel = canvas.onlostpointercapture = () => {
+		drag = undefined;
+	};
+	return {
+		visible,
+		plot,
+		failure,
+		disarm,
+		armed: () => visible() && stop.checked,
+	};
+}
+
+function paint(
+	{ ctx, w, h, text, line }: Surface,
+	r: Extract<Comparison, { measured: Float64Array }>,
+	first: number,
+	span: number,
+	cursor: number,
+	region: Region | undefined,
+	range: number,
+	color: string,
+	delta: boolean,
+	split: boolean,
+	us: number,
+) {
+	const width = w - left - right,
+		height = h - 52,
+		top = 18;
+	if (width <= 0 || height <= 0) return;
+	const x = (i: number) => left + ((i - first) * width) / span,
+		y = (v: number) => top + height * (0.5 - v / (range * 2));
+	const ticks = width < 360 ? 2 : 4;
+	for (let j = 0; j <= ticks; j++) {
+		const index = first + (span * j) / ticks,
+			px = x(index);
+		line(px, top, px, top + height);
+		text(
+			`${Number((index * us).toPrecision(5))}`,
+			px,
+			h - 16,
+			undefined,
+			j === ticks ? "right" : "center",
+		);
+	}
+	text("µs", 5, h - 16);
+	for (let j = -4; j <= 4; j++) {
+		const v = (range * j) / 4,
+			py = y(v);
+		line(left, py, left + width, py, j === 0 ? "#625f55" : undefined);
+		if (j % 2 === 0)
+			text(`${Number(v.toPrecision(3))}`, left - 6, py, undefined, "right");
+	}
+	ctx.save();
+	ctx.beginPath();
+	ctx.rect(left, top, width, height);
+	ctx.clip();
+	if (region) {
+		ctx.fillStyle = "#b9a7ff22";
+		ctx.fillRect(x(region.start), top, x(region.end) - x(region.start), height);
+	}
+	const step = width / span;
+	ctx.fillStyle = "#77dcb833";
+	if (delta)
+		ctx.fillRect(left, y(r.tolerance), width, y(-r.tolerance) - y(r.tolerance));
+	else {
+		for (let i = first; i < first + span; i++) {
+			const ref = r.aligned[i];
+			if (Number.isFinite(ref))
+				ctx.fillRect(
+					x(i),
+					y(ref + r.tolerance),
+					step,
+					y(ref - r.tolerance) - y(ref + r.tolerance),
+				);
+		}
+	}
+	const path = (a: Float64Array) =>
+		tracePath(ctx, a, first, span, left, width, y);
+	ctx.lineWidth = 1.5;
+	if (!split) {
+		ctx.strokeStyle = color;
+		path(delta ? r.delta : r.measured);
+	}
+	if (!delta) {
+		ctx.strokeStyle = "#c9b8ff";
+		if (!split) ctx.setLineDash([6, 4]);
+		path(r.aligned);
+		ctx.setLineDash([]);
+	}
+	ctx.fillStyle = "#ff887b";
+	if (r.failures)
+		for (let i = first; i < first + span; i++)
+			if (Math.abs(r.delta[i]) > r.tolerance) {
+				ctx.fillRect(x(i), top, Math.max(1, step), 4);
+				ctx.fillRect(x(i) - 1, y(delta ? r.delta[i] : r.measured[i]) - 1, 2, 2);
+			}
+	ctx.setLineDash([4, 4]);
+	line(x(cursor), top, x(cursor), top + height, "#efe9df");
+	ctx.restore();
+}

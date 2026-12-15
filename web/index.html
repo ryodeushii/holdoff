@@ -155,10 +155,27 @@
       <span id="metadata"></span>
       <select id="math" aria-label="Math trace"><option value="">Math off</option></select>
       <button id="reset">Reset Y</button><button id="reference" aria-pressed="false">Reference</button>
+      <button id="load-base">Open as reference</button>
+      <input type="file" id="base-file" accept=".json,.csv" hidden>
       <select id="voltage" aria-label="Voltage cursors"><option value="">ΔV off</option></select>
       <div class="zoom"><button id="less" aria-label="Zoom out">−</button><output id="scale"></output><button id="more" aria-label="Zoom in">+</button></div>
       <button id="fit">Fit</button>
       <button id="panes" aria-pressed="true" title="Show or hide measurements">Readings</button>
+    </section>
+    <div id="base-error" role="alert" hidden></div>
+    <section id="baseline" aria-label="Recorded reference" hidden>
+      <div class="base-controls">
+        <strong id="base-name"></strong>
+        <label>Signal <select id="base-live"></select></label>
+        <label>Ref <select id="base-ref"></select></label>
+        <select id="base-view" aria-label="Comparison view"><option value="overlay">Overlay</option><option value="split">Side by side</option><option value="delta">Signal − ref</option><option value="xy">XY plot</option></select>
+        <label>Align <select id="base-align"><option value="start">Start</option><option value="trigger">Nominal T</option><option value="rise">Rising edge</option><option value="fall">Falling edge</option></select></label>
+        <label title="Positive shifts move the reference later">Shift <input type="number" step="any" id="base-shift" value="0" required> µs</label>
+        <label>Tolerance ± <input type="number" min="0" step="any" id="base-limit" value="0.1" required> V</label>
+        <label title="Check each Run frame, not time between captures. Does not stop the generator."><input type="checkbox" id="base-stop"> Stop on fail</label>
+        <button id="base-clear">Remove</button>
+      </div>
+      <div class="base-controls"><output id="base-state"></output><output id="base-values"></output><button id="base-find">First failure</button></div>
     </section>
     <section id="comparison" aria-label="Generator comparison" hidden>
       <span id="request"></span>
