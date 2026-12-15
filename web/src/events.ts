@@ -20,6 +20,7 @@ type Width =
 export type Condition =
 	| ({ kind: "edge" } & Edge)
 	| ({ kind: "pulse"; polarity: Polarity; width: Width } & Threshold)
+	| ({ kind: "period" } & Edge & TimeRange)
 	| { kind: "logic"; operator: "and"; first: Edge; second: Level }
 	| { kind: "logic"; operator: "or"; first: Edge; second: Edge }
 	| ({ kind: "sequence"; first: Edge; second: Edge } & TimeRange)
@@ -82,6 +83,10 @@ export function validateCondition(
 			if (c.width.comparison === "range") bounds(c.width, "width");
 			else time(c.width.us, "pulse width");
 			break;
+		case "period":
+			threshold(c, "the threshold");
+			bounds(c, "period");
+			break;
 		case "logic":
 			threshold(c.first, "the first threshold");
 			threshold(c.second, "the second threshold");
@@ -131,6 +136,8 @@ export function describeCondition(c: Condition): string {
 					: `${width.comparison === "above" ? "longer" : "shorter"} than ${width.us} µs`;
 			return `CH${c.channel} ${c.polarity} pulse at ${c.level} V, ${duration}`;
 		}
+		case "period":
+			return `${edgeText(c)}, period outside ${c.minUs}–${c.maxUs} µs (inclusive limits)`;
 		case "logic":
 			return `${edgeText(c.first)} ${c.operator === "and" ? `while ${stateText(c.second)}` : `or ${edgeText(c.second)}`}`;
 		case "sequence":
@@ -144,15 +151,19 @@ export function describeCondition(c: Condition): string {
 	}
 }
 
+function crossesLevel(before: number, after: number, edge: Edge) {
+	return edge.slope === "rising"
+		? before < edge.level && after >= edge.level
+		: before >= edge.level && after < edge.level;
+}
+
 function crossed(values: Float64Array, i: number, edge: Edge) {
 	const before = values[i - 1];
 	const after = values[i];
 	return (
 		Number.isFinite(before) &&
 		Number.isFinite(after) &&
-		(edge.slope === "rising"
-			? before < edge.level && after >= edge.level
-			: before >= edge.level && after < edge.level)
+		crossesLevel(before, after, edge)
 	);
 }
 
@@ -173,8 +184,9 @@ function sampleCount(duration: number, us: number) {
 }
 
 /**
- * Find matches in one record without interpolating sample times.
+ * Find matches in one record.
  *
+ * A period interpolates crossing times and includes both sample brackets.
  * A sequence includes both edge samples. A pulse or runt excludes its return
  * sample. A timeout ends after the first sample that confirms the hold.
  */
@@ -198,6 +210,43 @@ export function matches(
 			for (let i = 1; i < values.length && result.length < limit; i++)
 				if (crossed(values, i, c)) result.push({ start: i, end: i + 1 });
 			break;
+		case "period": {
+			let previous = values[0];
+			let lastCrossing = -1;
+			let lastFraction = 0;
+			for (let i = 1; i < values.length && result.length < limit; i++) {
+				const value = values[i];
+				if (!Number.isFinite(value)) lastCrossing = -1;
+				else if (
+					Number.isFinite(previous) &&
+					crossesLevel(previous, value, c)
+				) {
+					const fraction = (c.level - previous) / (value - previous);
+					if (lastCrossing >= 0) {
+						const periodUs =
+							(i - lastCrossing + (fraction - lastFraction)) * us;
+						// Ignore roundoff at inclusive limits, not fractions of a sample.
+						const roundoff = 2 * Number.EPSILON * periodUs;
+						const short = c.minUs - periodUs > roundoff;
+						if (short || periodUs - c.maxUs > roundoff) {
+							const rounded = Number(periodUs.toPrecision(8));
+							const displayUs = (short ? rounded < c.minUs : rounded > c.maxUs)
+								? rounded
+								: periodUs;
+							result.push({
+								start: lastCrossing - 1,
+								end: i + 1,
+								detail: `Period ${displayUs} µs (${short ? "below minimum" : "above maximum"})`,
+							});
+						}
+					}
+					lastCrossing = i;
+					lastFraction = fraction;
+				}
+				previous = value;
+			}
+			break;
+		}
 		case "logic": {
 			const other = frame.values[frame.channels.indexOf(c.second.channel)];
 			if (!other) break;

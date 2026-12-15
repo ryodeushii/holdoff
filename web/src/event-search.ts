@@ -84,9 +84,11 @@ export function eventSearch(
 				? ` · A→B ${time(match.end - 1 - match.start)} µs`
 				: "";
 		const location =
-			c.kind === "protocol"
-				? `${time(match.start)}–${time(match.end)} µs`
-				: `${time(match.start)} µs${delay}`;
+			c.kind === "period"
+				? `${time(match.start)}–${time(match.end - 1)} µs evidence`
+				: c.kind === "protocol"
+					? `${time(match.start)}–${time(match.end)} µs`
+					: `${time(match.start)} µs${delay}`;
 		result.textContent = `${label} · ${source.name} · ${location}${match.detail ? ` · ${match.detail}` : ""}`;
 		selectInterval(match.start, match.end);
 	}

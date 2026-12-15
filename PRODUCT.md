@@ -89,7 +89,7 @@ One input triggers a capture of all enabled channels on a shared time axis. Keep
 2. **Pulse width and video.** Add pulse polarity, width and comparison controls, then video sync selection. [Hantek lists both modes and alternate triggering](https://www.hantek.com/products/detail/10164). Verify which conditions the 6204BD evaluates on the device before labeling them hardware triggers.
 3. **Logic conditions.** Combine channel thresholds and edges with AND or OR. For example, find a CH1 rising edge while CH2 is high, or a rising edge on either input. Show the threshold and polarity for each input.
 4. **Sequences.** Arm on event A and match event B within a configurable time window. For example, find a CH2 rising edge within 100 µs after a CH1 rising edge. Mark both events and show the measured interval. Test reversed order, timeout and exact window boundaries.
-5. **Signal faults.** Add window, runt and timeout conditions. Let users search saved captures with the same conditions they use during acquisition.
+5. **Signal faults.** Events supports window, runt, timeout and periods outside an allowed range on live and recorded samples. [CH4 checks](docs/hardware.md#period-fault-and-statistics-checks) cover period search, live stopping and frame statistics. Use independent timing equipment before interpreting measured jitter as source jitter.
 
 Show a plain-language summary of the active condition and distinguish **hardware trigger**, **live software match** and **history search**. Start with software matching for logic and sequences unless device support is verified. Software can miss events between acquisitions. Never match across a gap or treat missing samples as evidence that a timeout elapsed.
 

@@ -98,6 +98,12 @@ The CH3 limiter test used a 1 Vpp sine at 0 V offset, 250 MS/s, 4,096 samples. W
 
 CH4's 0.5 V rising threshold preceded nominal T by 224–230 ns at 250 ns/div through 2 µs/div, but by 340–600 ns at 5–50 µs/div in 4,096-point records. A fixed time shift would misalign other modes. Use edge snapping to locate a crossing. No lane correction is applied: the interleaving error depends on input level and configuration.
 
+### Period fault and statistics checks
+
+With the CH4 compensation signal at 0.5 V/div and a rising threshold of 0.5 V, **Period outside limits** found no fault in the retained test record with a 999–1,001 µs window. Narrowing the upper limit to 999.5 µs found a 1,000 µs period in history. **Run until match** stopped on its first frame at 1,000.0043 µs. The selected sample brackets covered 1,001.6 µs; the measured period used interpolated crossing times.
+
+A 26-frame run reported a constant estimated amplitude of 2.132505 V with zero spread. Switching to period jitter retained all 26 observations. This tests histogram averaging and frame retention, not absolute voltage accuracy or oscillator stability. The 0.8 µs sampling interval, noise and interpolation all affect the timing estimate.
+
 ### Pre-trigger placement
 
 With CH4 rising at 0.5 V, the browser captured 4,096 samples at 10%, 25%, 50%, 75% and 90% pre-trigger. Each step moved the observed crossing in the requested direction. The table shows how many samples the first crossing of 0.5 V near T preceded `floor(samples × percent / 100)`. The last row used 10%, 50% and 90% only.

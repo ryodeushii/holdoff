@@ -17,6 +17,11 @@
 	line-height: 1.25;
 }
 
+.event-editor label:first-child {
+	flex-basis: 210px;
+	max-width: 240px;
+}
+
 .event-editor :is(select, input) {
 	width: 100%;
 	min-width: 0;

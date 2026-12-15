@@ -17,6 +17,7 @@ const edge = (channel, slope = "rising", level = 1) => ({
 	level,
 });
 const spans = (...pairs) => pairs.map(([start, end]) => ({ start, end }));
+const period = { kind: "period", ...edge(3), minUs: 3.75, maxUs: 4.25 };
 
 test("edges use the first sample on the new side of the threshold", () => {
 	const input = frame([9, 0, 1, 1, 0, NaN, 2, 0, 3]);
@@ -57,6 +58,81 @@ test("pulse width requires both edges and compares sample durations", () => {
 			width: { comparison: "above", us: 1 },
 		}),
 		spans([1, 3]),
+	);
+});
+
+test("period faults report interpolated periods and include both crossing brackets", () => {
+	const input = frame([0, 2, 0, 4, 0, 2], [], 2);
+	const expected = [
+		{ start: 0, end: 4, detail: "Period 3.5 µs (below minimum)" },
+		{ start: 2, end: 6, detail: "Period 4.5 µs (above maximum)" },
+	];
+	assert.deepEqual(matches(input, period), expected);
+	assert.deepEqual(matches(input, period, 1), expected.slice(0, 1));
+	assert.deepEqual(matches(input, { ...period, channel: 4 }), []);
+});
+
+test("period limits are inclusive and each detected crossing starts the next period", () => {
+	const input = frame([0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 2], [], 0.1);
+	assert.deepEqual(matches(input, { ...period, minUs: 0.3, maxUs: 0.7 }), [
+		{ start: 10, end: 14, detail: "Period 0.2 µs (below minimum)" },
+	]);
+});
+
+test("period details do not round a small violation back inside the limits", () => {
+	const input = frame([0, 2, 0, 2], [], 1.0000000005);
+	assert.deepEqual(matches(input, { ...period, minUs: 1, maxUs: 2 }), [
+		{ start: 0, end: 4, detail: "Period 2.000000001 µs (above maximum)" },
+	]);
+});
+
+test("period matching supports falling edges and counts a threshold plateau once", () => {
+	const input = frame([4, 2, 2, 0, 4, 4, 0, 4]);
+	const condition = { ...period, ...edge(3, "falling", 2) };
+	assert.deepEqual(matches(input, condition), [
+		{ start: 2, end: 7, detail: "Period 3.5 µs (below minimum)" },
+	]);
+	assert.deepEqual(
+		matches(input, { ...condition, minUs: 3.5, maxUs: 3.5 }),
+		[],
+	);
+});
+
+test("period matching starts over after missing samples or a record boundary", () => {
+	const input = frame([0, 2, 0, NaN, 2, 0, 2, 0, -Infinity, 2, 0, 2, 0, 2]);
+	assert.deepEqual(matches(input, period), [
+		{ start: 10, end: 14, detail: "Period 2 µs (below minimum)" },
+	]);
+	assert.deepEqual(matches(frame([0, 2, 0]), period), []);
+	assert.deepEqual(matches(frame([2, 0, 0, 2, 2]), period), []);
+});
+
+test("period validation requires an available input, finite threshold and ordered time limits", () => {
+	validateCondition({ ...period, minUs: 0 }, [3]);
+	assert.match(
+		describeCondition(period),
+		/CH3 rising through 1 V.*period outside 3\.75–4\.25 µs/i,
+	);
+	assert.throws(() => validateCondition(period, [4]), /CH3.*available/);
+	assert.throws(
+		() => validateCondition({ ...period, level: NaN }, [3]),
+		/finite voltage.*threshold/,
+	);
+	assert.throws(
+		() => validateCondition({ ...period, minUs: -1 }, [3]),
+		/minimum period.*zero or more/,
+	);
+	assert.throws(
+		() => validateCondition({ ...period, minUs: 0, maxUs: 0 }, [3]),
+		/maximum period.*greater than zero/,
+	);
+	assert.throws(
+		() => validateCondition({ ...period, maxUs: Infinity }, [3]),
+		/maximum period/,
+	);
+	assert.throws(
+		() => validateCondition({ ...period, minUs: 5 }, [3]),
+		/maximum period.*at least the minimum period/,
 	);
 });
 

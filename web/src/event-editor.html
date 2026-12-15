@@ -4,6 +4,7 @@
 		<select id="event-kind">
 			<option value="edge">Edge</option>
 			<option value="pulse">Pulse width</option>
+			<option value="period">Period outside limits</option>
 			<option value="logic">Logic</option>
 			<option value="sequence">Timed sequence</option>
 			<option value="window">Window</option>
@@ -19,11 +20,11 @@
 			<option value="or">Either edge (OR)</option>
 		</select>
 	</label>
-	<label data-event-for="edge pulse logic sequence window runt timeout">
+	<label data-event-for="edge pulse period logic sequence window runt timeout">
 		<span id="event-channel-label">Input</span>
 		<select id="event-channel" disabled><option value="">No inputs</option></select>
 	</label>
-	<label data-event-for="edge logic sequence">
+	<label data-event-for="edge period logic sequence">
 		Edge
 		<select id="event-edge">
 			<option value="rising">Rising</option>
@@ -44,10 +45,21 @@
 			<option value="low">Low</option>
 		</select>
 	</label>
-	<label data-event-for="edge pulse logic sequence timeout">
+	<label data-event-for="edge pulse period logic sequence timeout">
 		Threshold (V)
 		<input id="event-level" type="number" step="any" value="0.2" />
 	</label>
+	<label data-event-for="period" hidden>
+		Min period (µs)
+		<input id="event-min-period-us" type="number" step="any" min="0" value="50" />
+	</label>
+	<label data-event-for="period" hidden>
+		Max period (µs)
+		<input id="event-max-period-us" type="number" step="any" min="0" value="150" />
+	</label>
+	<p class="event-editor-hint" data-event-for="period" hidden>
+		Estimates the time between consecutive edges in the selected direction. Periods equal to either limit do not match. Gaps and capture boundaries reset the measurement.
+	</p>
 	<label data-event-for="logic sequence" hidden>
 		Second input
 		<select id="event-other-channel" disabled><option value="">No inputs</option></select>

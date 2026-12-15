@@ -95,6 +95,13 @@ export function eventEditor(
 		switch (mode) {
 			case "edge":
 				return { kind: mode, ...edge(input) };
+			case "period":
+				return {
+					kind: mode,
+					...edge(input),
+					minUs: number("min-period-us"),
+					maxUs: number("max-period-us"),
+				};
 			case "pulse": {
 				const compare = comparison.value as "above" | "below" | "range";
 				return {

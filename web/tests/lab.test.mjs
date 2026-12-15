@@ -34,6 +34,8 @@ test("timing uses interpolated thresholds and same-record rising edges", () => {
 		high,
 		low,
 		period,
+		periodJitter,
+		cycleToCycle,
 		risingSlew,
 		fallingSlew,
 		delay,
@@ -46,6 +48,8 @@ test("timing uses interpolated thresholds and same-record rising edges", () => {
 	close(high.value, 16);
 	close(low.value, 16);
 	close(period.value, 32);
+	assert.deepEqual(periodJitter, { value: 0, count: 4 });
+	assert.deepEqual(cycleToCycle, { value: 0, count: 3 });
 	close(delay.value, 4);
 	close(phase.value, -45);
 });
@@ -68,12 +72,94 @@ test("one aligned edge yields delay, not phase or period; gaps cannot complete a
 	assert.equal(measureLab(frame(signal()), 0, 22, 1).period, undefined);
 });
 
-test("rare peaks do not set the upper level, and the gate excludes B", () => {
+test("amplitude and settled excursions use robust levels inside the gate", () => {
 	const values = signal();
 	values[9] = 1.2;
+	values[17] = -0.3;
 	values[48] = 200;
-	const { overshoot } = measureLab(frame(values), 0, 48, 1);
+	const { amplitude, overshoot, undershoot } = measureLab(
+		frame(values),
+		0,
+		48,
+		1,
+	);
+	close(amplitude.value, 1);
+	assert.equal(amplitude.count, 1);
 	close(overshoot.value, 20);
+	assert.equal(overshoot.count, 2);
+	close(undershoot.value, 30);
+	assert.equal(undershoot.count, 2);
+});
+
+const pulseTrain = (...cycles) =>
+	cycles.flatMap(([high, period]) => [
+		...Array(high).fill(1),
+		...Array(period - high).fill(0),
+	]);
+const baseline = [0, 0, 0, 0];
+const finalRise = [1, 1, 1, 1];
+
+test("duty and period variation use complete cycles, not partial pulses", () => {
+	const values = Float64Array.of(
+		...baseline,
+		...pulseTrain([4, 8], [6, 10], [7, 14]),
+		...finalRise,
+	);
+	const { duty, periodJitter, cycleToCycle } = measureLab(
+		frame(values),
+		0,
+		values.length,
+		1,
+	);
+	close(duty.value, 160 / 3);
+	assert.equal(duty.count, 3);
+	close(periodJitter.value, (2 * Math.sqrt(56)) / 3);
+	assert.equal(periodJitter.count, 3);
+	assert.deepEqual(cycleToCycle, { value: 8, count: 2 });
+});
+
+test("period jitter can use intact cycles from both sides of a gap without comparing them as adjacent", () => {
+	const beforeGap = [...baseline, ...pulseTrain([4, 8]), ...finalRise];
+	const values = Float64Array.of(
+		...beforeGap,
+		NaN,
+		...baseline,
+		...pulseTrain([7, 14]),
+		...finalRise,
+	);
+	const capture = frame(values);
+	const separated = measureLab(capture, 0, values.length, 1);
+	assert.deepEqual(separated.duty, { value: 50, count: 2 });
+	assert.deepEqual(separated.periodJitter, { value: 6, count: 2 });
+	assert.equal(separated.cycleToCycle, undefined);
+	const one = measureLab(capture, 0, beforeGap.length, 1);
+	assert.deepEqual(one.duty, { value: 50, count: 1 });
+	assert.equal(one.periodJitter, undefined);
+	assert.equal(one.cycleToCycle, undefined);
+});
+
+test("cycle-to-cycle jitter does not skip an unresolved pulse to make a pair", () => {
+	const values = Float64Array.of(
+		...baseline,
+		...pulseTrain([4, 8], [1, 8], [7, 14]),
+		...finalRise,
+	);
+	const { periodJitter, cycleToCycle } = measureLab(
+		frame(values),
+		0,
+		values.length,
+		1,
+	);
+	assert.deepEqual(periodJitter, { value: 6, count: 2 });
+	assert.equal(cycleToCycle, undefined);
+});
+
+test("partial and unsettled pulses leave advanced timing and excursion readings unresolved", () => {
+	const values = Float64Array.of(0, 0, 0, 1, 1, 0, 0, NaN, 0, 0, 0, 1, 1);
+	const reading = measureLab(frame(values), 0, values.length, 1);
+	assert.deepEqual(reading.amplitude, { value: 1, count: 1 });
+	for (const key of ["duty", "periodJitter", "cycleToCycle", "undershoot"])
+		assert.equal(reading[key], undefined);
 });
 
 test("phase and delay are withheld for unrelated periods", () => {
@@ -104,6 +190,27 @@ test("insufficient swing and sub-sample edges are not reported as rise time", ()
 	close(result.period.value, 32);
 });
 
+test("amplitude does not drift with plateau duration, but a voltage change is retained", () => {
+	const stats = new FrameStats();
+	stats.select("amplitude");
+	for (const n of [500, 700, 1400, 2000, 2100]) {
+		const capture = frame(
+			Float64Array.from({ length: 4096 }, (_, i) => (i < n ? 0.01 : 2.13)),
+		);
+		stats.add(capture, "unchanged", measureLab(capture, 0, 4096, 1));
+	}
+	assert.equal(stats.summary().deviation, 0);
+	assert.equal(stats.summary().outliers.size, 0);
+	const changed = frame(
+		Float64Array.from({ length: 4096 }, (_, i) => (i < 500 ? 0.01 : 2.15)),
+	);
+	stats.add(changed, "unchanged", measureLab(changed, 0, 4096, 1));
+	assert.deepEqual(
+		[...stats.summary().outliers].map((p) => p.ordinal),
+		[6],
+	);
+});
+
 test("mask checks interpolated contact, never passes missing coverage", () => {
 	const mask = { startUs: 0.5, endUs: 1.5, minV: 0.5, maxV: 0.75 };
 	const capture = frame(Float64Array.of(0, 2, NaN, 0));
@@ -122,14 +229,17 @@ test("mask checks interpolated contact, never passes missing coverage", () => {
 	assert.equal(testMask(capture, 0, 4, 1, { ...mask, endUs: 5 }).state, "fail");
 });
 
-const reading = (value, count = 1) => ({ value, count });
+const reading = (value, count = 1) => ({
+	period: { value, count },
+	phase: { value, count },
+});
 
 test("bounded frame statistics deduplicate redraws and reset the measurement context", () => {
 	const stats = new FrameStats(3);
 	const first = frame(signal());
 	stats.add(first, "gate A", reading(10));
 	stats.add(first, "gate A", reading(10));
-	stats.add(frame(signal()), "gate A", undefined);
+	stats.add(frame(signal()), "gate A", {});
 	stats.add(frame(signal()), "gate A", reading(3));
 	stats.add(frame(signal()), "gate A", reading(5));
 	stats.add(first, "gate A", reading(10));
@@ -141,7 +251,7 @@ test("bounded frame statistics deduplicate redraws and reset the measurement con
 			[4, 5],
 		],
 	);
-	const { count, min, max, mean, deviation } = stats.summary("period");
+	const { count, min, max, mean, deviation } = stats.summary();
 	assert.deepEqual(
 		[count, min.value, max.value, mean, deviation],
 		[2, 3, 5, 4, 1],
@@ -152,7 +262,7 @@ test("bounded frame statistics deduplicate redraws and reset the measurement con
 		[[1, 2]],
 	);
 	stats.clear();
-	assert.equal(stats.summary("period"), undefined);
+	assert.equal(stats.summary(), undefined);
 });
 
 test("a revisited stored frame has the same identity after decoding again", () => {
@@ -187,11 +297,11 @@ test("trend evidence retains extreme frame identities and event counts beside un
 		stats.add(
 			{ ...frame(signal()), name },
 			"gate",
-			value === undefined ? undefined : reading(value, i + 1),
+			value === undefined ? {} : reading(value, i + 1),
 			(10 - i) * 1_000,
 		);
 	}
-	const summary = stats.summary("period");
+	const summary = stats.summary();
 	assert.deepEqual([summary.min.ordinal, summary.max.ordinal], [1, 6]);
 	assert.deepEqual(
 		[...summary.outliers].map(({ ordinal }) => ordinal),
@@ -219,7 +329,7 @@ test("trend axes use elapsed capture time regardless of replay order, or observe
 	const stats = new FrameStats();
 	stats.add(frame(signal()), "gate", reading(4), 3000);
 	stats.add(frame(signal()), "gate", reading(7), 2200);
-	stats.add(frame(signal()), "gate", undefined, 1000);
+	stats.add(frame(signal()), "gate", {}, 1000);
 	assert.deepEqual(trendAxis(stats.points), {
 		origin: 1000,
 		first: 0,
@@ -244,13 +354,53 @@ test("trend outliers need enough resolved estimates and exclude wrapped phase", 
 	for (const value of [-179, -179, 179]) {
 		stats.add(frame(signal()), "gate", reading(value));
 	}
-	assert.equal(stats.summary("period").outliers.size, 0);
+	assert.equal(stats.summary().outliers.size, 0);
 	for (const value of [-179, -179, -179]) {
 		stats.add(frame(signal()), "gate", reading(value));
 	}
-	assert.equal(stats.summary("period").outliers.size, 1);
-	assert.equal(stats.summary("phase").outliers.size, 0);
-	assert.equal(stats.summary("phase").max.ordinal, 3);
+	assert.equal(stats.summary().outliers.size, 1);
+	stats.select("phase");
+	assert.equal(stats.summary().outliers.size, 0);
+	assert.equal(stats.summary().max.ordinal, 3);
+});
+
+test("switching metrics preserves the gated window and skips unresolved frames per metric", () => {
+	const stats = new FrameStats(4);
+	for (const [i, v] of [1, 3, 7, 9].entries()) {
+		stats.add(frame(signal()), "scope", {
+			period: { value: v, count: 3 },
+			...(i === 1 ? { rise: { value: 0.25, count: 4 } } : {}),
+		});
+	}
+	const p = stats.summary().percentiles;
+	close(p.p05, 1.3);
+	close(p.median, 5);
+	close(p.p95, 8.7);
+	stats.select("rise");
+	assert.equal(stats.summary().count, 1);
+	assert.equal(stats.summary().min.ordinal, 2);
+	assert.deepEqual(
+		stats.points.map((p) => p.value),
+		[undefined, 0.25, undefined, undefined],
+	);
+	stats.select("period");
+	assert.equal(stats.summary().count, 4);
+	stats.add(frame(signal()), "new gate", {});
+	assert.equal(stats.summary(), undefined);
+});
+
+test("phase across the wrap uses circular statistics and opposing phases have no mean", () => {
+	const stats = new FrameStats();
+	stats.select("phase");
+	for (const value of [-179, 179])
+		stats.add(frame(signal()), "wrapped", reading(value));
+	close(Math.abs(stats.summary().mean), 180);
+	assert.ok(Math.abs(stats.summary().deviation - 1) < 0.001);
+	assert.equal(stats.summary().percentiles, undefined);
+	for (const value of [-90, 90])
+		stats.add(frame(signal()), "opposite", reading(value));
+	assert.equal(stats.summary().mean, undefined);
+	assert.equal(stats.summary().deviation, undefined);
 });
 
 test("histogram retains endpoints and handles a constant distribution", () => {

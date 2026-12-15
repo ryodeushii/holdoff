@@ -5,8 +5,13 @@ export const metrics = [
 	["fall", "Fall 90–10%", "µs"],
 	["high", "High width", "µs"],
 	["low", "Low width", "µs"],
+	["duty", "Positive duty", "%"],
 	["period", "Period", "µs"],
+	["periodJitter", "Period jitter", "µs"],
+	["cycleToCycle", "Cycle-to-cycle jitter", "µs"],
+	["amplitude", "Amplitude", "V"],
 	["overshoot", "Overshoot", "%"],
+	["undershoot", "Undershoot", "%"],
 	["risingSlew", "Rising slew", "V/µs"],
 	["fallingSlew", "Falling slew", "V/µs"],
 	["phase", "Phase", "°"],
@@ -46,7 +51,7 @@ function levels(
 	if (count < 4 || !(max - min > swing) || !Number.isFinite(max - min)) return;
 	const bins = 128;
 	const counts = new Uint32Array(bins);
-	const offsets = new Float64Array(bins);
+	const means = new Float64Array(bins);
 	for (let i = start; i < end; i++) {
 		const v = values[i];
 		if (!Number.isFinite(v)) continue;
@@ -54,19 +59,20 @@ function levels(
 			bins - 1,
 			Math.floor(((v - min) / (max - min)) * bins),
 		);
-		counts[index]++;
-		offsets[index] += v - min;
+		// Identical ADC codes must keep the same mean regardless of dwell time.
+		means[index] += (v - means[index]) / ++counts[index];
 	}
 	function atRank(rank: number) {
 		for (let i = 0; i < bins; i++) {
-			if (rank < counts[i]) return min + offsets[i] / counts[i];
+			if (rank < counts[i]) return means[i];
 			rank -= counts[i];
 		}
 		return max;
 	}
 	const low = atRank(Math.floor(count * 0.05));
 	const high = atRank(count - 1 - Math.floor(count * 0.05));
-	if (high - low > swing) return { low, high };
+	const span = high - low;
+	if (span > swing && Number.isFinite(span)) return { low, high };
 }
 
 function edges(
@@ -165,9 +171,15 @@ function timing(frame: Frame, channel: number, start: number, end: number) {
 	const fall = new Summary();
 	const high = new Summary();
 	const low = new Summary();
+	const duty = new Summary();
 	const period = new Summary();
+	const cycleToCycle = new Summary();
 	const overshoot = new Summary();
+	const undershoot = new Summary();
+	const swing = level.high - level.low;
 	const rising = [];
+	let previousPeriodEnd = -1;
+	let previousPeriod = 0;
 	for (const [i, edge] of transitions.entries()) {
 		if (edge.rise) rising.push(edge);
 		if (edge.width >= 1) (edge.rise ? rise : fall).add(edge.width);
@@ -175,35 +187,47 @@ function timing(frame: Frame, channel: number, start: number, end: number) {
 		if (!previous || previous.from !== edge.from) continue;
 		const width = edge.mid - previous.mid;
 		if (width < 2) continue;
-		if (edge.rise) {
-			low.add(width);
-			const first = transitions[i - 2];
-			if (first?.from === edge.from && previous.mid - first.mid >= 2)
-				period.add(edge.mid - first.mid);
-		} else {
-			high.add(width);
-			let peak = level.high;
-			let plateau = 0;
-			let settled = false;
-			const swing = level.high - level.low;
-			for (let j = Math.ceil(previous.mid); j <= edge.mid; j++) {
-				const v = values[j];
-				peak = Math.max(peak, v);
-				plateau = Math.abs(v - level.high) <= swing * 0.02 ? plateau + 1 : 0;
-				if (plateau >= 3) settled = true;
-			}
-			if (settled) overshoot.add(((peak - level.high) / swing) * 100);
+		(edge.rise ? low : high).add(width);
+		const target = edge.rise ? level.low : level.high;
+		const direction = edge.rise ? -1 : 1;
+		let excursion = 0;
+		let plateau = 0;
+		let settled = false;
+		for (let j = Math.ceil(previous.mid); j <= edge.mid; j++) {
+			const delta = values[j] - target;
+			excursion = Math.max(excursion, direction * delta);
+			plateau = Math.abs(delta) <= swing * 0.02 ? plateau + 1 : 0;
+			if (plateau >= 3) settled = true;
 		}
+		if (settled)
+			(edge.rise ? undershoot : overshoot).add((excursion / swing) * 100);
+
+		if (!edge.rise) continue;
+		const first = transitions[i - 2];
+		if (first?.from !== edge.from) continue;
+		const highWidth = previous.mid - first.mid;
+		if (highWidth < 2) continue;
+		const duration = edge.mid - first.mid;
+		period.add(duration);
+		duty.add(highWidth / duration);
+		// Adjacent periods must share the same rising crossing.
+		if (previousPeriodEnd === i - 2)
+			cycleToCycle.add(Math.abs(duration - previousPeriod));
+		previousPeriodEnd = i;
+		previousPeriod = duration;
 	}
 	return {
 		rise,
 		fall,
 		high,
 		low,
+		duty,
 		period,
+		cycleToCycle,
 		overshoot,
+		undershoot,
 		rising,
-		swing: level.high - level.low,
+		swing,
 	};
 }
 
@@ -260,7 +284,16 @@ export function measureLab(
 	}
 	for (const key of ["rise", "fall", "high", "low", "period"] as const)
 		put(key, m[key].reading(us));
+	put("amplitude", { value: m.swing, count: 1 });
+	put("duty", m.duty.reading(100));
 	put("overshoot", m.overshoot.reading(1, true));
+	put("undershoot", m.undershoot.reading(1, true));
+	put("cycleToCycle", m.cycleToCycle.reading(us, true));
+	if (m.period.count >= 2) {
+		const deviation = Math.sqrt(Math.max(0, m.period.m2 / m.period.count)) * us;
+		if (Number.isFinite(deviation))
+			put("periodJitter", { value: deviation, count: m.period.count });
+	}
 	const swing = m.swing * 0.8;
 	for (const [key, edge, sign] of [
 		["risingSlew", m.rise, 1],
@@ -356,8 +389,9 @@ export type TrendSummary = {
 	count: number;
 	min: ResolvedPoint;
 	max: ResolvedPoint;
-	mean: number;
-	deviation: number;
+	mean: number | undefined;
+	deviation: number | undefined;
+	percentiles?: { p05: number; median: number; p95: number };
 	outliers: ReadonlySet<TrendPoint>;
 };
 
@@ -367,8 +401,24 @@ function quantile(sorted: readonly number[], fraction: number) {
 	return sorted[i] + (sorted[Math.ceil(index)] - sorted[i]) * (index - i);
 }
 
+function project(readings: LabReadings, metric: Metric) {
+	const reading = readings[metric];
+	return reading && Number.isFinite(reading.value)
+		? reading
+		: { value: undefined, count: undefined };
+}
+
 export class FrameStats {
-	readonly points: TrendPoint[] = [];
+	// Keep derived readings, not the underlying ADC buffers, for metric changes.
+	readonly points: (TrendPoint & { readings: LabReadings })[] = [];
+	private metric: Metric = "period";
+
+	select(metric: Metric) {
+		if (metric === this.metric) return;
+		this.metric = metric;
+		for (const point of this.points)
+			Object.assign(point, project(point.readings, metric));
+	}
 	private scope = "";
 	private seen = new WeakSet<Frame | DataView>();
 	private captures = new Set<string>();
@@ -386,12 +436,7 @@ export class FrameStats {
 		this.ordinal = 0;
 	}
 
-	add(
-		frame: Frame,
-		scope: string,
-		reading: Reading | undefined,
-		time?: number,
-	) {
+	add(frame: Frame, scope: string, readings: LabReadings, time?: number) {
 		if (scope !== this.scope) {
 			this.clear();
 			this.scope = scope;
@@ -413,29 +458,51 @@ export class FrameStats {
 			ordinal: ++this.ordinal,
 			name: frame.name,
 			time,
-			...(reading && Number.isFinite(reading.value)
-				? reading
-				: { value: undefined, count: undefined }),
+			readings,
+			...project(readings, this.metric),
 		});
 		return true;
 	}
 
-	summary(metric: Metric) {
+	summary(): TrendSummary | undefined {
+		const metric = this.metric;
 		const result = new Summary();
 		let min: ResolvedPoint | undefined;
 		let max: ResolvedPoint | undefined;
 		const values: number[] = [];
+		let cosine = 0,
+			sine = 0;
 		for (const p of this.points) {
 			if (p.value === undefined) continue;
 			result.add(p.value);
 			if (!min || p.value < min.value) min = p;
 			if (!max || p.value > max.value) max = p;
 			if (metric !== "phase") values.push(p.value);
+			else {
+				const radians = (p.value * Math.PI) / 180;
+				cosine += Math.cos(radians);
+				sine += Math.sin(radians);
+			}
 		}
 		if (!min || !max) return;
 		const outliers = new Set<TrendPoint>();
+		if (metric === "phase") {
+			// Opposing directions can cancel: no preferred angle or finite spread.
+			const length = Math.min(1, Math.hypot(cosine, sine) / result.count);
+			const resolved = length > 1e-12;
+			return {
+				count: result.count,
+				min,
+				max,
+				outliers,
+				mean: resolved ? (Math.atan2(sine, cosine) * 180) / Math.PI : undefined,
+				deviation: resolved
+					? (Math.sqrt(-2 * Math.log(length)) * 180) / Math.PI
+					: undefined,
+			} satisfies TrendSummary;
+		}
+		values.sort((a, b) => a - b);
 		if (values.length >= 4 && min.value !== max.value) {
-			values.sort((a, b) => a - b);
 			const q1 = quantile(values, 0.25);
 			const q3 = quantile(values, 0.75);
 			const whisker = 1.5 * (q3 - q1);
@@ -453,6 +520,11 @@ export class FrameStats {
 			max,
 			mean: result.mean,
 			deviation: Math.sqrt(Math.max(0, result.m2 / result.count)),
+			percentiles: {
+				p05: quantile(values, 0.05),
+				median: quantile(values, 0.5),
+				p95: quantile(values, 0.95),
+			},
 			outliers,
 		} satisfies TrendSummary;
 	}
