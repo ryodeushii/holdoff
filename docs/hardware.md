@@ -203,6 +203,10 @@ After adjusting the contacts, we repeated the same sweep before (A) and after (B
 
 For stable, independent channel and branch responses, `(A + B) / 2` estimates the CH4/CH3 channel contribution and `(A − B) / 2` estimates the original branch contribution in dB or unwrapped degrees. No phase wrap occurred here. At 1 kHz CH4 read about 1.64% higher in both orientations. At 10 MHz the branch term reached 0.426 dB. Contact changes, loading and interactions between the DIY split and the inputs can violate the model. Repeat with matched coax and a return to orientation A before using these estimates for correction. No correction was applied.
 
+#### Return to the original branches
+
+After restoring orientation A, all 17 points fit again under the same settings. Both inputs measured 17 mVpp before and after the sweep. Across the nine points from 1 through 100 kHz, the largest absolute gain change from A was 0.0063 dB. At 1 MHz the change was −0.032 dB and −1.06°. At 10 MHz the ratio was +0.6270 dB at +0.664°, a change of −0.6831 dB and −2.938° from A. The original high-frequency response did not repeat, so the branch reversal cannot reliably isolate high-frequency channel mismatch or skew. Do not use the pair for calibration.
+
 ### Continuous output and independent acquisition
 
 The Hantek SDK manual (`SDK_HTHardDLL-EN.pdf`, pp. 23–24) selects infinite output with `ddsSetCmd(0)` and a finite burst with `ddsSetCmd(4)`. For FPGA E005, `HTHardDll.dll` sets bit 0, producing `34 00 01 00` and `34 00 05 00` respectively. `ddsSetOnOff` enables output with `30 00 00 00` and disables it with `30 00 01 00`. Only finite bursts use the single-shot strobe. The FPGA version request resets acquisition, so the two functions share one check per open USB session.
