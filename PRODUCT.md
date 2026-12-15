@@ -14,9 +14,16 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 2. **Make routine adjustments direct.** [Direct input ranges, a draggable trigger and engineering-unit entry](README.md#acquisition-controls) are available. Bench remembers the readings pane layout. Continue checking touch controls and layout stability during live updates.
 3. **Validate generator and response measurements.** Feed both inputs from one source to measure gain mismatch and channel skew. Then compare a known RC filter against its expected response. Check burst duration and output under known loads before relying on correction or phase measurements.
 4. **Extend analysis.** [Workstation controls](README.md#workstation-controls) include UART, SPI and I²C byte searches, live software matching, frame trends, FFT markers, harmonics and batch pass/fail reports. Test additional protocol conditions against independently captured bus traffic.
-5. **Qualify the web release.** [Foreground checks](docs/hardware.md#browser-recording-checks) cover disk limits, memory, latency, display skips and cancellation. Check background tabs, disconnects, reconnects and offline updates separately. No current evidence justifies a renderer rewrite for the measured two-input workload.
+5. **Qualify the web release.** [Recording and interruption checks](docs/hardware.md#browser-recording-checks) cover disk limits, memory, latency, display skips, chooser cancellation, USB reconnection, background throttling and offline startup. No current evidence justifies a renderer rewrite for the measured two-input workload.
 
 Keep acquisition, analysis and display code separate throughout. Add repeatable checks with project-owned captures alongside the bench results.
+
+### Remaining qualification boundaries
+
+- **Measurement accuracy:** reported volts use a board-profile estimate. Use a calibrated voltage source, a shared timing source on multiple inputs and known loads to characterize absolute gain, channel skew, trigger delay, bandwidth and generator response. The compensation output is not an independent standard.
+- **Triggering and decoding:** video sync requires a known composite source. Validate decoder thresholds and sample timing against known bus traffic before relying on them for conformance testing. Software search cannot cover gaps between acquisitions.
+- **Generator:** a split common source and a characterized filter are required to validate gain and phase. A second instrument must observe output during burst termination, disconnect and host failure. Do not equate an acknowledged stop command with measured shutdown.
+- **Platforms:** test sustained recording on the intended machine, including background suspension, quota and storage pressure. Touch emulation does not qualify Android WebUSB. No unattended-operation guarantee.
 
 ## Static hosting proposal
 

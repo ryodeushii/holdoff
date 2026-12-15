@@ -44,7 +44,7 @@ export function decodeFrame(record: RawRecord): DisplayFrame {
 		values: decode(raw, s, triggered),
 		us: intervalUs(s),
 		ranges: enabled.map((c) => c.volts * c.probe),
-		setup: `${setup} · ${new Date(record.time).toISOString()} USB`,
+		setup: `${setup} · V1.00/E005 profile · estimated volts · ${new Date(record.time).toISOString()} USB`,
 	};
 }
 

@@ -66,6 +66,14 @@ On V1.00/E005 in headed Chromium, CH3 idle and CH4 compensation, Normal rising a
 
 The lesson fixture is a separate 4,096-byte CH4-only capture of the scope's compensation output, ×1 DC at 0.5 V/div and 800 ns/sample. ADC codes range from 125 to 231. The fixture contains no timestamp or device identifiers.
 
+### Interruption and display checks
+
+With output off, unplugging USB during disk recording left an **unfinished** recording with 66 committed frames. The last frame replayed at 1 kHz on CH4 before the browser granted access again. After reconnection Chromium required a new device selection. A fresh Single measured 1 kHz on CH4. Cancelling a later chooser left the previous frame visible. A second tab’s connection check failed to claim interface 0 while the owner kept acquiring. Acquisition succeeded again after release.
+
+With another tab in front, a 100-frame window showed 38.3 acquisitions/s, 25.2 ms median and 27.9 ms p95, with 92 display skips. Chromium still reported `visibilityState = visible`. After refocusing, history reached 106/106 with 95 cumulative display skips. This checks rendering throttling, not OS suspension. Never rely on background scheduling for gapless capture or generator shutdown.
+
+In both Bench and Compare with CH3, CH4 and math, the waveform, measurement columns, time range, Run, trigger, history slider and Clear each retained one screen rectangle over 100 animation frames. Chromium touch emulation at 820 px width exercised range dragging and magnifier dismissal. The pulse lesson ran with network access disabled from the installed service worker. A new build waited while the previous revision was open. These checks do not qualify a specific Android device or tablet USB host.
+
 ## WebUSB capture depth
 
 On the repaired V1.00/E005 unit, four enabled inputs at 16,384 samples each fill the 64 KiB capture RAM. At this depth the CH4 compensation waveform exposed a boundary error: starting at the aligned end address put two samples from the tail at the front. At 200 µs/div this produced an extra edge and a 1,036 Hz reading. Reading untriggered Auto data from zero also placed a discontinuity inside the record.

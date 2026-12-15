@@ -2,6 +2,7 @@ import "./offline.ts";
 import { acquire } from "./acquire.ts";
 import { burst, type Generator } from "./burst.ts";
 import { describe, describeInputs, editor, suggest } from "./controls.ts";
+import { DeliveryStats } from "./delivery.ts";
 import { createRecording } from "./disk.ts";
 import { node } from "./dom.ts";
 import { eventSearch } from "./event-search.ts";
@@ -102,7 +103,9 @@ function settingsBar() {
 			for (const range of ranges)
 				tag.add(
 					new Option(
-						range === c.volts ? description : `CH${i + 1} · ${range} V/div`,
+						range === c.volts
+							? description
+							: `CH${i + 1} ${Number((range * c.probe).toPrecision(5))} V/div ${c.ac ? "AC" : "DC"} ×${c.probe}`,
 						String(range),
 					),
 				);
@@ -122,8 +125,8 @@ function quickApply(next: Settings) {
 	if (setup.disabled) return;
 	try {
 		validate(next);
-	} catch (error) {
-		failure(error);
+	} catch {
+		edit(next);
 		return;
 	}
 	configure(next);
@@ -373,10 +376,8 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 	let lastFailure: number | undefined;
 	if (running) baseline.reset();
 	let matchedFrame: Frame | undefined;
-	let frames = 0,
-		skips = 0,
-		windowStart = 0;
-	const times: number[] = [];
+	let frames = 0;
+	const delivery = running ? new DeliveryStats() : undefined;
 	const stats = node("#stats");
 	stats.textContent = "";
 	let preview: Settings | undefined;
@@ -402,7 +403,6 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 	) {
 		if (session.signal.aborted) return;
 		const now = performance.now();
-		if (!frames) windowStart = now - elapsed;
 		const record: RawRecord = {
 			generator: output,
 			raw,
@@ -433,8 +433,8 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 			}
 		} else matchedFrame = undefined;
 		if (!running || hit || mask?.done) session.abort();
-		if (pending) skips++;
-		else pending = requestAnimationFrame(paintLatest);
+		const summary = delivery?.observe(now, elapsed, !!pending);
+		if (!pending) pending = requestAnimationFrame(paintLatest);
 		const source = `CH${applied.source + 1} ${describeMode(applied.mode, applied.falling)}`;
 		const hardware = s.roll
 			? "Roll · 25 kS/s · No trigger"
@@ -453,26 +453,11 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 						? "Live"
 						: "Captured",
 		);
-		times.push(elapsed);
 		if (!running)
 			stats.textContent = output
 				? `${output.shape} · ${output.hz} Hz · ${output.vpp} Vpp · ${output.offset} V offset · ${output.cycles} cycles`
 				: `Single record · ${elapsed.toFixed(1)} ms`;
-		else if (frames === 1 || times.length % 10 === 0) {
-			const sorted = times.toSorted((a, b) => a - b),
-				n = sorted.length;
-			// Figure spaces keep each field together when the status line wraps.
-			const range = `${frames - n + 1}–${frames}`.padEnd(15, "\u2007");
-			const fps = (1000 * n) / (now - windowStart);
-			const median = (sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2;
-			const p95 = sorted[Math.ceil(n * 0.95) - 1];
-			const field = (value: number) => value.toFixed(1).padStart(6, "\u2007");
-			stats.textContent = `Frames ${range} · ${field(fps)} fps · p50 ${field(median)} / p95 ${field(p95)} ms · ${String(skips).padStart(7, "\u2007")} display skips`;
-			if (n === 100) {
-				times.length = 0;
-				windowStart = now;
-			}
-		}
+		else if (summary) stats.textContent = summary;
 		if (recording) {
 			writer ??= await createRecording(s, diskLimit);
 			await writer.append(record, mask?.sample);
@@ -590,6 +575,7 @@ async function start(action: Action, diskLimit = 0, condition?: Condition) {
 		else failure(error);
 	} finally {
 		flush();
+		if (delivery && frames) stats.textContent = delivery.finish();
 		if (output) finishBurst();
 		controller = undefined;
 		running = false;
@@ -653,7 +639,12 @@ if (available) {
 		restart = false;
 		outputDrive.stop();
 		controller?.abort();
-		report("USB disconnected. Reconnect and select the scope again.", "Error");
+		report(
+			finite !== "Off" || outputDrive.state !== "Off"
+				? "USB disconnected. Output unconfirmed. Disconnect USB power before changing cables."
+				: `USB disconnected. ${recording ? "Check History for committed frames. " : ""}Reconnect and select the scope again.`,
+			"Error",
+		);
 		controls();
 	});
 	// Reuse a previous browser grant only when there is exactly one matching device.

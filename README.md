@@ -33,7 +33,7 @@ If the probe finds neither ID, compare `lsusb` before and after connection. Shar
 
 Install the native build prerequisites above and Node 24 or newer. From `web/`, run `pnpm install --frozen-lockfile` and `pnpm dev`. The build uses Cargo to generate protocol tables from the pinned Rust driver. Open the local URL in Chromium. A production build (`pnpm build`) generates `web/dist/` for a static HTTPS server. No local USB daemon is required.
 
-For offline use, open the production build and wait for **Available offline** in **Device**. Reload once before disconnecting the network. The browser caches the app on that origin, separately from recordings. Install it from the browser menu or the install button when available. Stop acquisition and output before closing all app tabs to activate an update.
+For offline use, open the production build and wait for **Available offline** in **Device**. Reload once before disconnecting the network. The browser caches the app on that origin, separately from recordings. Install it from the browser menu or the install button when available. When **Device** reports **Update ready**, stop acquisition and output before closing all app tabs to activate the new version.
 
 **Live hardware:** use only the 6204BD with PCB V1.00 and FPGA E005. Other models can share the USB ID and board family. Close other scope applications and disconnect unrelated circuits. Choose **Check connection** for a read-only board, calibration marker and latency check. Select the DSO device if prompted. The app can reuse an existing browser grant. WebUSB requires localhost or HTTPS and user access to the USB interface.
 
@@ -110,7 +110,7 @@ For response measurements, choose 4–32 minimum measured cycles. This sets the 
 
 Click the trigger summary to edit the acquisition settings. **Normal** waits for the selected channel to cross the probe level in the chosen direction. **Auto** uses the same edge but still displays a record when no edge arrives. It does not choose settings. **Autoset…** takes a separate capture and previews changes to the input ranges, timebase and trigger. If a capture was already displayed, its samples, cursors and history stay in place. Cancel leaves the settings unchanged.
 
-Use a channel’s range selector in the transport bar to set its BNC volts per division. On an unprocessed hardware edge trace, drag the right-hand **T** handle vertically to change the requested trigger level, or focus it and use Up/Down (Shift for a larger step). Release during Run to rearm. This changes the next acquisition, not an already recorded trace. In **Inputs & trigger**, enter volts or use engineering notation such as `500 mV` or `-250 µV`.
+The channel selector in the transport bar shows volts per division at the probe tip, including the probe factor. **Inputs & trigger** shows the range at the BNC. If the range would invalidate the requested trigger, the dialog opens for review without interrupting acquisition. On an unprocessed hardware edge trace, drag the right-hand **T** handle vertically or use Up/Down (Shift for a larger step). Release during Run to rearm. This changes the next acquisition, not a recorded trace. For exact levels enter volts or use `500 mV` or `-250 µV`.
 
 **Alternate source** switches between two edge conditions on successive acquisitions. Every record still contains all enabled channels. Use a single record to measure phase or delay. Normal waits for the current source, so a missing edge can stall alternation.
 
@@ -135,6 +135,8 @@ For a native two-second continuity check, stop browser acquisition, connect the 
 After stopping, drag the history slider, step through records or choose **Play** to replay them using host completion times. **Pin** bookmarks the displayed record, including during Run. Select it from **Pins** to inspect it after stopping. Up to 32 pins survive eviction and new runs in the current tab, outside the rolling budget (at most 2 MiB of raw samples). They disappear on reload. Save a session for a portable copy.
 
 **History → Start recording** writes each new frame to this browser's local storage on the current origin. Stop manually or set a raw disk limit for that run. Each write finishes before the next read. In Normal and Auto a slow disk or background tab can increase gaps between acquisitions. Timestamps are USB completion times, not precise trigger times. Choose a deeper single record for a longer triggered interval or Roll for sustained low-speed capture.
+
+The status line reports acquisitions per second and median/p95 read latency for the indicated window of up to 100 frames. Throughput includes time spent writing prior frames. Display skips count acquired frames superseded before painting, not missing USB reads. On stop, the final window includes the last completed acquisition. See [recording and interruption checks](docs/hardware.md#browser-recording-checks).
 
 Reopen **History** on the same origin to replay or delete a recording. Interrupted runs can retain an unfinished prefix of committed frames. Actual storage use includes database overhead; browser quota or eviction can override your limit. Clearing site data removes recordings. **Save** exports the displayed frame, not the entire recording.
 

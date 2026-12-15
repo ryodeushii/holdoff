@@ -39,21 +39,33 @@ async function registerOffline(status: HTMLElement | null): Promise<void> {
 			{ scope: scope.href, updateViaCache: "none" },
 		);
 		if (!status) return;
-		const worker =
-			registration.active ?? registration.waiting ?? registration.installing;
-		if (!worker) {
-			announce("Offline access unavailable");
-			return;
-		}
-		const update = () => {
-			if (worker.state === "activated") announce("Available offline");
-			else if (worker.state === "redundant")
+		function statusForRegistration() {
+			if (registration.waiting && registration.active)
+				announce(
+					"Update ready. Stop capture and output, then close all app tabs to switch versions.",
+				);
+			else if (registration.active?.state === "activated")
+				announce("Available offline");
+			else if (
+				!registration.installing &&
+				!registration.waiting &&
+				!registration.active
+			)
 				announce("Offline access unavailable");
-			else return;
-			worker.removeEventListener("statechange", update);
-		};
-		worker.addEventListener("statechange", update);
-		update();
+		}
+		function watch() {
+			const worker =
+				registration.installing ?? registration.waiting ?? registration.active;
+			if (
+				worker &&
+				worker.state !== "activated" &&
+				worker.state !== "redundant"
+			)
+				worker.addEventListener("statechange", statusForRegistration);
+			statusForRegistration();
+		}
+		registration.addEventListener("updatefound", watch);
+		watch();
 	} catch (error) {
 		announce("Offline access unavailable");
 		console.warn("Could not prepare Open Hantek for offline use", error);

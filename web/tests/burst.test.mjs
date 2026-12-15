@@ -179,6 +179,7 @@ const sweepPlan = {
 	end: 1000,
 	count: 2,
 	dwellMs: 10,
+	minimumCycles: 4,
 	log: false,
 	reference: null,
 	response: null,
