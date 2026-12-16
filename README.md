@@ -308,7 +308,9 @@ Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. C
  
 On narrow screens, choose **More** beside **Fit** for references, voltage cursors, snapping and readings. During replay, the acquisition controls describe the next run, not the recording. On phones, open **Inputs & trigger** to see those settings.
 
-Use **Tools** or `Ctrl+K` to open the workbench panels:
+Open **Tools** or press `Ctrl+K` (`⌘K` on Mac). Search by command or task, such as `CAN`, `jitter`, `horizontal` or `bounce`. Enter runs the highlighted result. Use ↑ and ↓ to choose another. With a record open, `cursor` takes you to exact time entry; `horizontal` focuses the voltage cursor input even when it’s under **More**. Opening Timeline from Tools focuses the overview for arrow-key navigation. Escape from a dock button closes the dock; in editing fields it stays with the editor.
+
+Workbench panels:
 
 - **Measurements** uses original input voltages. Amplitude estimates the difference between low and high levels, unlike peak-to-peak voltage, which includes excursions. Positive duty averages the high fraction of complete cycles. Overshoot and undershoot require a settled level. A passing mask says nothing about gaps between samples.
 - **Period jitter** is the population standard deviation of complete periods in the selected interval. **Cycle-to-cycle jitter** is the largest absolute difference between adjacent periods. Neither separates instrument noise from source jitter. A missing sample breaks adjacency.

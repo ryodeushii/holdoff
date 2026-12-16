@@ -1203,9 +1203,11 @@ body[data-mode="generator"] .transport {
 }
 #stats {
 	margin-left: auto;
+	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 	max-width: 100%;
 	font: 11px var(--mono);
+	font-variant-numeric: tabular-nums;
 	color: var(--muted);
 }
 #welcome {

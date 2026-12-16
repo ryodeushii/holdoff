@@ -50,9 +50,24 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 		options.setAttribute("aria-label", `${label} waveform controls`);
 	};
 	const actions = [
-		["Events · Find edges, pulses, faults or sequences", "[data-pane=events]"],
-		["Measurements · Statistics, trends and masks", "[data-pane=lab]"],
-		["SwitchLab · Review taps and simulate debounce", "#switch-lab"],
+		[
+			"Events · Find edges, pulses, faults or sequences",
+			"[data-pane=events]",
+			"",
+			"trigger holdoff protocol",
+		],
+		[
+			"Measurements · Statistics, trends and masks",
+			"[data-pane=lab]",
+			"",
+			"noise jitter test gates limits verdict",
+		],
+		[
+			"SwitchLab · Review taps and simulate debounce",
+			"#switch-lab",
+			"",
+			"switch bounce settling",
+		],
 		[
 			"Switching · Propagation delay, thresholds and logic limits",
 			"[data-pane=lab]",
@@ -66,7 +81,12 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 		["Compare · XY plot and recorded reference", "[data-mode=compare]"],
 		["Open as reference · Compare recording and stop on failure", "#load-base"],
 		["Compare a local recording · From history", "#recorded-base"],
-		["Analyze · FFT and bus decoding", "[data-mode=analysis]"],
+		[
+			"Analyze · FFT and bus decoding",
+			"[data-mode=analysis]",
+			"",
+			"spectrum noise harmonics can uart i2c spi protocol",
+		],
 		["Generator · Waveforms and sweeps", "[data-mode=generator]"],
 		["Inputs & trigger", "#setup"],
 		["Experiment · Save or load setup", "#experiment"],
@@ -78,7 +98,19 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 		["Save · Session, plot and samples", "#save"],
 		["Open capture", "#open"],
 		["Device · Connection and installation", "#device"],
-		["Set cursor or range · Enter exact times", "#edit-time"],
+		[
+			"Set cursor or range · Enter exact times",
+			"#edit-time",
+			"",
+			"vertical time cursors delta t",
+		],
+		[
+			"Voltage cursors · Choose input for ΔV",
+			"#voltage",
+			"",
+			"horizontal delta v",
+		],
+		["Cursor snapping · Choose an edge or peak", "#snap"],
 		["Move traces vertically · Link positions", "#position-y"],
 		["Track waveform · Crosshair", "#crosshair"],
 		["Zoom to selection", "#zoom-region"],
@@ -91,13 +123,17 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 		["Find a missing pulse · Offline timing lesson", "#learn-missing"],
 		["Decode a synthetic SPI burst · Offline bus lesson", "#learn-spi"],
 		["Synthetic demo · Open a generated capture", "#demo"],
-	].map(([label, selector, detail]) => {
-		const target = document.querySelector<HTMLButtonElement>(
+	].map(([label, selector, detail, keywords = ""]) => {
+		const target = document.querySelector<
+			HTMLButtonElement | HTMLSelectElement
+		>(
 			`${selector.startsWith("[data-mode") ? "nav " : selector.startsWith("[data-pane") ? "#dock " : ""}${selector}`,
 		);
 		if (!target) throw new Error(selector);
 		return {
 			label,
+			title: label.split(" · ")[0].toLowerCase(),
+			text: `${label} ${keywords}`.toLowerCase(),
 			target,
 			detail,
 			requiresCapture: record.contains(target),
@@ -105,10 +141,17 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 	});
 	function filter() {
 		results.replaceChildren();
-		const terms = search.value.toLowerCase().trim().split(/\s+/);
+		const query = search.value.toLowerCase().trim();
+		const terms = query.split(/\s+/);
+		const matches = actions.filter(({ text }) =>
+			terms.every((term) => text.includes(term)),
+		);
+		if (query) {
+			const score = (title: string) => (title.includes(query) ? 1 : 0);
+			matches.sort((a, b) => score(b.title) - score(a.title));
+		}
 		let available = false;
-		for (const { label, target, detail, requiresCapture } of actions) {
-			if (!terms.every((term) => label.toLowerCase().includes(term))) continue;
+		for (const { label, target, detail, requiresCapture } of matches) {
 			const item = document.createElement("button");
 			item.textContent = label;
 			item.disabled = target.disabled || (requiresCapture && !!record.hidden);
@@ -120,8 +163,20 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 					document.body.dataset.mode === "generator"
 				)
 					node<HTMLButtonElement>("nav [data-mode=bench]").click();
+				if (target instanceof HTMLSelectElement) {
+					if (!target.getClientRects().length) options.click();
+					target.focus();
+					return;
+				}
 				target.click();
-				if (detail) {
+				if (target.dataset.mode) {
+					const overview = node("#overview");
+					(target.dataset.mode === "timeline" &&
+					overview.getClientRects().length
+						? overview
+						: target
+					).focus();
+				} else if (detail) {
 					const panel = node<HTMLDetailsElement>(detail);
 					panel.open = true;
 					panel.querySelector("summary")?.focus();
@@ -142,7 +197,20 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 		search.value = "";
 		filter();
 		palette.showModal();
+		results.scrollTop = 0;
 	};
+	dock.addEventListener("keydown", (event) => {
+		if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+			return;
+		if (
+			event.target instanceof Element &&
+			event.target.closest("input,textarea,select,[contenteditable]")
+		)
+			return;
+		event.preventDefault();
+		event.stopPropagation();
+		node<HTMLButtonElement>("#dock-close").click();
+	});
 	commands.addEventListener("click", open);
 	search.oninput = filter;
 	palette.onkeydown = (e) => {

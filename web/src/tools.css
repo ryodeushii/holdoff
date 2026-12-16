@@ -119,6 +119,13 @@ body[data-mode="generator"] #dock {
 	text-align: left;
 	padding-block: 9px;
 }
+#palette:has(#command-search:focus)
+	#command-results
+	button:nth-child(1 of :enabled) {
+	box-shadow: inset 3px 0 var(--c3);
+	background: color-mix(in srgb, var(--c3) 9%, transparent);
+	color: inherit;
+}
 #add-note :where(label) {
 	flex: 1 1 24rem;
 }
@@ -321,9 +328,19 @@ body.no-readings[data-mode="bench"] .work {
 	}
 }
 @media (max-width: 430px) {
+	.transport > button {
+		padding-inline: 5px;
+		font-size: 12px;
+	}
+	#record:not(.show-options) .bar #edit-time {
+		order: -1;
+	}
 	#record .bar #metadata {
 		flex-basis: calc(100% - 66px);
 		order: -2;
+	}
+	#record:not(.show-options) .bar #metadata {
+		flex: 1 1 120px;
 	}
 	#record .bar #trace-options {
 		order: -1;

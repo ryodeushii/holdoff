@@ -138,6 +138,14 @@ With CH3 and CH4 at 4096 samples each, a one-second Auto recording retained 25 f
 
 Automated tests delay file writes and close, abort browser transactions for quota exhaustion, and reimport the surviving prefix. They also deliver freeze and pagehide events during acquisition. A Chrome lifecycle request on the visible tab did not interrupt the capture; it ran to its three-second limit. This does not verify physical sleep, a permanently stalled destination or an actual full volume. An outstanding storage operation can still delay Stop indefinitely. On reload only committed browser transactions are recoverable.
 
+### Live layout and touch
+
+Headed Chrome at 1366 × 900 captured CH3 and CH4 in Auto. Across 65 animation frames each in Bench, Bench with Measurements, Bench with a 200–2200 µs selection, and Compare, the trace, Run, Inputs & trigger, selection area and first two numeric column rectangles stayed fixed within each layout. Each interval showed 38–41 distinct sets of readings. The selection measured 2000 µs and 2500 samples.
+
+At an emulated 820 × 1180 with four physical inputs, Normal triggering on CH4 rising at 0.5 V produced 47 distinct sets of readings in 80 animation frames with no movement of those rectangles. CH3 and CH4 measured about 1 kHz. This checks four-input display, not accuracy on CH1 or CH2.
+
+At 390 × 844, an emulated touch drag on the offline demo selected 2787 samples without moving the trace. Keyboard checks covered exact time entry, selecting CH3 voltage cursors, navigating the Timeline overview and closing the Measurements dock. These checks do not establish Android USB or physical touchscreen behavior.
+
 ### Interruption and display checks
 
 With output off, unplugging USB during disk recording left an **unfinished** recording with 66 committed frames. The last frame replayed at 1 kHz on CH4 before the browser granted access again. After reconnection Chromium required a new device selection. A fresh Single measured 1 kHz on CH4. Cancelling a later chooser left the previous frame visible. A second tab’s connection check failed to claim interface 0 while the owner kept acquiring. Acquisition succeeded again after release.
