@@ -78,7 +78,7 @@ const tips: Record<string, string> = {
 	trigger:
 		"Review or change the next acquisition. The displayed frame may have been captured with different settings.",
 	stats:
-		"Frame rate and transfer times describe browser delivery, not the ADC sample rate. P50 is the median; 95% of times are at or below P95.",
+		"P50 and P95 summarize read times. Longest write includes browser and file storage. USB intervals include trigger waits and storage delays, not just sampled time.",
 	check,
 	verify: check,
 	forget: "Release the USB device so another application can use it.",

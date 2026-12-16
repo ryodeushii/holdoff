@@ -132,6 +132,12 @@ In headed Chrome on V1.00, Auto on CH4 rising at 0.5 V captured CH3 and CH4 at 0
 
 This checks the evaluation and recording paths, not absolute clock accuracy.
 
+### Recording pressure and recovery
+
+With CH3 and CH4 at 4096 samples each, a one-second Auto recording retained 25 frames. Longest write: 13.0 ms. Longest interval between USB completions: 41.2 ms. Reloading the test tab during a separate 15-second run left 11 committed frames marked unfinished. History reopened both frame 1 and frame 11. The last record measured 1000.0 Hz on CH3 and 999.6 Hz on CH4.
+
+Automated tests delay file writes and close, abort browser transactions for quota exhaustion, and reimport the surviving prefix. They also deliver freeze and pagehide events during acquisition. A Chrome lifecycle request on the visible tab did not interrupt the capture; it ran to its three-second limit. This does not verify physical sleep, a permanently stalled destination or an actual full volume. An outstanding storage operation can still delay Stop indefinitely. On reload only committed browser transactions are recoverable.
+
 ### Interruption and display checks
 
 With output off, unplugging USB during disk recording left an **unfinished** recording with 66 committed frames. The last frame replayed at 1 kHz on CH4 before the browser granted access again. After reconnection Chromium required a new device selection. A fresh Single measured 1 kHz on CH4. Cancelling a later chooser left the previous frame visible. A second tab’s connection check failed to claim interface 0 while the owner kept acquiring. Acquisition succeeded again after release.

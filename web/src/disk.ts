@@ -248,10 +248,10 @@ export async function createRecording(
 	let writable = destination
 		? await destination.createWritable(directFileOptions)
 		: undefined;
-	async function abortFile() {
+	function detachFile() {
 		const stream = writable;
 		writable = undefined;
-		await abortWritable(stream);
+		return stream;
 	}
 	try {
 		await transact(
@@ -262,11 +262,13 @@ export async function createRecording(
 			},
 		);
 	} catch (error) {
-		await abortFile();
+		await abortWritable(writable);
 		throw error;
 	}
 
 	let failed = false;
+	let pendingAppend: Promise<void> | undefined;
+	let finishing = false;
 	async function update(
 		stores: string | string[],
 		change: (entry: Recording, tx: IDBTransaction) => void,
@@ -291,11 +293,102 @@ export async function createRecording(
 			},
 		);
 	}
+	async function appendFrame(
+		{ raw, triggered, time, sequence, settings: applied }: RawRecord,
+		failureSample: number | undefined,
+		events: readonly FrameEvent[] | undefined,
+	) {
+		const stream = writable;
+		let item!: StoredFrame;
+		try {
+			await update(frameStores, (entry, tx) => {
+				const { buffer, byteOffset, byteLength } = raw;
+				const investigation = entry.investigation;
+				if (
+					byteLength > sizeLimit - entry.bytes ||
+					(portable && entry.count >= archiveLimitFrames)
+				)
+					throw new Error("Disk recording size limit reached.");
+				if (investigation) {
+					const previous = entry.lastSequence ?? 0;
+					if (!Number.isSafeInteger(sequence) || sequence <= previous)
+						throw new Error("Invalid investigation frame sequence.");
+					const skipped = sequence - previous - 1;
+					if (skipped > 0)
+						investigation.gaps.push({ index: entry.count, skipped });
+					entry.lastSequence = sequence;
+				}
+				if (events?.length) {
+					if (!investigation)
+						throw new Error("Event markers require an investigation.");
+					const { markers, count } = investigation;
+					if (events.length > count - markers.length)
+						throw new Error("Investigation event limit reached.");
+					let previousStart = 0;
+					for (const event of events) {
+						if (!validEvent(event, applied.samples, previousStart))
+							throw new Error("Invalid event marker.");
+						const { start, end, detail } = event;
+						markers.push({ index: entry.count, start, end, detail });
+						previousStart = start;
+					}
+				}
+				// Cloning a DataView directly would also store bytes outside the view.
+				const payload =
+					buffer instanceof ArrayBuffer &&
+					byteOffset === 0 &&
+					byteLength === buffer.byteLength
+						? buffer
+						: new Uint8Array(buffer, byteOffset, byteLength).slice().buffer;
+				item = { raw: payload, triggered, time, sequence };
+				if (settings.alternate && applied.alternate) {
+					const { alternate: _alternate, ...edgeSettings } = applied;
+					item.settings = edgeSettings;
+				} else if (applied !== settings) {
+					item.settings = applied;
+				}
+				if (failureSample !== undefined) {
+					entry.faults ??= [];
+					const faults = entry.faults;
+					if (
+						faults.length >= failureLimit ||
+						!Number.isInteger(failureSample) ||
+						failureSample < 0 ||
+						failureSample >= applied.samples
+					)
+						throw new Error("Invalid mask failure marker.");
+					faults.push({ index: entry.count, sample: failureSample });
+				}
+				tx.objectStore(frames).add(item, [id, entry.count]);
+				entry.count++;
+				entry.bytes += byteLength;
+			});
+			if (contents && stream) {
+				contents.append(committed, item);
+				await stream.write({
+					type: "write",
+					position:
+						prefixBytes + maxMetadata + committed.bytes - item.raw.byteLength,
+					data: item.raw,
+				});
+			}
+		} catch (error) {
+			failed = true;
+			await abortWritable(detachFile());
+			throw error;
+		}
+	}
 	return {
 		info() {
 			return structuredClone(recordingInfo(committed));
 		},
-		abortFile,
+		async abortFile() {
+			const stream = detachFile();
+			if (!stream) return;
+			// The in-flight append owns its stream until both writes settle.
+			await pendingAppend?.catch(() => {});
+			await abortWritable(stream);
+		},
 		async saveFile() {
 			if (!contents || !writable || !committed.complete)
 				throw new Error("No completed file recording is ready to save.");
@@ -327,103 +420,41 @@ export async function createRecording(
 				throw error;
 			}
 		},
-		async append(
-			{ raw, triggered, time, sequence, settings: applied },
-			failureSample,
-			events,
-		) {
-			let item!: StoredFrame;
+		async append(frame, failureSample, events) {
+			if (finishing) throw new Error("Disk recording finalization is pending.");
+			if (pendingAppend) throw new Error("A disk recording append is pending.");
+			if (committed.complete)
+				throw new Error("Disk recording is already complete.");
+			// Reject overlap rather than buffering frames behind a slow destination.
+			pendingAppend = appendFrame(frame, failureSample, events);
 			try {
-				await update(frameStores, (entry, tx) => {
-					if (entry.complete)
-						throw new Error("Disk recording is already complete.");
-					const { buffer, byteOffset, byteLength } = raw;
-					const investigation = entry.investigation;
-					if (
-						byteLength > sizeLimit - entry.bytes ||
-						(portable && entry.count >= archiveLimitFrames)
-					)
-						throw new Error("Disk recording size limit reached.");
-					if (investigation) {
-						const previous = entry.lastSequence ?? 0;
-						if (!Number.isSafeInteger(sequence) || sequence <= previous)
-							throw new Error("Invalid investigation frame sequence.");
-						const skipped = sequence - previous - 1;
-						if (skipped > 0)
-							investigation.gaps.push({ index: entry.count, skipped });
-						entry.lastSequence = sequence;
-					}
-					if (events?.length) {
-						if (!investigation)
-							throw new Error("Event markers require an investigation.");
-						const { markers, count } = investigation;
-						if (events.length > count - markers.length)
-							throw new Error("Investigation event limit reached.");
-						let previousStart = 0;
-						for (const event of events) {
-							if (!validEvent(event, applied.samples, previousStart))
-								throw new Error("Invalid event marker.");
-							const { start, end, detail } = event;
-							markers.push({ index: entry.count, start, end, detail });
-							previousStart = start;
-						}
-					}
-					// Cloning a DataView directly would also store bytes outside the view.
-					const payload =
-						buffer instanceof ArrayBuffer &&
-						byteOffset === 0 &&
-						byteLength === buffer.byteLength
-							? buffer
-							: new Uint8Array(buffer, byteOffset, byteLength).slice().buffer;
-					item = { raw: payload, triggered, time, sequence };
-					if (settings.alternate && applied.alternate) {
-						const { alternate: _alternate, ...edgeSettings } = applied;
-						item.settings = edgeSettings;
-					} else if (applied !== settings) {
-						item.settings = applied;
-					}
-					if (failureSample !== undefined) {
-						entry.faults ??= [];
-						const faults = entry.faults;
-						if (
-							faults.length >= failureLimit ||
-							!Number.isInteger(failureSample) ||
-							failureSample < 0 ||
-							failureSample >= applied.samples
-						)
-							throw new Error("Invalid mask failure marker.");
-						faults.push({ index: entry.count, sample: failureSample });
-					}
-					tx.objectStore(frames).add(item, [id, entry.count]);
-					entry.count++;
-					entry.bytes += byteLength;
-				});
-				if (contents && writable) {
-					contents.append(committed, item);
-					await writable.write({
-						type: "write",
-						position:
-							prefixBytes + maxMetadata + committed.bytes - item.raw.byteLength,
-						data: item.raw,
-					});
-				}
-			} catch (error) {
-				failed = true;
-				await abortFile();
-				throw error;
+				await pendingAppend;
+			} finally {
+				pendingAppend = undefined;
 			}
 		},
 		async finish(timing) {
-			const interrupted = timing?.stopReason === "failure";
-			if (interrupted) await abortFile();
-			await update(
-				recordings,
-				(entry) => {
-					if (timing) entry.timing = timing;
-					entry.complete = !interrupted;
-				},
-				interrupted,
-			);
+			if (finishing) throw new Error("Disk recording finalization is pending.");
+			if (committed.complete)
+				throw new Error("Disk recording is already complete.");
+			finishing = true;
+			try {
+				// A rejected append is reported to its caller. Finalize only after
+				// its commit or abort has fixed the length of the saved prefix.
+				await pendingAppend?.catch(() => {});
+				const interrupted = timing?.stopReason === "failure";
+				if (interrupted) await abortWritable(detachFile());
+				await update(
+					recordings,
+					(entry) => {
+						if (timing) entry.timing = timing;
+						entry.complete = !interrupted;
+					},
+					interrupted,
+				);
+			} finally {
+				finishing = false;
+			}
 		},
 	};
 }

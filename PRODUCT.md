@@ -30,7 +30,7 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 4. **Measurements.** Expand independent gates beyond period, duty and RMS. Support derived traces with correct units and separate raw, processed, per-cycle and per-frame statistics. Link anomalous results to their samples.
 5. **Signal processing.** Extend digital filters, spectral measurements and noise characterization. Report bandwidth, window, sample coverage and units. Check against known synthetic tones, noise and gaps.
 6. **Automation.** Package acquisition settings, analysis definitions and acceptance criteria as reusable experiments. Compare replay and live outcomes. Import must never arm acquisition or start output.
-7. **Recording reliability.** Exercise quota exhaustion, slow destinations, suspension, interruption and recovery. Verify durable frames, gap reporting, memory bounds and useful failure messages.
+7. **Recording reliability — implemented.** One frame write in flight, slow-write warning, committed counts on interruption, longest write and USB interval, freeze/pagehide stop. [Recovery checks](docs/hardware.md#recording-pressure-and-recovery) cover simulated storage faults and a physical mid-run reload. Real OS suspension and full-volume tests remain unverified.
 8. **Daily interaction.** Check keyboard-only operation, touch and small screens, tool discovery and contextual help. Stress the live layout with changing values, panels and selections; prevent trace or control movement.
 
 **Available bench work:** measure acquisition throughput and memory, trigger behavior, four-input operation and live display stability. Recheck CH3 loopback frequency and voltage ranges only after explicit approval to enable output. Replay public protocol captures separately from analog qualification.
@@ -46,7 +46,7 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 - [Analyze](README.md#workstation-controls) reports FFT noise density and retained bandwidth with optional harmonic exclusion. The digital filters operate on captured data, not the analog front end.
 
 - [Live input changes](docs/hardware.md#live-channel-changes-while-armed) were verified with the scope waiting for a trigger. [Normal diagnostics](README.md#acquisition-controls) distinguish the last observed range from the current request.
-- [Four-input native recording](docs/hardware.md#four-input-native-recording) reached 128 MiB of raw data and matched the browser recovery copy. Test slow destinations, storage pressure and interruption separately.
+- [Four-input native recording](docs/hardware.md#four-input-native-recording) reached 128 MiB of raw data and matched the browser recovery copy. Use a disposable volume for real storage exhaustion; do not fill the workstation disk.
 - Keep exact cursor entry accessible on small screens. Check keyboard navigation through Tools, Timeline and the dock, and verify that changing readings and selection text do not move the trace.
 - [Bench evidence](docs/qualification.md) separates converter mismatch, loopback and cable effects from independent calibration. Do not apply a global lane or delay correction.
 - [Real bus traces](docs/protocol-validation.md) cover UART, SPI, I²C and Classic CAN software decoding. Hantek analog acquisition of those buses remains a separate qualification step.

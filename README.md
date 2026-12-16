@@ -251,6 +251,8 @@ To keep a portable copy as you record, choose the file destination in **History*
 
 Elapsed time is not continuous sample coverage. Each write finishes before the next read. In Normal and Auto a slow disk or background tab can increase gaps between acquisitions and delay a timed stop. Timestamps are USB completion times, not precise trigger times. Choose a deeper single record for a longer triggered interval or Roll for sustained low-speed capture.
 
+A write taking over a second shows **Waiting for storage**. Stop does not discard an in-flight write. After recording, the longest write includes the browser transaction and any direct frame write. The longest USB interval measures host completion spacing, not missing samples. A page freeze or navigation interrupts recording; opening another tab alone does not. After a reload, check History for the committed prefix. An interrupted file is not a substitute for that recovery copy.
+
 The status line reports acquisitions per second and median/p95 read latency for the indicated window of up to 100 frames. Throughput includes time spent writing prior frames. Display skips count acquired frames superseded before painting, not missing USB reads. On stop, the final window includes the last completed acquisition. See [recording and interruption checks](docs/hardware.md#browser-recording-checks).
 
 Reopen **History** on the same origin to replay or delete a recording. Interrupted runs can retain an unfinished prefix of committed frames. Actual storage use includes database overhead; browser quota or eviction can override your limit. Clearing site data removes recordings. **Save** exports the displayed frame, not the entire recording.

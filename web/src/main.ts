@@ -35,6 +35,7 @@ import {
 	recordingStopLabel,
 } from "./recording-duration.ts";
 import { recordingSession } from "./recording-session.ts";
+import { RecordingStatus, recordingFailure } from "./recording-status.ts";
 import { referencePicker } from "./reference-picker.ts";
 import {
 	captureLayout,
@@ -543,6 +544,29 @@ async function start(
 	searching = !!condition;
 	let writer: Awaited<ReturnType<typeof createRecording>> | undefined;
 	let savedBytes = 0;
+	const writes = new RecordingStatus();
+	async function persist(
+		target: NonNullable<typeof writer>,
+		record: RawRecord,
+		sample?: number,
+	) {
+		const started = performance.now();
+		const slow = setTimeout(
+			() =>
+				report(
+					`Waiting for storage after frame ${record.sequence}. Acquisition pauses until the write finishes.`,
+					"Saving",
+				),
+			1000,
+		);
+		try {
+			await target.append(record, sample);
+			writes.observe(record.time, performance.now() - started);
+			savedBytes += record.raw.byteLength;
+		} finally {
+			clearTimeout(slow);
+		}
+	}
 	let fileStatus = "";
 	let recordingClock: ReturnType<typeof recordingSession> | undefined;
 	let timing: RecordingTiming | undefined;
@@ -611,8 +635,7 @@ async function start(
 			investigation || inspection ? decodeFrame(record) : undefined;
 		if (investigation && decoded) await investigation.observe(record, decoded);
 		if (inspection && decoded && writer) {
-			await writer.append(record);
-			savedBytes += raw.byteLength;
+			await persist(writer, record);
 			inspection.committed(decoded);
 		}
 		deck.push(record, storage.retention);
@@ -665,8 +688,7 @@ async function start(
 		if (diskLimit > 0) {
 			if (!inspection) {
 				writer ??= await createRecording(s, diskLimit);
-				await writer.append(record, mask?.sample);
-				savedBytes += raw.byteLength;
+				await persist(writer, record, mask?.sample);
 			}
 			if (!recordingClock?.expired() && savedBytes + raw.byteLength > diskLimit)
 				recordingClock?.stop(inspection ? "frames" : "bytes");
@@ -730,8 +752,13 @@ async function start(
 									diskDestination,
 									inspection?.text,
 								);
-							if (diskLimit)
-								recordingClock = recordingSession(session, diskSeconds);
+							if (diskLimit || investigation)
+								recordingClock = recordingSession(
+									session,
+									diskSeconds,
+									undefined,
+									window,
+								);
 							try {
 								await acquire(
 									device,
@@ -748,6 +775,10 @@ async function start(
 						}
 					},
 		);
+		if (recordingClock?.interrupted)
+			throw Error(
+				"Page was frozen or left during capture. Resume with a new recording.",
+			);
 		if (output && !frames) session.signal.throwIfAborted();
 		if (device !== selected)
 			throw new Error(
@@ -826,7 +857,7 @@ async function start(
 			// A failed storage transaction may also prevent writing the stop reason.
 			await writer.finish({ ...timing, stopReason: "failure" }).catch(() => {});
 		}
-		if (!frames)
+		if (!frames && !recording)
 			node("#identity").textContent =
 				"Check the USB connection before retrying.";
 		if (
@@ -842,14 +873,12 @@ async function start(
 			session.signal.aborted
 		)
 			report("Cancelled · Acquisition stopped.", "Stopped");
-		else if (recording && (frames || writer))
-			failure(
-				`${error instanceof Error ? error.message : String(error)} Recording interrupted. Check History for committed frames.`,
-			);
+		else if (recording) failure(recordingFailure(error, writer?.info().count));
 		else failure(error);
 	} finally {
 		flush();
-		if (delivery && frames) stats.textContent = delivery.finish();
+		if (delivery && frames)
+			stats.textContent = delivery.finish() + writes.summary();
 		if (output) finishBurst();
 		controller = undefined;
 		running = false;
