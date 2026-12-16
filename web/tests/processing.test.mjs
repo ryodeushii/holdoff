@@ -84,6 +84,141 @@ test("out-of-band display cutoff is reported and does not pretend to filter", ()
 	assert.match(result.summary, /Nyquist/);
 });
 
+function tonePower(display, frequencyHz) {
+	const input = Float64Array.from({ length: 5096 }, (_, i) =>
+		Math.sin(2 * Math.PI * frequencyHz * 1e-6 * i),
+	);
+	const [output] = display.update(
+		frame(input, 1, { displayContinuity: undefined }),
+	).values;
+	let power = 0;
+	for (let i = 4096; i < input.length; i++) power += output[i] ** 2;
+	return power / 500;
+}
+
+test("high-pass rejects DC and attenuates a tone by 3 dB at the digital cutoff", () => {
+	const display = displayProcessing();
+	display.restore({ filterType: "highpass", cutoffHz: 125_000 });
+	assert.deepEqual(samples(display.update(frame([2, 2, 2, 2]))), [0, 0, 0, 0]);
+	assert.ok(tonePower(display, 5_000) < 0.01);
+	assert.ok(Math.abs(tonePower(display, 125_000) - 0.5) < 1e-10);
+	assert.ok(tonePower(display, 499_000) > 0.999);
+});
+
+for (const filterType of ["bandpass", "notch"]) {
+	test(`${filterType} has two calibrated digital half-power edges`, () => {
+		const display = displayProcessing();
+		display.restore({ filterType, lowerHz: 56_000, upperHz: 219_000 });
+		assert.ok(Math.abs(tonePower(display, 56_000) - 0.5) < 1e-10);
+		assert.ok(Math.abs(tonePower(display, 219_000) - 0.5) < 1e-10);
+	});
+
+	test(`${filterType} separates the center tone from tones outside its band`, () => {
+		const display = displayProcessing();
+		display.restore({ filterType, lowerHz: 100_000, upperHz: 400_000 });
+		// Complementary edges place the center at one quarter of the sample rate.
+		const pass = filterType === "bandpass";
+		assert.ok(Math.abs(tonePower(display, 250_000) - Number(pass)) < 1e-10);
+		for (const tone of [1_000, 499_000])
+			assert.ok(Math.abs(tonePower(display, tone) - Number(!pass)) < 0.001);
+	});
+}
+
+test("a narrow notch rejects its center without attenuating nearby passband tones", () => {
+	const display = displayProcessing();
+	display.restore({ filterType: "notch", lowerHz: 249_000, upperHz: 251_000 });
+	assert.ok(tonePower(display, 250_000) < 1e-10);
+	assert.ok(tonePower(display, 240_000) > 0.98);
+	assert.ok(tonePower(display, 260_000) > 0.98);
+});
+
+test("new display filters reset after nonfinite samples and at each capture", () => {
+	for (const filterType of ["highpass", "bandpass", "notch"]) {
+		const display = displayProcessing();
+		display.restore({ filterType });
+		const input = frame([90, -100, Infinity, 4, 5, 6, NaN, 4, 5, 6]);
+		const result = samples(display.update(input));
+		const independent = samples(display.update(frame([4, 5, 6], 2)));
+		assert.equal(result[2], NaN);
+		assert.equal(result[6], NaN);
+		assert.deepEqual(result.slice(3, 6), independent);
+		assert.deepEqual(result.slice(7), independent);
+		assert.deepEqual(Array.from(input.values[0]), [
+			90,
+			-100,
+			Infinity,
+			4,
+			5,
+			6,
+			NaN,
+			4,
+			5,
+			6,
+		]);
+	}
+});
+
+test("unsafe frequencies and missing sample rates bypass with clear reasons", () => {
+	const display = displayProcessing();
+	for (const [settings, us, reason] of [
+		[{ filterType: "highpass", cutoffHz: null }, 1, /valid cutoff/i],
+		[
+			{ filterType: "bandpass", lowerHz: 1e3, upperHz: 1e3 },
+			1,
+			/lower edge.*below.*upper/i,
+		],
+		[
+			{ filterType: "notch", lowerHz: 30e3, upperHz: 20e3 },
+			1,
+			/lower edge.*below.*upper/i,
+		],
+		[
+			{ filterType: "notch", lowerHz: 30e3, upperHz: 250e3 },
+			2,
+			/Nyquist.*250 kHz/i,
+		],
+		[
+			{ filterType: "highpass", cutoffHz: 6e3 },
+			NaN,
+			/sample interval is unavailable/i,
+		],
+		[
+			{
+				filterType: "bandpass",
+				lowerHz: 100_000,
+				upperHz: 100_000.00000000001,
+			},
+			1,
+			/numerical resolution/i,
+		],
+	]) {
+		display.restore(settings);
+		const input = frame([1, 3, 2], 1, { us });
+		const result = display.update(input);
+		assert.equal(result.values[0], input.values[0]);
+		assert.match(result.summary, /bypassed/i);
+		assert.match(result.summary, reason);
+	}
+});
+
+test("saved filters survive JSON round trips and legacy booleans restore their low-pass setting", () => {
+	const display = displayProcessing();
+	for (const settings of [
+		{ filter: true, cutoffHz: 50_000 },
+		{ filter: false, cutoffHz: 50_000 },
+		{ filterType: "highpass", cutoffHz: 100_000 },
+		{ filterType: "notch", lowerHz: 100_000, upperHz: 300_000 },
+		{ filterType: "bandpass", lowerHz: null, upperHz: 300_000 },
+	]) {
+		const input = frame([1, 3, 2, 9]);
+		display.restore(settings);
+		const result = display.update(input);
+		const restored = displayProcessing();
+		restored.restore(JSON.parse(JSON.stringify(display.save())));
+		assert.deepEqual(restored.update(input), result);
+	}
+});
+
 test("rolling averages count captures, not paints or equivalent replay decodes", () => {
 	const display = displayProcessing();
 	display.restore({ mode: "average", depth: 2 });

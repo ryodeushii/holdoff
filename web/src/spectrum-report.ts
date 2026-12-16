@@ -1,4 +1,4 @@
-import type { FftWindow, Spectrum } from "./spectrum.ts";
+import { type FftWindow, type Spectrum, spectrumBinPower } from "./spectrum.ts";
 
 export interface SpectrumGate {
 	channel: string;
@@ -32,15 +32,16 @@ export function harmonicRows(result: Spectrum) {
 	}));
 }
 
+function textCell(text: string) {
+	const safe = /^\s*[=+\-@\t\r\n]/.test(text) ? `'${text}` : text;
+	return `"${safe.replaceAll('"', '""')}"`;
+}
+
 export function harmonicCsv(result: Spectrum, gate: SpectrumGate) {
 	const { channel, unit, window, start, end, us } = gate;
-	const cell = (text: string) => {
-		const safe = /^\s*[=+\-@\t\r\n]/.test(text) ? `'${text}` : text;
-		return `"${safe.replaceAll('"', '""')}"`;
-	};
-	const amplitudeUnit = cell(unit);
+	const amplitudeUnit = textCell(unit);
 	const context = [
-		cell(channel),
+		textCell(channel),
 		window,
 		gate.gate,
 		start * us,
@@ -63,4 +64,45 @@ export function harmonicCsv(result: Spectrum, gate: SpectrumGate) {
 		),
 		"",
 	].join("\n");
+}
+
+/** Exports all bins from the used FFT gate, before marker or harmonic exclusion. */
+export function spectrumCsv(result: Spectrum, gate: SpectrumGate) {
+	const { channel, unit, window, start, end, us } = gate;
+	const { binHz, volts } = result;
+	const nyquist = volts.length - 1;
+	const requested = end - start;
+	const samples = result.end - result.start;
+	const amplitudeUnit = textCell(unit);
+	const psdUnit = textCell(`(${unit})²/Hz`);
+	const asdUnit = textCell(`(${unit})/√Hz`);
+	const context = [
+		textCell(channel),
+		window,
+		gate.gate,
+		start * us,
+		end * us,
+		result.start * us,
+		result.end * us,
+		requested,
+		samples,
+		samples / requested,
+		binHz,
+		result.resolutionHz,
+		result.mainLobeHalfWidthHz,
+		result.enbwBins * binHz,
+		nyquist * binHz,
+	].join(",");
+	const lines = [
+		"bin,frequency_hz,bin_width_hz,amplitude_peak,amplitude_unit,psd,psd_unit,asd,asd_unit,channel,window,gate,gate_start_us,gate_end_us,used_start_us,used_end_us,gate_samples,samples,coverage_ratio,bin_spacing_hz,gate_resolution_hz,main_lobe_half_width_hz,enbw_hz,nyquist_hz",
+	];
+	for (let bin = 0; bin <= nyquist; ++bin) {
+		const widthHz = bin === 0 || bin === nyquist ? binHz / 2 : binHz;
+		const psd = spectrumBinPower(result, bin) / widthHz;
+		lines.push(
+			`${bin},${bin * binHz},${widthHz},${volts[bin]},${amplitudeUnit},${psd},${psdUnit},${Math.sqrt(psd)},${asdUnit},${context}`,
+		);
+	}
+	lines.push("");
+	return lines.join("\n");
 }

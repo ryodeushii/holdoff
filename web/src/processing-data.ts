@@ -21,10 +21,20 @@ export type DisplayResult = {
 };
 
 export const channelIds = [1, 2, 3, 4] as const;
+export const filterLabels = {
+	off: "Off",
+	lowpass: "IIR low-pass",
+	highpass: "IIR high-pass",
+	bandpass: "IIR band-pass",
+	notch: "IIR notch",
+} as const;
+const filterFrequencyLimits = { min: 0.001, max: 1e10 };
 export const limits = {
 	depth: { min: 2, max: 16 },
 	persistence: { min: 0, max: 16 },
-	cutoffHz: { min: 0.001, max: 1e10 },
+	cutoffHz: filterFrequencyLimits,
+	lowerHz: filterFrequencyLimits,
+	upperHz: filterFrequencyLimits,
 	deskewNs: { min: -1e9, max: 1e9 },
 	gain: { min: 0.01, max: 100 },
 	factor: { min: -1e12, max: 1e12 },
@@ -46,6 +56,14 @@ const defaultChannel = {
 type ChannelOptions = typeof defaultChannel;
 type ChannelId = (typeof channelIds)[number];
 type Mode = "raw" | "average" | "envelope";
+type FilterType = keyof typeof filterLabels;
+type FilterOptions = {
+	filterType: FilterType;
+	cutoffHz: number | null;
+	lowerHz: number | null;
+	upperHz: number | null;
+};
+type FilterSample = (sample: number) => number;
 
 function object(value: unknown): Record<string, unknown> {
 	return value && typeof value === "object" && !Array.isArray(value)
@@ -87,6 +105,24 @@ function restoreChannel(value: unknown): ChannelOptions {
 	};
 }
 
+function restoreFrequency(value: unknown, fallback: number) {
+	if (value === undefined) return fallback;
+	return within(value, filterFrequencyLimits) ? value : null;
+}
+
+function restoreFilterType(value: unknown, legacyEnabled: unknown): FilterType {
+	switch (value) {
+		case "off":
+		case "lowpass":
+		case "highpass":
+		case "bandpass":
+		case "notch":
+			return value;
+		default:
+			return value === undefined && legacyEnabled === true ? "lowpass" : "off";
+	}
+}
+
 function restoreSettings(value: unknown) {
 	const saved = object(value);
 	const options = object(saved.channels);
@@ -103,8 +139,10 @@ function restoreSettings(value: unknown) {
 			Number.isInteger(saved.persistence)
 				? numeric("persistence", saved.persistence, 0)
 				: 0,
-		filter: saved.filter === true,
-		cutoffHz: numeric("cutoffHz", saved.cutoffHz, 10_000),
+		filterType: restoreFilterType(saved.filterType, saved.filter),
+		cutoffHz: restoreFrequency(saved.cutoffHz, 10_000),
+		lowerHz: restoreFrequency(saved.lowerHz, 8_000),
+		upperHz: restoreFrequency(saved.upperHz, 12_000),
 		overlay: saved.overlay === true,
 		channels: {
 			1: restoreChannel(options["1"]),
@@ -154,16 +192,15 @@ function transform(
 	input: Float64Array,
 	options: ChannelOptions,
 	us: number,
-	alpha: number,
+	filter?: FilterSample,
 ) {
 	const { invert, deskewNs, factor, offset } = options;
-	if (!invert && !deskewNs && factor === 1 && !offset && !alpha) return input;
+	if (!invert && !deskewNs && factor === 1 && !offset && !filter) return input;
 	const output = new Float64Array(input.length);
 	const shift = deskewNs ? deskewNs / (us * 1000) : 0;
 	const whole = Math.floor(shift);
 	const fraction = shift - whole;
 	const scale = invert ? -factor : factor;
-	let state = NaN;
 	for (let i = 0; i < output.length; i++) {
 		const j = i + whole;
 		const a = input[j];
@@ -174,11 +211,7 @@ function transform(
 					? (1 - fraction) * a + fraction * b
 					: a
 				: NaN;
-		state =
-			alpha && Number.isFinite(point) && Number.isFinite(state)
-				? state + alpha * (point - state)
-				: point;
-		output[i] = state * scale + offset;
+		output[i] = (filter ? filter(point) : point) * scale + offset;
 	}
 	return output;
 }
@@ -222,6 +255,123 @@ const hz = (value: number) =>
 			? `${value / 1000} kHz`
 			: `${value} Hz`;
 
+const MIN_STABILITY_MARGIN = 32 * Number.EPSILON;
+
+function onePole(highpass: boolean, cyclesPerSample: number) {
+	const angle = Math.PI * cyclesPerSample;
+	if (highpass) {
+		// Bilinear transform of an analog high-pass, prewarped at the digital edge.
+		const g = Math.tan(angle);
+		const gain = 1 / (1 + g);
+		const step = (2 * g) / (1 + g);
+		if (Math.min(step, 2 - step) <= MIN_STABILITY_MARGIN) return;
+
+		return () => {
+			let state = NaN;
+			return (sample: number) => {
+				if (!Number.isFinite(state) || !Number.isFinite(sample)) {
+					state = sample;
+					return Number.isFinite(sample) ? 0 : sample;
+				}
+				const difference = sample - state;
+				state += step * difference;
+				return gain * difference;
+			};
+		};
+	}
+
+	// Preserve the legacy single-pole low-pass with an exact digital −3 dB edge.
+	const sine = Math.sin(angle);
+	const step = (2 * sine) / (Math.hypot(1, sine) + sine);
+	if (step <= MIN_STABILITY_MARGIN) return;
+
+	return () => {
+		let state = NaN;
+		return (sample: number) => {
+			state =
+				Number.isFinite(state) && Number.isFinite(sample)
+					? state + step * (sample - state)
+					: sample;
+			return state;
+		};
+	};
+}
+
+function twoPole(notch: boolean, lowerCycles: number, upperCycles: number) {
+	// Prewarp both edges. At either analog edge, |w₀² - w²| = bandwidth × w.
+	const low = Math.tan(Math.PI * lowerCycles);
+	const high = Math.tan(Math.PI * upperCycles);
+	const g = Math.sqrt(low * high);
+	const bandwidth = high - low;
+	const a1 = 1 / (1 + bandwidth + g * g);
+	const a2 = g * a1;
+	const a3 = g * a2;
+	// These are proportional to the three second-order Jury stability margins.
+	if (Math.min(a1, a3, bandwidth * a1) <= MIN_STABILITY_MARGIN) return;
+	const damping = bandwidth / g;
+
+	// Trapezoidal state-variable form. The two outputs share the same poles.
+	return () => {
+		let first = 0;
+		let second = NaN;
+		return (sample: number) => {
+			if (!Number.isFinite(second) || !Number.isFinite(sample)) {
+				first = 0;
+				second = sample;
+				return notch || !Number.isFinite(sample) ? sample : 0;
+			}
+			const difference = sample - second;
+			const band = a1 * first + a2 * difference;
+			const lowDelta = a2 * first + a3 * difference;
+			first = 2 * band - first;
+			second += 2 * lowDelta;
+			const passed = damping * band;
+			return notch ? sample - passed : passed;
+		};
+	};
+}
+
+function displayFilter(
+	{ filterType, cutoffHz, lowerHz, upperHz }: FilterOptions,
+	us: number,
+) {
+	if (filterType === "off") return;
+	const bypass = (reason: string) => ({
+		summary: `Display filter bypassed · ${reason}`,
+		create: undefined,
+	});
+	const pair = filterType === "bandpass" || filterType === "notch";
+	const lower = pair ? lowerHz : cutoffHz;
+	const upper = pair ? upperHz : cutoffHz;
+	if (lower === null || upper === null)
+		return bypass(
+			pair
+				? "Enter valid edges (0.001 Hz to 10 GHz)."
+				: "Enter a valid cutoff (0.001 Hz to 10 GHz).",
+		);
+	if (pair && lower >= upper)
+		return bypass("The lower edge must be below the upper edge.");
+	if (!(Number.isFinite(us) && us > 0))
+		return bypass("The sample interval is unavailable.");
+	const seconds = us * 1e-6;
+	const lo = lower * seconds;
+	const hi = upper * seconds;
+	if (hi >= 0.5) return bypass(`Stay below Nyquist (${hz(0.5 / seconds)}).`);
+	const create = pair
+		? twoPole(filterType === "notch", lo, hi)
+		: onePole(filterType === "highpass", lo);
+	if (!create)
+		return bypass(
+			"The filter frequencies exceed numerical resolution at this sample rate.",
+		);
+
+	const edges = pair ? `${hz(lower)} to ${hz(upper)}` : hz(lower);
+	return {
+		summary: `Display ${filterLabels[filterType]} · ${edges} (−3 dB)`,
+		create,
+	};
+}
+
 export function displayProcessing() {
 	let settings = restoreSettings(undefined);
 	let history: Float64Array[][] = [];
@@ -239,8 +389,7 @@ export function displayProcessing() {
 	}
 	function update(frame: DisplayFrame): DisplayResult {
 		if (last?.frame === frame) return last.result;
-		const { mode, depth, persistence, filter, cutoffHz, channels, overlay } =
-			settings;
+		const { mode, depth, persistence, channels, overlay } = settings;
 		const current = continuity(frame);
 		const previous = last && continuity(last.frame);
 		const compatible = !!(
@@ -274,12 +423,7 @@ export function displayProcessing() {
 			history = [];
 
 		const validInterval = Number.isFinite(frame.us) && frame.us > 0;
-		const normalizedCutoff = cutoffHz * frame.us * 1e-6;
-		const filtering =
-			filter && validInterval && normalizedCutoff > 0 && normalizedCutoff < 0.5;
-		// Exact digital -3 dB frequency for a single-pole IIR.
-		const sine = filtering ? Math.sin(Math.PI * normalizedCutoff) : 0;
-		const alpha = (2 * sine) / (Math.hypot(1, sine) + sine);
+		const filter = displayFilter(settings, frame.us);
 		const options = frame.channels.map(
 			(id) => channels[id as ChannelId] ?? defaultChannel,
 		);
@@ -288,13 +432,18 @@ export function displayProcessing() {
 		);
 		const units = options.map(({ unit }) => unit);
 		const transformed =
-			alpha ||
+			filter?.create ||
 			options.some(
 				({ invert, deskewNs, factor, offset }) =>
 					invert || deskewNs || factor !== 1 || offset,
 			)
 				? frame.values.map((data, c) =>
-						transform(data, options[c], validInterval ? frame.us : NaN, alpha),
+						transform(
+							data,
+							options[c],
+							validInterval ? frame.us : NaN,
+							filter?.create?.(),
+						),
 					)
 				: frame.values;
 		let values = transformed;
@@ -344,12 +493,7 @@ export function displayProcessing() {
 			summary.push(
 				`Persistence ${Math.max(0, Math.min(persistence, history.length - 1))}/${persistence}`,
 			);
-		if (filter)
-			summary.push(
-				filtering
-					? `Display IIR low-pass · ${hz(cutoffHz)}`
-					: `Display filter bypassed · ${validInterval ? "cutoff must be below Nyquist" : "sample interval unavailable"}`,
-			);
+		if (filter) summary.push(filter.summary);
 		for (let c = 0; c < options.length; c++) {
 			const { invert, deskewNs, factor, offset, gain, unit } = options[c];
 			const transforms: string[] = [];

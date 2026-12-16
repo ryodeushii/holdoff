@@ -285,12 +285,14 @@
 
 .signal-frequency-readings,
 .signal-band-power,
+.signal-density,
 .signal-spectrum-diagnostics {
 	font: 11px / 1.4 var(--mono);
 	font-variant-numeric: tabular-nums;
 }
 
 .signal-band-power,
+.signal-density,
 .signal-spectrum-diagnostics {
 	margin: 0;
 	overflow-wrap: anywhere;

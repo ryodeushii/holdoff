@@ -20,7 +20,7 @@
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
 	gap: 6px 10px;
 }
-.processing-fields label {
+.processing-fields label:not([hidden]) {
 	display: flex;
 	flex-direction: column;
 	gap: 3px;

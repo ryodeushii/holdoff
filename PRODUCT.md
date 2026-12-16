@@ -43,6 +43,7 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 - [Software events](web/src/events.ts) support two- and three-edge chains. Guard levels, holdoff and measured delays apply to samples within a record, not the hardware trigger.
 - [Reference envelopes](README.md#automated-passfail-tests) use up to 64 points to vary upper and lower margins around a recorded trace. Sessions and frozen tests preserve the margins. An observed violation outranks incomplete coverage.
 - [Pinned gates](README.md#pinned-measurements) distinguish original samples, displayed channels and math slots. Timing uses resolved cycles, not frame cadence.
+- [Analyze](README.md#workstation-controls) reports FFT noise density and retained bandwidth with optional harmonic exclusion. The digital filters operate on captured data, not the analog front end.
 
 - [Live input changes](docs/hardware.md#live-channel-changes-while-armed) were verified with the scope waiting for a trigger. [Normal diagnostics](README.md#acquisition-controls) distinguish the last observed range from the current request.
 - [Four-input native recording](docs/hardware.md#four-input-native-recording) reached 128 MiB of raw data and matched the browser recovery copy. Test slow destinations, storage pressure and interruption separately.

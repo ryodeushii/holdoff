@@ -141,6 +141,19 @@ export function fftPlan(count: number, taper: FftWindow) {
 	};
 }
 
+function binPower(amplitude: number, isNyquist: boolean) {
+	// Undo peak scaling; Nyquist was not doubled by the amplitude transform.
+	return amplitude ** 2 * (isNyquist ? 1 : 0.5);
+}
+
+/** Returns window-corrected mean square in one FFT bin. DC was removed. */
+export function spectrumBinPower(result: Spectrum, bin: number) {
+	return bin === 0
+		? 0
+		: binPower(result.volts[bin], bin === result.volts.length - 1) /
+				result.enbwBins;
+}
+
 function sumBinPower(
 	{ volts, enbwBins }: Spectrum,
 	first: number,
@@ -148,10 +161,8 @@ function sumBinPower(
 ) {
 	const nyquist = volts.length - 1;
 	let sum = 0;
-	// Undo peak scaling before applying the window's power normalization.
-	// Nyquist is not doubled by the amplitude transform; DC was removed.
 	for (let bin = Math.max(1, first); bin <= last; ++bin)
-		sum += volts[bin] ** 2 * (bin === nyquist ? 1 : 0.5);
+		sum += binPower(volts[bin], bin === nyquist);
 	return sum / enbwBins;
 }
 
@@ -173,6 +184,66 @@ export function spectrumBandPower(
 	// Sum only the selected bins so weak bands need not be recovered by
 	// subtracting nearly equal cumulative powers from stronger bands.
 	return sumBinPower(result, first, last);
+}
+
+/**
+ * Measures the inclusive AC band between two bin indices, in either order.
+ *
+ * When requested, omit bins in the peak and resolved harmonic main lobes.
+ * `bins` counts retained AC bins; `excluded` counts only omitted lobe bins.
+ * Density uses only retained bandwidth, with a half-width cell at Nyquist.
+ * Invalid indices or a band with no retained AC bins return undefined.
+ */
+export function spectrumNoise(
+	result: Spectrum,
+	firstBin: number,
+	secondBin: number,
+	excludeHarmonics: boolean,
+) {
+	const first = Math.min(firstBin, secondBin);
+	const last = Math.max(firstBin, secondBin);
+	const nyquist = result.volts.length - 1;
+	if (
+		!Number.isInteger(first) ||
+		!Number.isInteger(last) ||
+		first < 0 ||
+		last > nyquist ||
+		last === 0
+	)
+		return;
+
+	const firstAc = Math.max(1, first);
+	let next = firstAc;
+	let power = 0;
+	let excluded = 0;
+	const peak = excludeHarmonics ? result.peak : undefined;
+	if (peak) {
+		const fundamental = peak.hz / result.binHz;
+		// Include exact lobe endpoints despite round-off converting Hz to bins.
+		const guard =
+			result.mainLobeHalfWidthHz / result.binHz + 4 * Number.EPSILON * nyquist;
+		const orders = result.harmonicAmplitudes?.length ?? 1;
+		for (let order = 1; order <= orders; ++order) {
+			const center = fundamental * order;
+			const left = Math.ceil(center - guard);
+			if (left > last) break;
+			const right = Math.min(last, Math.floor(center + guard));
+			if (right < next) continue;
+			if (left > next) power += sumBinPower(result, next, left - 1);
+			excluded += right - Math.max(left, next) + 1;
+			next = right + 1;
+		}
+	}
+	const bins = last - firstAc + 1 - excluded;
+	if (!bins) return;
+	power += sumBinPower(result, next, last);
+
+	const bandwidthHz =
+		(bins - (last === nyquist && next <= last ? 0.5 : 0)) * result.binHz;
+	const rms = Math.sqrt(power);
+	const density = rms / Math.sqrt(bandwidthHz);
+	if (!Number.isFinite(density)) return;
+	return { rms, density, bandwidthHz, bins, excluded };
 }
 
 export function spectrum(

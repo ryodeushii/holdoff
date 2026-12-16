@@ -39,8 +39,12 @@ const displayFields: Record<string, string> = {
 		"Keep up to 16 earlier captures as fading trails, so occasional changes remain visible. Set 0 to turn trails off.",
 	layout:
 		"Stacked separates traces into lanes. Overlay puts them in the same plot area for direct comparison.",
-	filter:
-		"Apply a digital low-pass to the displayed inputs to reduce high-frequency content. This does not change the hardware bandwidth or recorded samples.",
+	filterType:
+		"Low-pass keeps lower frequencies. High-pass removes DC and attenuates lower frequencies. Band-pass keeps a band; notch rejects it. Only displayed inputs are filtered.",
+	lowerHz:
+		"Lower −3 dB edge of the pass or rejection band in hertz. Keep it below the upper edge.",
+	upperHz:
+		"Upper −3 dB edge in hertz. Both edges must be below half the sample rate.",
 	cutoffHz:
 		"Set the digital filter's −3 dB frequency in hertz. The filter is bypassed at or above half the sample rate.",
 	channel:
@@ -172,11 +176,19 @@ const analysisTargets: Record<string, string> = {
 		"In FFT, the vertical axis shows peak amplitude in decibels relative to one trace unit; click a bin to place the active marker. In Waterfall, read time left to right and frequency bottom to top.",
 	".signal-spectrum-diagnostics":
 		"Compares RMS inside the strongest peak's main lobe with RMS outside it. The outside reading includes distortion and leakage, not just noise.",
-	".signal-frequency select":
+	".signal-noise > summary":
+		"Measure RMS and band-averaged amplitude density. Use one marker for a bin, two for a band or neither for all AC bins.",
+	"[name=noise-mode]":
+		"Keep all AC bins or omit the estimated peak and harmonic lobes. This is not a calibrated noise floor.",
+	".signal-noise button":
+		"Export the full one-sided spectrum with density, analysis interval, window and frequency resolution.",
+	".signal-density":
+		"Density is retained RMS divided by the square root of the retained bandwidth. ENBW is the equivalent noise bandwidth of the FFT window.",
+	".signal-frequency > .signal-fields select":
 		"Choose whether M1 or M2 moves when you click the FFT plot or enter a target frequency.",
 	".signal-frequency input":
 		"Enter a target in hertz to read the nearest FFT bin. Use Up or Down to move one bin, or hold Shift to move ten.",
-	".signal-frequency button":
+	".signal-frequency > .signal-fields button":
 		"Remove both frequency markers and clear the frequency difference, band power and band RMS readings.",
 	".signal-frequency-readings > span":
 		"Marker readings show the nearest bin's frequency and peak amplitude. Δf is the absolute separation between M1 and M2.",

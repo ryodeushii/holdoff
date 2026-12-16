@@ -2,6 +2,7 @@ import {
 	channelIds,
 	type DisplayFrame,
 	displayProcessing,
+	filterLabels,
 	limits,
 	validUnit,
 } from "./processing-data.ts";
@@ -34,10 +35,21 @@ export function processing(root: HTMLElement, changed: () => void) {
 			<fieldset>
 				<legend>Display filter</legend>
 				<div class="processing-fields">
-					<label class="processing-check"><input name="filter" type="checkbox"> IIR low-pass</label>
+					<label>Filter type
+						<select name="filterType" aria-describedby="processing-filter-help">
+							${Object.entries(filterLabels)
+								.map(
+									([type, label]) =>
+										`<option value="${type}">${label}</option>`,
+								)
+								.join("")}
+						</select>
+					</label>
 					<label>Cutoff (Hz)<input name="cutoffHz" type="number" step="any" required></label>
+					<label>Lower edge (Hz)<input name="lowerHz" type="number" step="any" required></label>
+					<label>Upper edge (Hz)<input name="upperHz" type="number" step="any" required></label>
 				</div>
-				<p>Digital −3 dB cutoff. Does not change hardware bandwidth.</p>
+				<p id="processing-filter-help">The cutoff and both band edges are digital −3 dB points. Keep them below half the sample rate. Filters can shift phase and restart at each capture and after a gap. They do not change hardware bandwidth or recorded samples.</p>
 			</fieldset>
 			<fieldset>
 				<legend>Channel transform</legend>
@@ -67,15 +79,18 @@ export function processing(root: HTMLElement, changed: () => void) {
 		depth: input("depth"),
 		persistence: input("persistence"),
 		cutoffHz: input("cutoffHz"),
+		lowerHz: input("lowerHz"),
+		upperHz: input("upperHz"),
 		deskewNs: input("deskewNs"),
 		gain: input("gain"),
 		factor: input("factor"),
 		offset: input("offset"),
 	};
-	const filter = input("filter");
+	const filter = control<HTMLSelectElement>("filterType");
 	const invert = input("invert");
 	const unit = input("unit");
-	const globalNumbers = ["depth", "persistence", "cutoffHz"] as const;
+	const filterNumbers = ["cutoffHz", "lowerHz", "upperHz"] as const;
+	const globalNumbers = ["depth", "persistence", ...filterNumbers] as const;
 	const channelNumbers = ["deskewNs", "gain", "factor", "offset"] as const;
 	unit.maxLength = limits.unitLength;
 	for (const name of Object.keys(numbers) as (keyof typeof numbers)[]) {
@@ -88,12 +103,20 @@ export function processing(root: HTMLElement, changed: () => void) {
 		const settings = model.save();
 		mode.value = settings.mode;
 		layout.value = settings.overlay ? "overlay" : "stacked";
-		filter.checked = settings.filter;
+		filter.value = settings.filterType;
 		numbers.depth.disabled = settings.mode === "raw";
-		numbers.cutoffHz.disabled = !settings.filter;
+		const pair =
+			settings.filterType === "bandpass" || settings.filterType === "notch";
+		numbers.cutoffHz.disabled = pair || settings.filterType === "off";
+		numbers.lowerHz.disabled = !pair;
+		numbers.upperHz.disabled = !pair;
+		for (const name of filterNumbers) {
+			const label = numbers[name].closest("label") as HTMLLabelElement;
+			label.hidden = numbers[name].disabled;
+		}
 		const selected = settings.channels[channelIds[channel.selectedIndex]];
 		for (const name of globalNumbers)
-			numbers[name].value = String(settings[name]);
+			numbers[name].value = settings[name]?.toString() ?? "";
 		for (const name of channelNumbers)
 			numbers[name].value = String(selected[name]);
 		numbers.factor.setCustomValidity("");
@@ -142,10 +165,12 @@ export function processing(root: HTMLElement, changed: () => void) {
 			case "depth":
 			case "persistence":
 			case "cutoffHz":
+			case "lowerHz":
+			case "upperHz":
 				settings[target.name] = numbers[target.name].valueAsNumber;
 				break;
-			case "filter":
-				settings.filter = filter.checked;
+			case "filterType":
+				settings.filterType = filter.value as keyof typeof filterLabels;
 				break;
 			case "deskewNs":
 			case "gain":

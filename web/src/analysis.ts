@@ -12,12 +12,14 @@ import {
 	type Spectrum,
 	spectrum,
 	spectrumBandPower,
+	spectrumNoise,
 } from "./spectrum.ts";
 import {
 	harmonicCsv,
 	harmonicRows,
 	type SpectrumGate,
 	spectrumBinAt,
+	spectrumCsv,
 } from "./spectrum-report.ts";
 import { waterfall, waterfallSizes } from "./waterfall.ts";
 
@@ -212,6 +214,15 @@ export function createAnalysis(
  				<span></span><span></span><span></span>
  			</div>
  			<p class="signal-band-power" title="Window-power corrected. Includes both snapped marker bins and excludes DC. Leakage outside the band is not counted."></p>
+			<details class="signal-inspection signal-noise">
+				<summary>Noise and spectral density</summary>
+				<div class="signal-fields">
+					<label class="signal-field">Include<select name="noise-mode"><option value="all">All AC bins</option><option value="residual">Exclude peak and harmonics</option></select></label>
+					<button type="button" class="signal-action">Export spectrum CSV</button>
+				</div>
+				<p class="signal-density"></p>
+				<p class="signal-inspection-summary">One marker measures a single bin. Two set the band. Exclusion removes the main lobes of the dominant peak and its resolved harmonics. Other tones, distortion and leakage can remain. CSV includes all bins.</p>
+			</details>
  		</section>
  		<details class="signal-inspection signal-harmonics" hidden>
  			<summary>Harmonics</summary>
@@ -520,6 +531,14 @@ export function createAnalysis(
 	const clearMarkers = element<HTMLButtonElement>(".signal-frequency button");
 	const markerReadings = element(".signal-frequency-readings").children;
 	const bandPower = element(".signal-band-power");
+	const noise = element<HTMLDetailsElement>(".signal-noise");
+	const density = element(".signal-density");
+	const noiseMode = element<HTMLSelectElement>("[name=noise-mode]");
+	element<HTMLButtonElement>(".signal-noise button").onclick = () => {
+		if (chart && fftGate) downloadCsv(spectrumCsv(chart, fftGate), "spectrum");
+	};
+	noise.ontoggle = () => refreshMarkers();
+	noiseMode.onchange = () => refreshMarkers();
 	const diagnostics = element(".signal-spectrum-diagnostics");
 	const markers: [number?, number?] = [];
 	const harmonicsPanel = element<HTMLDetailsElement>(".signal-harmonics");
@@ -602,6 +621,34 @@ export function createAnalysis(
 		markerReadings[2].textContent =
 			first && second ? `Δf ${hz(Math.abs(second.hz - first.hz))}` : "";
 
+		if (noise.open) {
+			const full = markers[0] === undefined && markers[1] === undefined;
+			const a = full ? 0 : markers[0] === undefined ? second?.hz : first?.hz,
+				b = full ? max : markers[1] === undefined ? first?.hz : second?.hz;
+			const exclude = noiseMode.value === "residual";
+			if (a === undefined || b === undefined) {
+				density.textContent =
+					"A marker is outside the FFT range. Move it or clear both markers.";
+			} else if (a === 0 && b === 0) {
+				density.textContent = "DC was removed. Select an AC bin.";
+			} else {
+				const result = spectrumNoise(
+					chart,
+					Math.round(a / chart.binHz),
+					Math.round(b / chart.binHz),
+					exclude,
+				);
+				const band = full
+					? "Full AC band"
+					: a === b
+						? hz(a)
+						: `${hz(Math.min(a, b))}–${hz(Math.max(a, b))}`;
+				const unit = fftGate.unit;
+				density.textContent = result
+					? `${band} · ${number(result.rms)} ${unit} RMS · ${number(result.density)} ${unit}/√Hz · ${hz(result.bandwidthHz)} retained · ${result.bins} ${result.bins === 1 ? "bin" : "bins"} · ${result.excluded} excluded · ENBW ${hz(chart.enbwBins * chart.binHz)}`
+					: "No usable bins after exclusion. Widen the band or include all AC bins.";
+			}
+		}
 		if (!first || !second) {
 			bandPower.textContent =
 				"Band power and RMS: set M1 and M2 within the FFT range.";
