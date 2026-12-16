@@ -37,7 +37,7 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 
 **Voltage conversion:** [v2 nominal scale and hardware zero](docs/qualification.md#windows-conversion-audit), reversible two-point fits, inverse trigger conversion and historical replay. Check physical threshold crossings against a controlled ramp and verify nonzero levels across ADC modes and all inputs. Keep estimated-voltage labels. Do not write calibration memory.
 
-**PSU bench:** [CH3/CH4 positive DC comparison and shorted-probe checks](docs/qualification.md#shorted-probes-and-positive-dc-sweep) cover ten voltage points and all twelve zero ranges. CH1/CH2, negative polarity, resistor ratios, diode I–V and optocoupler delay under different pull-ups remain open. Record source limits and measured resistance. Do not treat a bench supply or an uncalibrated meter as a traceable standard.
+**PSU bench:** [CH3/CH4 positive DC comparison](docs/qualification.md#shorted-probes-and-positive-dc-sweep) covers ten voltage points. [Shorted-probe checks](docs/qualification.md#four-input-zero-comparison-on-v2) cover all twelve ranges on all four inputs. CH1/CH2 gain, negative polarity, resistor ratios, diode I–V and optocoupler delay under different pull-ups remain open. Record source limits and measured resistance. Do not treat a bench supply or an uncalibrated meter as a traceable standard.
 
 **Deferred:** independent gain and time calibration, matched-cable skew, a characterized filter, known generator loads and independent shutdown observation, physical video and bus qualification require equipment or fixtures. Keep native application work and deployment out of scope until separately authorized.
 

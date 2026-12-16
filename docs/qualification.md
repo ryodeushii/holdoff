@@ -149,6 +149,27 @@ In headed Chrome, records 110–121 used the production build. With both probes 
 
 All four inputs returned 4,096 samples together at 1.25 MS/s, in pairs at 500 MS/s and individually at 1 GS/s. Only CH3 and CH4 had shorted probes. CH1 and CH2 had no known reference, so this checks acquisition, not their zero or gain. A fresh Node process loaded and re-decoded 110 historical and 12 v2 session exports. All 5,070,848 sample slots, including gaps, matched the saved values. Applying nominal v2 conversion offline to both original 3.271 V endpoint captures gave 3.293 V on both channels.
 
+### Four-input zero comparison on v2
+
+The same shorted ×1 probes moved to CH1 and CH2 with the PSU off. Local records 122–145 repeat the two opposite-order passes from records 48–71, at 250 kS/s and 32,768 slots per input. `all-zero-v2.json` compares both pairs from raw bytes using `(code − 128) × V/div / 24.90234375` on valid slots only. These were separate runs, not simultaneous readings. Each cell gives mean offset / within-record AC RMS, in mV, averaged across passes.
+
+| V/div | CH1 | CH2 | CH3 | CH4 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.002 | +0.401 / 0.280 | −0.078 / 0.329 | +0.609 / 0.274 | +0.353 / 0.239 |
+| 0.005 | +0.384 / 0.297 | −0.155 / 0.369 | +0.443 / 0.294 | +0.248 / 0.260 |
+| 0.010 | +0.277 / 0.315 | −0.286 / 0.459 | +0.394 / 0.308 | +0.130 / 0.283 |
+| 0.020 | +0.118 / 0.364 | −0.333 / 0.675 | +0.270 / 0.402 | +0.038 / 0.281 |
+| 0.050 | −0.023 / 0.324 | −0.863 / 1.649 | −0.022 / 0.302 | −0.042 / 0.407 |
+| 0.100 | −0.001 / 0.100 | −0.012 / 0.309 | constant | constant |
+| 0.200 | +2.461 / 3.609 | −4.611 / 7.265 | −0.079 / 0.745 | +0.064 / 1.432 |
+| 0.500 | −0.061 / 1.413 | −10.210 / 16.862 | −0.093 / 1.363 | −0.292 / 2.401 |
+| 1 | constant | constant | constant | constant |
+| 2 | −0.064 / 2.252 | −16.538 / 32.317 | −0.811 / 7.897 | −0.947 / 8.666 |
+| 5 | −0.156 / 5.600 | −28.066 / 69.161 | −2.060 / 19.675 | −1.980 / 19.654 |
+| 10 | constant | constant | constant | constant |
+
+Constant means only code 128 was observed. At 0.5 V/div, CH2 returned only codes 126 and 128. Code 126 accounted for 11,585 of 32,748 valid samples going up and 5,068 of 32,748 going down. This is a change in code occupancy, not proof of analog noise or a defective input. Do not apply a fixed correction from these readings. The shorted-input test does not measure gain.
+
 ## Reproduce the offline analysis
 
 Use Node 24 or newer. The script uses the project's generated `web/src/profile.json`. If it is absent, use `pnpm run profile` from `web/`; the `--profile` branch emits static tables without opening USB. Run the analysis from the repository root. It opens only local files and does not request USB access.
