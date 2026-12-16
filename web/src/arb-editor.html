@@ -8,6 +8,8 @@
 			<option value="multitone">Multitone</option>
 			<option value="modulation">AM / FM</option>
 			<option value="chirp">Chirp</option>
+			<option value="pulse">Pulse train · fault injection</option>
+			<option value="uart">UART · 8N1</option>
 			<option value="csv">CSV file</option>
 			<option value="capture">Stopped selection</option>
 		</select>
@@ -77,6 +79,37 @@
 			<input type="number" data-field="chirp-end" value="24" min="0" step="any" />
 		</label>
 		<p class="arb-wide">Use cycles per table repeat (less than 2,048). A logarithmic sweep needs positive endpoints.</p>
+	</div>
+	<div class="arb-fields" data-source="pulse" hidden>
+		<label class="arb-field"><span>Pulse slots</span>
+			<input type="number" data-field="slots" min="2" max="64" value="8" />
+		</label>
+		<label class="arb-field"><span>Change pulse #</span>
+			<input type="number" data-field="pulse-index" min="1" max="64" value="4" />
+		</label>
+		<label class="arb-field arb-wide"><span>Pattern</span>
+			<select data-field="fault">
+				<option value="clean">Clean · 50% duty</option>
+				<option value="missing" selected>Missing pulse</option>
+				<option value="short">Short pulse · 1/16 slot</option>
+				<option value="runt">Runt · 40% of swing</option>
+				<option value="extra">Extra pulse · 1/16 slot</option>
+			</select>
+		</label>
+		<p class="arb-wide" data-field="pulse-rate"></p>
+	</div>
+	<div class="arb-fields" data-source="uart" hidden>
+		<label class="arb-field arb-wide"><span>Hex bytes · sent left to right</span>
+			<input type="text" data-field="uart-bytes" maxlength="96" value="55 A5 3C" spellcheck="false" autocomplete="off" />
+		</label>
+		<label class="arb-field"><span>Bit times per table</span>
+			<input type="number" data-field="uart-bits" min="12" max="256" value="48" />
+		</label>
+		<label class="arb-field"><span>Last stop bit</span>
+			<select data-field="uart-stop"><option value="high">High · normal</option><option value="low">Low · framing error</option></select>
+		</label>
+		<p class="arb-wide" data-field="uart-rate"></p>
+		<p class="arb-wide">Analog test signal, not a logic-level port. Idle high, LSB first. In Analyze, use the DC offset as threshold and After idle for the default pattern. Check voltage limits before connecting a receiver.</p>
 	</div>
 	<div class="arb-fields" data-source="csv" hidden>
 		<label class="arb-field arb-wide">

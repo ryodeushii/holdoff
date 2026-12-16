@@ -9,7 +9,12 @@ const input = { wire: channel, threshold: decimal };
 const serial = { ...input, rate: decimal };
 const polarity = /^(high|low)$/;
 export const decoderFields = {
-	uart: { uart: channel, baud: decimal, uartThreshold: decimal },
+	uart: {
+		uart: channel,
+		baud: decimal,
+		uartThreshold: decimal,
+		uartSync: /^(edge|idle)$/,
+	},
 	i2c: { scl: channel, sda: channel, i2cThreshold: decimal },
 	spi: {
 		sclk: channel,
@@ -73,7 +78,9 @@ function validConfig(value: DecoderConfig) {
 	const { settings } = value;
 	if (!settings || typeof settings !== "object" || Array.isArray(settings))
 		return false;
-	const fields = Object.entries(decoderFields[value.mode]);
+	const fields = Object.entries(decoderFields[value.mode]).filter(
+		([key]) => key !== "uartSync" || Object.hasOwn(settings, key),
+	);
 	return (
 		fields.length === Object.keys(settings).length &&
 		fields.every(([key, pattern]) => {

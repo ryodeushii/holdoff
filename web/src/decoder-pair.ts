@@ -60,6 +60,8 @@ export function decoderPair(
 	}
 	function show(config: DecoderConfig) {
 		mode.value = config.mode;
+		if (config.mode === "uart")
+			controls.uartSync.value = config.settings.uartSync ?? "edge";
 		for (const [key, value] of Object.entries(config.settings)) {
 			const control = controls[key];
 			if (

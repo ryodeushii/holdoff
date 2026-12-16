@@ -78,6 +78,7 @@ export function decodeUart(
 	threshold: number,
 	samplesPerBit: number,
 	maxRows = Infinity,
+	waitForIdle = false,
 ): Decoded[] {
 	const rows: Decoded[] = [];
 	if (samplesPerBit < 4 || !Number.isFinite(samplesPerBit)) return rows;
@@ -86,8 +87,19 @@ export function decodeUart(
 	const stopOffset = Math.floor(9.5 * samplesPerBit);
 	end = Math.min(end, rx.length);
 	let previous = level(rx, start, threshold);
+	let synced = !waitForIdle;
+	let high = previous === 1 ? 1 : 0;
 	for (let i = start + 1; i < end && rows.length < maxRows; ++i) {
 		const bit = level(rx, i, threshold);
+		if (waitForIdle && bit === -1) synced = false;
+		if (!synced) {
+			if (bit === 0 && high >= Math.ceil(frameSamples)) synced = true;
+			high = bit === 1 ? high + 1 : 0;
+			if (!synced) {
+				previous = bit;
+				continue;
+			}
+		}
 		const falling = previous === 1 && bit === 0;
 		previous = bit;
 		if (!falling) continue;
@@ -101,6 +113,8 @@ export function decodeUart(
 		if (gap < frameEnd) {
 			i = gap;
 			previous = -1;
+			synced = !waitForIdle;
+			high = 0;
 			continue;
 		}
 		let value = 0;

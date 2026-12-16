@@ -91,6 +91,15 @@ The solid trace is the measured return. Toggle **Ideal** for the dashed request 
 
 **Output safety:** **Gen Idle** means this tab is not driving the generator. It does not confirm zero volts at OUT. Stop output before leaving the page. A closed tab, browser crash or lost USB connection can leave the generator running. If interrupted or shutdown fails, disconnect USB power before changing cables. Do not rely on the browser for unattended output. Restoring the 1 kHz sine preset does not send anything.
 
+### Pulse faults and UART loopback
+
+Connect OUT directly to CH3 with no other circuit attached. In **Generator → Arbitrary**, select a source below. **Normalize & use** replaces the draft, not the output. For these checks use **Finite burst**, 1 Vpp, zero offset, zero phase and **Loopback · CH3**. Confirm the wiring and use **Send and capture**. The signal swings below ground. Do not connect this setup to a logic pin.
+
+- **Pulse train · fault injection**: choose 8 slots, pulse 4, 1000 Hz and 64 cycles. Each slot spans 125 µs. Compare Clean against Missing or Extra with **Events → Period outside limits**, CH3 rising through 0 V, 50–150 µs. Find Short using positive pulses under 15 µs. Find Runt with positive polarity, low −0.3 V and high 0 V. The modified slot repeats once per table.
+- **UART · 8N1**: use `55 A5 3C`, 48 bit times, 200 Hz and 13 cycles for 9600 baud, or 2400 Hz and 154 cycles for 115200 baud. Set **Analyze → UART** to CH3, that baud rate, 0 V and **After idle ≥10 bits**. Set Last stop bit to Low, normalize again and repeat to inject a framing error on `3C`.
+
+Baud equals table frequency times bit times per table. Each byte takes ten bits. At least two idle bits are required per table; leave ten or more spare bit times for idle synchronization. **First edge** can start on a data transition if the record begins mid-byte. **After idle** skips samples until it sees a high interval at least ten bits long, and waits again after a gap. It can omit traffic on busy lines. This option applies to Analyze, not the live event trigger. See [physical results](docs/hardware.md#pattern-loopback).
+
 ### Arbitrary waveforms
 
 Choose **Arbitrary**. Treat the source as **one repeating period**. The frequency field sets repetitions per second, not necessarily the carrier frequency. At 1 kHz a period lasts 1 ms and a tone with 10 cycles per period plays at 10 kHz.

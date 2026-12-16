@@ -54,7 +54,10 @@ export function decodeChannel(
 
 	switch (mode) {
 		case "uart": {
-			const info = "UART · 8N1, non-inverted";
+			const idle = settings.uartSync === "idle";
+			const info = idle
+				? "UART · 8N1, non-inverted · Skip until 10 high bits"
+				: "UART · 8N1, non-inverted";
 			const rx = samples(settings.uart);
 			const level = numeric(settings.uartThreshold);
 			const baud = numeric(settings.baud);
@@ -77,7 +80,7 @@ export function decodeChannel(
 				);
 			return {
 				info,
-				rows: decodeUart(rx, 0, rx.length, level, period),
+				rows: decodeUart(rx, 0, rx.length, level, period, Infinity, idle),
 				hint: "Choose a UART byte to inspect its start, data and stop samples.",
 				inspect: (row) =>
 					row.kind === "UART" ? inspectUart(rx, row, level, period) : undefined,

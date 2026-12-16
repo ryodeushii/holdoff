@@ -1,6 +1,7 @@
 import "./arb-editor.css";
 import { points, prepareWave, resample, type WaveTable } from "./arb.ts";
 import editor from "./arb-editor.html?raw";
+import { pulsePattern, uartPattern } from "./digital-pattern.ts";
 import { measure } from "./measure.ts";
 import { chirp, formula, modulation, multitone, noise } from "./recipes.ts";
 import { type Frame, load } from "./record.ts";
@@ -123,6 +124,16 @@ export function arbEditor(
 		const hz = Number(root.dataset.replayHz);
 		const known = Number.isFinite(hz) && hz > 0;
 		replay.textContent = known ? hzText(hz) : "Set Generator frequency";
+		if (candidate && source.value === "uart")
+			field("uart-rate").textContent = known
+				? `${count(hz * numeric("uart-bits"))} baud · table rate × bit times. Spare bits stay idle.`
+				: "Set Generator frequency to calculate baud.";
+		if (candidate && source.value === "pulse") {
+			const rate = hz * numeric("slots");
+			field("pulse-rate").textContent = known
+				? `${hzText(rate)} slot rate · ${format(1e6 / rate)} µs per slot. Pulse numbering starts at 1.`
+				: "Set Generator frequency to calculate slot width.";
+		}
 		replayed.hidden = !known || originalCycles === undefined;
 		if (known && originalCycles !== undefined)
 			signalHz.textContent = hzText(hz * originalCycles);
@@ -181,9 +192,9 @@ export function arbEditor(
 				originalHz.textContent = `${hzText(estimatedHz)} · ${format(originalCycles)} cycles/table`;
 			}
 		}
-		updateReplay();
 		stats.hidden = false;
 		if (low === high) {
+			updateReplay();
 			statusText(
 				"A constant source cannot be normalized. Choose a varying signal.",
 				true,
@@ -192,6 +203,7 @@ export function arbEditor(
 		}
 		statusText("Source only. Normalize to replace the draft waveform.");
 		candidate = wave;
+		updateReplay();
 		use.disabled = false;
 	}
 
@@ -231,6 +243,18 @@ export function arbEditor(
 					samples: chirp(numeric("chirp-start"), numeric("chirp-end"), log),
 				};
 			}
+			case "pulse":
+				return pulsePattern(
+					numeric("slots"),
+					numeric("pulse-index"),
+					field<HTMLSelectElement>("fault").value,
+				);
+			case "uart":
+				return uartPattern(
+					input("uart-bytes").value,
+					numeric("uart-bits"),
+					field<HTMLSelectElement>("uart-stop").value === "low",
+				);
 			case "csv":
 				if (csv)
 					return "frame" in csv ? channelSource(csv.frame, csvChannel) : csv;
@@ -253,6 +277,8 @@ export function arbEditor(
 		candidate = undefined;
 		use.disabled = true;
 		stats.hidden = true;
+		field("uart-rate").textContent = "";
+		field("pulse-rate").textContent = "";
 		statusText();
 		for (const panel of panels)
 			panel.hidden = source.value !== panel.dataset.source;

@@ -123,6 +123,37 @@ On V1.00/E005 in headed Chromium with generator output off, CH3 and CH4 at 4,096
 
 The scope was released after each run. History retained the elapsed time and reason, including the empty Normal run. The 1 MiB recording reopened at frame 1. Its CH3 period scan reported 128 unresolved estimates and no numerical periods; keyboard navigation opened frame 128. These elapsed times include setup and waiting, not just recorded samples. They do not establish deadline precision during OS suspension or sustained storage pressure.
 
+### Channel count and depth matrix
+
+V1.00/E005, headed Chrome, CH4 compensation signal, Normal rising through 0.5 V. Channels were added in descending order from CH4. Each cell reports displayed acquisitions/s over 31–34 frames, with zero reported display skips. These are short, host-specific delivery measurements, not continuous sampling rates.
+
+| Inputs | 4096 points at 1.25 MS/s | Maximum points/input at 50 MS/s | Maximum-depth frames/s | Fastest tested at 4096 points | Fast frames/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 32.4 | 65,536 | 29.3 | 1 GS/s | 30.2 |
+| 2 | 31.2 | 32,768 | 28.7 | 500 MS/s | 30.6 |
+| 3 | 30.0 | 16,384 | 29.3 | 250 MS/s | 31.2 |
+| 4 | 29.9 | 16,384 | 29.2 | 250 MS/s | 31.3 |
+
+At four inputs and maximum depth, 303 captures cycled through a 1 MiB raw history cap. At each 50-frame checkpoint through frame 300, History held 16 frames and the page had 2969 DOM elements. The three 100-frame windows delivered 29.0, 28.9 and 28.4 frames/s with zero display skips. The 128 MiB preference was restored. This exercises repeated eviction, not long-term memory use or overnight stability. No change to USB pacing was justified.
+
+### Edge repeatability and limiter reversal
+
+At 1 GS/s, 4096 points on CH4, 0.5 V threshold, the first 12 records for each edge and each of 10/25/50/75/90% pre-trigger had a measurable crossing. Rising crossings were 224–238 ns before nominal T and falling crossings 221–237 ns before it. With CH3 and CH4 at 1.25 MS/s and 50%, the 24 measurements were 3.39–6.94 µs early, 999.6–1000.0 Hz and 50.0% duty at display precision. This is placement within returned records, not a count of lost triggers between records.
+
+At 1 GS/s, CH4 rising at 50% pre-trigger, five records per setting gave median 10–90% rise times of 273.1 ns (limiter off), 274.9 ns (on), 275.1 ns (off again). Thresholds used the mean of samples 50–549 and the 500 samples ending 50 samples before the record end, with linear interpolation. The compensation edge is too slow to resolve a 20 MHz cutoff. This does not show that the limiter is ineffective.
+
+### Pattern loopback
+
+OUT directly to CH3, finite bursts at zero offset and phase. Each accepted capture triggered, contained raw CH3 data and passed the app's post-stop idle check. The initial input-only measurement already showed a 1 kHz signal on CH3 even though the tab reported idle. Tab state is not a measurement of output.
+
+Ten functional checks used 64 ms requests. At 1 kHz and 1 Vpp the measured sine, square and triangle spans were 1.043, 1.085 and 1.027 Vpp; RMS was 0.353, 0.512 and 0.286 V. At 0.25 and 0.5 Vpp the sine spans were 0.255 and 0.509 Vpp. At 5, 10, 100, 500 and 1000 kHz, requested 1 Vpp sine spans were 1.043, 1.035, 1.035, 1.060 and 1.052 Vpp. All ten were within 1% in indicated frequency, 12% in span and 0.04 times requested Vpp in RMS relative to ideal. These broad smoke checks do not calibrate either instrument or prove full burst length.
+
+The [pulse recipe](../README.md#pulse-faults-and-uart-loopback) at 1 kHz, 8 slots and 1 Vpp gave a 124.8–125.6 µs clean period at 0 V. Events found no period violation on the control, 250.4 µs for a missing pulse, 31.2 µs for an extra pulse, a short positive pulse under 15 µs and a runt between −0.3 and 0 V. The runt disappeared at 0 V but crossed −0.3 V, distinguishing it from a missing pulse.
+
+The first 32-bit UART tables started decoding inside data on some captures. At 9600 baud the first falling edge was only 0.27 bit times from the record start. With 48 bit times and idle synchronization, the physical loopback decoded three consecutive `55 A5 3C` groups at each of 9600 and 115200 baud. With the last stop bit driven low at 115200, all three complete `3C` rows showed framing errors, with none on the other eight bytes. Saving and reopening the session restored the idle setting and those three errors. This verifies the analog loopback, not a logic-level transmitter or external bus.
+
+Local run `captures/bench-1797431022708` holds the matrix, timing and limiter summaries, endurance checkpoints, loopback records and pattern sessions. These local files are not prerequisites for using the generator.
+
 ### Live verdicts versus replay
 
 In headed Chrome on V1.00, Auto on CH4 rising at 0.5 V captured CH3 and CH4 at 0.8 µs per sample, 4096 samples per input. The existing CH3 signal measured 1 kHz. No generator settings were changed for this check.

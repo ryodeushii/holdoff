@@ -428,6 +428,16 @@ export function createAnalysis(
 	const uartThreshold = numeric("1.65");
 	uartThreshold.title = "In the RX trace's units.";
 	field(uartFields, "Threshold", uartThreshold);
+	const uartSync = optionList(
+		[
+			["First edge", "edge"],
+			["After idle ≥10 bits", "idle"],
+		],
+		"edge",
+	);
+	uartSync.title =
+		"A capture can start in a data byte. Wait for 10 high bit times before decoding each uninterrupted segment. Earlier bytes are omitted.";
+	field(uartFields, "Start", uartSync);
 	const scl = channel(i2cFields, "SCL", 0);
 	const sda = channel(i2cFields, "SDA", 1);
 	const i2cThreshold = numeric("1.65");
@@ -471,6 +481,7 @@ export function createAnalysis(
 		uart,
 		baud,
 		uartThreshold,
+		uartSync,
 		scl,
 		sda,
 		i2cThreshold,
@@ -1203,6 +1214,7 @@ export function createAnalysis(
 				const restored = new Map<HTMLElement, string>();
 				if (pending) {
 					pair.restore(pending);
+					uartSync.value = "edge";
 					for (const [name, value] of Object.entries(pending.settings)) {
 						const field = controls[name];
 						restored.set(field, value);

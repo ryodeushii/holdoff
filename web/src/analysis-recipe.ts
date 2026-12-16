@@ -113,7 +113,13 @@ function validDecoderConfig(value: Record<string, unknown>) {
 	return (
 		typeof mode === "string" &&
 		Object.hasOwn(decoderFields, mode) &&
-		fields(settings, Object.keys(decoderFields[mode as DecoderView["mode"]]))
+		fields(
+			settings,
+			Object.keys(decoderFields[mode as DecoderView["mode"]]).filter(
+				(key) => key !== "uartSync",
+			),
+			mode === "uart" ? ["uartSync"] : [],
+		)
 	);
 }
 

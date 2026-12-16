@@ -33,7 +33,9 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 7. **Recording reliability — implemented.** One frame write in flight, slow-write warning, committed counts on interruption, longest write and USB interval, freeze/pagehide stop. [Recovery checks](docs/hardware.md#recording-pressure-and-recovery) cover simulated storage faults and a physical mid-run reload. Real OS suspension and full-volume tests remain unverified.
 8. **Daily interaction — checked.** [Tool search and keyboard navigation](README.md#workstation-controls) include time and voltage cursors. [Live layout checks](docs/hardware.md#live-layout-and-touch) cover Bench, Measurements, selections and Compare. Physical Android testing remains open.
 
-**Available bench work:** measure acquisition throughput and memory, trigger behavior, four-input operation and live display stability. Recheck CH3 loopback frequency and voltage ranges only after explicit approval to enable output. Replay public protocol captures separately from analog qualification.
+**Bench status:** [Acquisition matrix](docs/hardware.md#channel-count-and-depth-matrix), edge repeatability, limiter reversal, four-channel history eviction and [finite CH3 loopback](docs/hardware.md#pattern-loopback) checked. Generator includes pulse faults and UART 8N1, with idle synchronization in Analyze. Longer endurance and independent calibration remain open. Obtain approval before further output runs.
+
+**Next, PSU bench:** with output off and wiring reviewed, compare DC levels across inputs and ranges against the multimeter. Then check resistor ratios, diode I–V and optocoupler delay under different pull-ups. Record source limits and measured resistance. Do not treat a bench supply or an uncalibrated meter as a traceable standard.
 
 **Deferred:** independent gain and time calibration, matched-cable skew, a characterized filter, known generator loads and independent shutdown observation, physical video and bus qualification require equipment or fixtures. Keep native application work and deployment out of scope until separately authorized.
 
@@ -49,7 +51,7 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 - [Four-input native recording](docs/hardware.md#four-input-native-recording) reached 128 MiB of raw data and matched the browser recovery copy. Use a disposable volume for real storage exhaustion; do not fill the workstation disk.
 - Keep exact cursor entry visible on small screens. Repeat geometry checks when changing the toolbars, dock or measurement columns.
 - [Bench evidence](docs/qualification.md) separates converter mismatch, loopback and cable effects from independent calibration. Do not apply a global lane or delay correction.
-- [Real bus traces](docs/protocol-validation.md) cover UART, SPI, I²C and Classic CAN software decoding. Hantek analog acquisition of those buses remains a separate qualification step.
+- [Real bus traces](docs/protocol-validation.md) cover UART, SPI, I²C and Classic CAN software decoding. CH3 now has physical UART loopback evidence. External bus levels, wiring and conformance remain separate checks.
 
 ### Offline workstation capabilities
 

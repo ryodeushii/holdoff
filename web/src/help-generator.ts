@@ -190,6 +190,17 @@ const helpById: Record<string, string> = {
 };
 
 const arbHelp: Record<string, string> = {
+	"uart-bytes":
+		"Use space-separated hexadecimal bytes. Each takes ten bit times plus two idle bits shared by the table.",
+	"uart-bits":
+		"Multiply by table frequency to get baud. For 115200 baud use 48 bit times at 2400 Hz.",
+	"uart-stop":
+		"Drive the last stop bit low to test framing error detection. Earlier bytes keep valid stops.",
+	slots: "Each slot normally contains one high half followed by one low half.",
+	"pulse-index":
+		"Count from 1 at the start of the repeating table, before any phase adjustment.",
+	fault:
+		"Modify one slot per table. Choose Clean for a control capture without a fault.",
 	source:
 		"Build a repeating table from a recipe, a CSV file or a stopped capture. Inspecting a source does not replace the draft table.",
 	expression:
