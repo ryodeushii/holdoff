@@ -71,7 +71,8 @@ function levels(
 		max = Math.max(max, v);
 		count++;
 	}
-	if (count < 4 || !(max - min > swing) || !Number.isFinite(max - min)) return;
+	if (count < 4 || !(max - min > swing) || !Number.isFinite(max - min))
+		return { count };
 	const bins = 128;
 	const counts = new Uint32Array(bins);
 	const means = new Float64Array(bins);
@@ -95,7 +96,10 @@ function levels(
 	const low = atRank(Math.floor(count * 0.05));
 	const high = atRank(count - 1 - Math.floor(count * 0.05));
 	const span = high - low;
-	if (span > swing && Number.isFinite(span)) return { low, high };
+	return {
+		count,
+		level: span > swing && Number.isFinite(span) ? { low, high } : undefined,
+	};
 }
 
 function edges(
@@ -155,6 +159,59 @@ function edges(
 	return result;
 }
 
+function detectTiming(frame: Frame, index: number, start: number, end: number) {
+	const values = frame.values[index];
+	const { count, level } = levels(
+		values,
+		start,
+		end,
+		frame.raw ? frame.ranges[index] / 4 : 0,
+	);
+	return {
+		count,
+		level,
+		transitions: level
+			? edges(values, start, end, level.low, level.high)
+			: undefined,
+	};
+}
+
+function cycleHighWidth(first: Edge | undefined, fall: Edge, last: Edge) {
+	if (first?.from !== last.from) return;
+	const width = fall.mid - first.mid;
+	if (width >= 2 && last.mid - fall.mid >= 2) return width;
+}
+
+// Emit rising-to-rising candidates without treating a gap as a measured cycle.
+export function observeLabCycles(
+	frame: Frame,
+	index: number,
+	start: number,
+	end: number,
+	observe: (
+		first: number,
+		last: number,
+		highWidth: number | undefined,
+		gap: boolean,
+	) => void,
+) {
+	const { count, transitions } = detectTiming(frame, index, start, end);
+	if (!transitions) return { count, hasLevels: false };
+	let first: Edge | undefined;
+	for (const [i, edge] of transitions.entries()) {
+		if (!edge.rise) continue;
+		if (first) {
+			const gap = first.from !== edge.from;
+			const highWidth = gap
+				? undefined
+				: cycleHighWidth(first, transitions[i - 1], edge);
+			observe(first.mid, edge.mid, highWidth, gap);
+		}
+		first = edge;
+	}
+	return { count, hasLevels: true };
+}
+
 class Summary {
 	count = 0;
 	mean = 0;
@@ -182,14 +239,8 @@ function timing(frame: Frame, channel: number, start: number, end: number) {
 	const index = frame.channels.indexOf(channel);
 	const values = frame.values[index];
 	if (!values) return;
-	const level = levels(
-		values,
-		start,
-		end,
-		frame.raw ? frame.ranges[index] / 4 : 0,
-	);
-	if (!level) return;
-	const transitions = edges(values, start, end, level.low, level.high);
+	const { level, transitions } = detectTiming(frame, index, start, end);
+	if (!level || !transitions) return;
 	const rise = new Summary();
 	const fall = new Summary();
 	const high = new Summary();
@@ -227,9 +278,8 @@ function timing(frame: Frame, channel: number, start: number, end: number) {
 
 		if (!edge.rise) continue;
 		const first = transitions[i - 2];
-		if (first?.from !== edge.from) continue;
-		const highWidth = previous.mid - first.mid;
-		if (highWidth < 2) continue;
+		const highWidth = cycleHighWidth(first, previous, edge);
+		if (highWidth === undefined) continue;
 		const duration = edge.mid - first.mid;
 		period.add(duration);
 		duty.add(highWidth / duration);

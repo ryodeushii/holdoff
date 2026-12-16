@@ -189,6 +189,22 @@ const byId: Record<string, string> = {
 };
 
 const labFields: Record<string, string> = {
+	"pin-metric":
+		"Period and duty average resolved cycles. RMS uses all finite input voltages in the pinned interval.",
+	"pin-range":
+		"Save this input and the selected sample range, or the current measurement range if nothing is selected. Pin up to eight gates.",
+	"gates-csv":
+		"Save all pinned measurements and interval evidence from this frame, including unresolved intervals, regardless of sorting or pagination.",
+	"gate-focus":
+		"Select the saved range on the waveform and inspect its cycle distribution. This does not move any saved gate.",
+	"gate-remove":
+		"Remove this measurement, leaving samples and pinned notes unchanged.",
+	"cycle-order":
+		"Sort individual intervals or isolate unresolved observations. The histogram always includes all resolved cycles in this gate.",
+	"cycle-link":
+		"Select these original samples. Crossing interpolation can make the measured duration differ from the selected sample span.",
+	"cycles-back": "Show the preceding group of observations.",
+	"cycles-more": "Show the next group of observations.",
 	input:
 		"Choose which captured input to measure. The Lab uses original voltages, not display filters or offsets.",
 	reference:
@@ -427,6 +443,8 @@ export function labHelp(e: HTMLElement): string | undefined {
 	const panel = e.parentElement;
 	if (!panel) return undefined;
 	switch (panel.dataset.lab) {
+		case "gates":
+			return "Measure independent sample ranges on the current record. Cycle counts are separate from frame statistics.";
 		case "switching":
 			return "Measure delays and transitions between two captured inputs and check that the output reaches its expected logic levels.";
 		case "statistics":

@@ -39,6 +39,7 @@ export function selectedView(frame: Frame, view: View, visible: Frame): View {
 		span,
 		cursor,
 		region,
+		gates: view.gates,
 		math: "",
 		shifts: view.shifts.map((_, i) =>
 			i < visible.channels.length

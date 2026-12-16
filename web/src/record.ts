@@ -2,6 +2,7 @@ import { type Annotation, validNotes } from "./annotations.ts";
 import { durationMs, type Generator } from "./burst.ts";
 import type { ComparisonSettings } from "./compare-data.ts";
 import { type DecoderView, validDecoder } from "./decoder-view.ts";
+import type { MeasurementGate } from "./gate-data.ts";
 import {
 	type Divisions,
 	type MathLabel,
@@ -59,6 +60,7 @@ export interface View {
 	span: number;
 	cursor: number;
 	region?: { start: number; end: number };
+	gates?: MeasurementGate[];
 	voltage?: {
 		channel: number | MathLabel;
 		y1: number;
@@ -128,6 +130,29 @@ function channelIds(ids: number[]) {
 		ids.every(
 			(n, i) =>
 				Number.isInteger(n) && n >= 1 && n <= 4 && (!i || n > ids[i - 1]),
+		)
+	);
+}
+function validGates(gates: MeasurementGate[], size: number) {
+	return (
+		Array.isArray(gates) &&
+		gates.length <= 8 &&
+		gates.every(
+			(gate) =>
+				gate &&
+				typeof gate === "object" &&
+				Number.isInteger(gate.channel) &&
+				gate.channel >= 1 &&
+				gate.channel <= 4 &&
+				Number.isInteger(gate.start) &&
+				Number.isInteger(gate.end) &&
+				gate.start >= 0 &&
+				gate.start < gate.end &&
+				gate.end <= size &&
+				(gate.metric === "period" ||
+					gate.metric === "duty" ||
+					gate.metric === "rms") &&
+				Object.keys(gate).length === 4,
 		)
 	);
 }
@@ -297,6 +322,8 @@ function unpack(s: ReturnType<typeof JSON.parse>, name: string): Frame {
 			throw invalid;
 		if (view.decoder !== undefined && !validDecoder(view.decoder))
 			throw Error("Invalid session decoder settings.");
+		if (view.gates !== undefined && !validGates(view.gates, size))
+			throw Error("Invalid session measurement gates.");
 		const activeMath = new Set<string>();
 		if (view.math) activeMath.add("M");
 		if (view.extraMath?.[0]) activeMath.add("M2");

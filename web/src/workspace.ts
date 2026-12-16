@@ -1038,6 +1038,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 	if (changed || reset) {
 		processor.reset();
 		advanced.reset();
+		advanced.gates.restore(view?.gates);
 		units = [];
 		if (view) processor.restore(view.processing);
 		analysis.restore(view?.decoder);
@@ -1099,6 +1100,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 export function snapshot(includeReference = false): View {
 	return {
 		decoder: analysis.decoder(document.body.dataset.mode === "analysis"),
+		gates: advanced.gates.snapshot(),
 		xy: data.length >= 2 ? [xSource.value, ySource.value] : undefined,
 		first,
 		span,

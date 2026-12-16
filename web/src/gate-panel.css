@@ -1,0 +1,94 @@
+.gate-list {
+	container-type: inline-size;
+	margin: 8px 0;
+}
+.gate-list > div {
+	display: grid;
+	grid-template-columns: minmax(226px, 1fr) 15ch minmax(210px, 2fr) auto;
+	align-items: center;
+	gap: 4px 12px;
+	padding: 4px 0;
+	border-top: 1px solid var(--edge);
+}
+.gate-list span,
+.gate-list small,
+.gate-cycles button,
+.gate-detail :where(.lab-toolbar) span {
+	font: 12px var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+.gate-list small {
+	color: var(--muted);
+	overflow-wrap: anywhere;
+	font-size: 11px;
+}
+.gate-list span {
+	text-align: right;
+}
+.gate-list button:first-child {
+	text-align: left;
+	white-space: normal;
+}
+.gate-list button[aria-pressed="true"] {
+	color: var(--c3);
+	border-color: var(--c3);
+}
+.gate-detail {
+	display: grid;
+	grid-template-columns: minmax(210px, 320px) minmax(0, 1fr);
+	gap: 10px;
+	align-items: start;
+	max-width: 970px;
+}
+.gate-detail figure[hidden] + div {
+	grid-column: 1 / -1;
+}
+.gate-detail .lab-toolbar {
+	gap: 4px 6px;
+}
+.gate-cycles {
+	max-height: 174px;
+	overflow: auto;
+	scrollbar-gutter: stable;
+	margin-top: 6px;
+}
+.gate-cycles button[data-lab] {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	min-height: 32px;
+	text-align: left;
+	background: transparent;
+	border: 0;
+	border-top: 1px solid var(--edge);
+	border-radius: 0;
+	white-space: normal;
+}
+.gate-cycles span:last-child {
+	color: var(--c4);
+	text-align: right;
+}
+[data-lab="gates"] {
+	container-type: inline-size;
+}
+@container (max-width: 630px) {
+	.gate-list > div {
+		grid-template-columns: 1fr auto;
+	}
+	.gate-list small {
+		grid-column: 1;
+	}
+	.gate-detail {
+		grid-template-columns: 1fr;
+	}
+	.gate-detail figure {
+		max-width: 360px;
+	}
+}
+@media (pointer: coarse) {
+	.gate-cycles button[data-lab] {
+		min-height: 42px;
+	}
+}

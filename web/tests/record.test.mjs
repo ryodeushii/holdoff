@@ -42,12 +42,14 @@ test("input edits hide disabled channels before the next trigger and preserve th
 	assert.equal(three.raw, undefined);
 	assert.equal(three.trigger, undefined);
 	assert.equal(three.triggered, null);
-	const subset = selectedView(frame, view, three);
+	const gates = [{ channel: 4, metric: "rms", start: 20, end: 300 }];
+	const subset = selectedView(frame, { ...view, gates }, three);
 	assert.equal(subset.voltage, undefined);
 	assert.equal(subset.math, "");
 	assert.deepEqual(subset.region, view.region);
 	const saved = load(serialize(three, subset), "subset.json");
 	assert.deepEqual(saved.frame.channels, [3]);
+	assert.deepEqual(saved.view.gates, gates);
 	const four = only(4);
 	assert.equal(four.trigger, frame.trigger);
 	assert.equal(four.values[0], frame.values[1]);
@@ -217,6 +219,58 @@ test("session preserves applied pulse settings, clock quality and calibrated sca
 		assert.throws(
 			() => load(serialize({ ...frame, ...patch }, view), "bad.json"),
 			/metadata/,
+		);
+	}
+});
+test("sessions preserve up to eight gates in original sample coordinates", () => {
+	const frame = demo();
+	const gates = [
+		{ channel: 3, start: 0, end: 800, metric: "period" },
+		{ channel: 4, start: 900, end: 2300, metric: "duty" },
+		{ channel: 1, start: 2600, end: 4096, metric: "rms" },
+		{ channel: 2, start: 4095, end: 4096, metric: "rms" },
+		{ channel: 3, start: 2300, end: 4096, metric: "period" },
+		{ channel: 4, start: 100, end: 4000, metric: "duty" },
+		{ channel: 4, start: 50, end: 800, metric: "rms" },
+		{ channel: 3, start: 700, end: 1000, metric: "period" },
+	];
+	const zoomed = { ...view, first: 90, span: 40, gates };
+	assert.deepEqual(load(serialize(frame, zoomed), "gates.json").view, zoomed);
+});
+test("older sessions without a gate list still open", () => {
+	const frame = demo();
+	assert.deepEqual(load(serialize(frame, view), "old.json").view, view);
+	const empty = { ...view, gates: [] };
+	assert.deepEqual(load(serialize(frame, empty), "empty.json").view, empty);
+});
+test("sessions reject malformed or out-of-bounds gates", () => {
+	const saved = JSON.parse(serialize(demo(), view));
+	const gate = { channel: 3, start: 0, end: 4096, metric: "period" };
+	for (const gates of [
+		null,
+		gate,
+		[null],
+		[{ ...gate, channel: 0 }],
+		[{ ...gate, channel: 5 }],
+		[{ ...gate, channel: 2.5 }],
+		[{ ...gate, start: -1 }],
+		[{ ...gate, start: 0.5 }],
+		[{ ...gate, start: "0" }],
+		[{ ...gate, end: null }],
+		[{ ...gate, end: 1.5 }],
+		[{ ...gate, end: 4097 }],
+		[{ ...gate, start: 5, end: 5 }],
+		[{ ...gate, start: 5, end: 4 }],
+		[{ ...gate, metric: undefined }],
+		[{ ...gate, metric: "frequency" }],
+		[{ ...gate, label: "unknown field" }],
+		Array(9).fill(gate),
+	]) {
+		saved.view.gates = gates;
+		assert.throws(
+			() => load(JSON.stringify(saved), "invalid.json"),
+			/measurement gates/,
+			JSON.stringify(gates),
 		);
 	}
 });

@@ -23,6 +23,7 @@ import {
 import type { Frame } from "./record.ts";
 import "./lab.css";
 import { auditPanel } from "./audit-panel.ts";
+import { gatePanel } from "./gate-panel.ts";
 import { switchingLab } from "./switching-lab.ts";
 
 const method = [
@@ -126,6 +127,15 @@ function plotStats(
 		`${summary.count} resolved frames; ${points.length - summary.count} unresolved. Range ${fmt(min)} to ${fmt(max)} ${unit}. Horizontal axis: ${timeAxis}.`,
 		axes([first, last], [min, max], timeAxis, unit) + dots + marks,
 	);
+	plotDistribution(distribution, values, unit, "Frames");
+}
+
+function plotDistribution(
+	distribution: HTMLElement,
+	values: number[],
+	unit: string,
+	population: "Frames" | "Cycles",
+) {
 	const bins = histogram(values);
 	if (!bins) return;
 	const peak = Math.max(...bins.counts);
@@ -139,12 +149,12 @@ function plotStats(
 		.join("");
 	chart(
 		distribution,
-		`${summary.count} observations in ${bins.counts.length} bins; range ${fmt(bins.min)} to ${fmt(bins.max)} ${unit}. Counts: ${bins.counts.join(", ")}.`,
-		axes([bins.min, bins.max], [0, peak], `Value (${unit})`, "Frames") + bars,
+		`${population}: ${values.length} observations in ${bins.counts.length} bins; range ${fmt(bins.min)} to ${fmt(bins.max)} ${unit}. Counts: ${bins.counts.join(", ")}.`,
+		axes([bins.min, bins.max], [0, peak], `Value (${unit})`, population) + bars,
 	);
 }
 
-function download(text: string, kind: "txt" | "csv") {
+function download(text: string, kind: "txt" | "csv", name = "measurements") {
 	const a = document.createElement("a");
 	a.href = URL.createObjectURL(
 		new Blob([text], {
@@ -152,7 +162,7 @@ function download(text: string, kind: "txt" | "csv") {
 				kind === "csv" ? "text/csv;charset=utf-8" : "text/plain;charset=utf-8",
 		}),
 	);
-	a.download = `hantek-measurements.${kind}`;
+	a.download = `hantek-${name}.${kind}`;
 	a.click();
 	setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -218,6 +228,7 @@ export function lab(
 					`<div><dt><button type="button" data-trend="${key}" data-lab-unavailable="${noCaptureHelp}">${title} <span>(${unit})</span></button></dt><dd data-reading="${key}"><span>—</span><small></small></dd></div>`,
 			)
 			.join("")}</dl>
+		<details data-lab="gates"></details>
 		<details data-lab="switching"></details>
 		<details data-lab="statistics">
 			<summary>Frame statistics</summary>
@@ -283,6 +294,12 @@ export function lab(
 	const reference = node<HTMLSelectElement>("reference");
 	const statistic = node<HTMLSelectElement>("metric");
 	const stats = new FrameStats();
+	const gates = gatePanel(
+		node<HTMLDetailsElement>("gates"),
+		select,
+		(host, values, unit) => plotDistribution(host, values, unit, "Cycles"),
+		(text) => download(text, "csv", "gates"),
+	);
 	const switching = switchingLab(node<HTMLDetailsElement>("switching"));
 	const statisticPanel = node<HTMLDetailsElement>("statistics");
 	const statsNote = node("stats-note");
@@ -573,6 +590,7 @@ export function lab(
 		const missing: LabUnavailable = {};
 		const current = measureLab(frame, start, end, channel, ref, missing);
 		view = { frame, start, end, channel, reference: ref, readings: current };
+		gates.update(view);
 		if (!force) switching.update(frame, start, end);
 		const { setup, time } = captureContext(frame);
 		const scope = JSON.stringify([
@@ -726,6 +744,7 @@ export function lab(
 
 	return {
 		bindAudit: audit.bind,
+		gates,
 		testDraft: () => ({
 			spec: audit.draft(),
 			settings: view?.frame.acquisition?.settings,

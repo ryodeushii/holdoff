@@ -252,6 +252,13 @@ New hardware sessions include `acquisition.settings` (applied input ranges, prob
 4. Choose **First failure** to open the corresponding frame or **Save test CSV** for the full result log. A violation takes precedence over missing evidence. Without a violation, a gap in required data or an unresolved measurement gives an incomplete result. A pass covers the checked samples only, never the intervals between captures.
 5. To recover after interruption, replay the **Automated test** entry in History, choose **Use recorded test**, then **Test history**. This reconstructs the log from the committed raw frames. Loading a definition or opening a recording never starts acquisition.
 
+### Pinned measurements
+
+1. Select the first burst on the waveform. Open **Measurements → Pinned measurements · Cycle evidence**, choose the input above the readings and select **Period → Pin range**. Without a selection, the current measurement range is used.
+2. Select another burst, choose **RMS** and pin it. Up to eight measurements keep their own input and sample range. Zoom, cursor changes and display filters do not move them. **Save → Session** keeps the gates and the captured inputs. A gate on an absent input cannot produce a reading.
+3. Choose a pinned row to reselect that range. Period and positive duty use the mean of resolved rising-to-rising cycles in this frame. Sort cycles by value or isolate unresolved intervals. Select an interval to locate it on the waveform. The histogram excludes unresolved intervals and is separate from **Frame statistics**. RMS uses finite voltage samples only; check the sample coverage.
+4. **Export gates CSV** includes all gates and their evidence, regardless of sorting or pagination. Sample ranges include the first sample and exclude the end. Timing uses interpolated crossings, so durations can differ from the integer range length. A gap between rising edges marks one unresolved interval, not a count of lost cycles.
+
 ### Shared decoder timeline
 
 In **Analyze**, choose a protocol and set up decoder A. **+ Decoder B** copies A. Select a different protocol or change inputs, rate or threshold for B. The highlighted slot is the one you’re editing. **Show** filters the results without changing the editor.
