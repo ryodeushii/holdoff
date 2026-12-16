@@ -246,6 +246,8 @@ export function editor(apply: (s: Settings) => void) {
 		for (const [i, row] of rows.entries())
 			alternateSource.options[i + 1].disabled =
 				!row.enabled.checked || i === source.selectedIndex;
+		if (alternateSource.selectedOptions[0]?.disabled)
+			alternateSource.value = "";
 		const settings = read();
 		const pulse = settings.mode?.kind === "pulse",
 			video = settings.mode?.kind === "video";

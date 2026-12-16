@@ -872,7 +872,24 @@ main:has(#state[data-state="Replay"]) #channels::before {
 :is(#generator, #generator-state)[data-output="Unknown"] {
 	color: #ff9288;
 }
-body[data-mode="generator"] :is(#welcome, #record) {
+#previous-frame:not([hidden]) {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 4px 18px;
+	color: var(--c4);
+	font-size: 12px;
+	border-bottom: 1px solid var(--edge);
+}
+#previous-frame #review-frame:disabled {
+	display: none;
+}
+main:has(#previous-frame:not([hidden]) + #record[hidden])
+	:is(#lab, #expressions, #processing, #notes) {
+	display: none;
+}
+body[data-mode="generator"]
+	:is(#welcome, #record, #previous-frame:not([hidden])) {
 	display: none;
 }
 body[data-mode="generator"] .transport {

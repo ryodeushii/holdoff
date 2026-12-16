@@ -760,7 +760,12 @@ function xy() {
 	ctx.stroke();
 }
 function draw() {
-	if (!data.length || document.body.dataset.mode === "generator") return;
+	if (
+		record.hidden ||
+		!data.length ||
+		document.body.dataset.mode === "generator"
+	)
+		return;
 	if (current) notes.update(current, cursor, region, data, labels, units);
 	waveform();
 	if (document.body.dataset.mode === "timeline") navigatorPlot();

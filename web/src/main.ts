@@ -21,6 +21,7 @@ import { experimentControls } from "./experiment-controls.ts";
 import { exportFrame } from "./exports.ts";
 import { generator } from "./generator.ts";
 import { MiB, type RawRecord } from "./history.ts";
+import { selectedInputs, selectedView } from "./input-view.ts";
 import { library } from "./library.ts";
 import { continuousOutput, type OutputState } from "./output.ts";
 import { decodeFrame, playback } from "./playback.ts";
@@ -47,6 +48,7 @@ import {
 	baseline,
 	selectInterval,
 	setThreshold,
+	show,
 	snapshot,
 } from "./workspace.ts";
 
@@ -69,9 +71,16 @@ let running = false;
 let recording = false;
 let searching = false;
 let displayed: Frame | undefined;
+let retained: { frame: Frame; view: View } | undefined;
+const previousFrame = node("#previous-frame");
+const reviewFrame = button("review-frame");
 let pending = 0;
 let offline = true;
 const deck = playback((frame) => {
+	if (retained) {
+		retained = undefined;
+		previousFrame.hidden = true;
+	}
 	displayed = frame;
 	guide.display(frame);
 	if (!controller) controls();
@@ -79,7 +88,7 @@ const deck = playback((frame) => {
 const openLab = switchLab(deck.visitHistory);
 button("switch-welcome").onclick = button("switch-lab").onclick = () => {
 	deck.pause();
-	openLab(!!displayed);
+	openLab(!!displayed || !!retained);
 };
 const search = eventSearch(
 	deck,
@@ -331,6 +340,7 @@ function controls() {
 	updateThreshold();
 	undo.disabled = !previous.length || setup.disabled;
 	save.disabled = !displayed || busy;
+	reviewFrame.disabled = busy;
 	deck.controls(busy);
 	search.update(
 		displayed,
@@ -368,12 +378,61 @@ file.onchange = async () => {
 		failure(error);
 	}
 };
+function projectInputs() {
+	const frame = retained?.frame ?? displayed;
+	if (!frame) return;
+	const visible = selectedInputs(frame, settings);
+	if (visible === frame && !retained) return;
+	deck.pause();
+	retained ??= { frame, view: snapshot(true) };
+	previousFrame.hidden = visible === frame;
+	node("#previous-label").textContent = visible
+		? "Previous capture · Selected inputs only"
+		: "No samples yet for the selected inputs.";
+	displayed = visible;
+	if (visible) {
+		show(
+			visible,
+			true,
+			visible === frame
+				? retained.view
+				: selectedView(frame, retained.view, visible),
+		);
+		if (visible === frame) retained = undefined;
+	} else {
+		node("#record").hidden = true;
+		node("#info").textContent = "No matching inputs in previous capture";
+	}
+}
+reviewFrame.onclick = () => {
+	if (!retained || controller) return;
+	const { frame, view } = retained;
+	retained = undefined;
+	previousFrame.hidden = true;
+	displayed = frame;
+	offline = true;
+	show(frame, true, view);
+	controls();
+	report(
+		"Reviewing the original capture. Input settings are unchanged.",
+		"Replay",
+	);
+};
 function configure(next: Settings, remember = true) {
 	if (remember) {
 		previous.push(settings);
 		if (previous.length > 32) previous.shift();
 	}
+	const changed = next.channels.some(
+		(c, i) => c.enabled !== settings.channels[i].enabled,
+	);
 	settings = next;
+	if (changed) {
+		// A paint queued by the old run must not undo the input selection.
+		if (pending) cancelAnimationFrame(pending);
+		pending = 0;
+		projectInputs();
+	}
 	settingsBar();
 	controls();
 	if (running) {
@@ -432,6 +491,7 @@ async function start(
 	controller = new AbortController();
 	const session = controller;
 	running = action === "run";
+	if ((running || action === "single") && !retained) projectInputs();
 	const output = typeof action === "object" ? action : undefined;
 	if (output) finite = "Starting";
 	controls();
@@ -482,7 +542,7 @@ async function start(
 			sequence: ++frames,
 		};
 		// Probe a proposal without evicting the user's stopped capture or history.
-		if (action === "autoset" && displayed) {
+		if (action === "autoset" && (displayed || retained)) {
 			autosetFrame = decodeFrame(record);
 			session.abort();
 			return;

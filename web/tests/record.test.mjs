@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { selectedInputs, selectedView } from "../src/input-view.ts";
 import { plotMetadata } from "../src/plot-export-data.ts";
 import {
 	conversionProfile,
@@ -20,6 +21,43 @@ const view = {
 	voltage: { channel: 4, y1: -0.125, y2: 2, locked: true },
 };
 
+test("input edits hide disabled channels before the next trigger and preserve the original frame", () => {
+	const frame = {
+		...demo(),
+		raw: new DataView(new ArrayBuffer(8192)),
+		triggered: true,
+		trigger: { channel: 4, level: 0.5, falling: false, sample: 2048 },
+	};
+	const only = (id) =>
+		selectedInputs(frame, {
+			channels: defaults.channels.map((c, i) => ({
+				...c,
+				enabled: i + 1 === id,
+			})),
+		});
+	const three = only(3);
+	assert.deepEqual(three.channels, [3]);
+	assert.equal(three.values[0], frame.values[0]);
+	assert.deepEqual(three.ranges, [0.2]);
+	assert.equal(three.raw, undefined);
+	assert.equal(three.trigger, undefined);
+	assert.equal(three.triggered, null);
+	const subset = selectedView(frame, view, three);
+	assert.equal(subset.voltage, undefined);
+	assert.equal(subset.math, "");
+	assert.deepEqual(subset.region, view.region);
+	const saved = load(serialize(three, subset), "subset.json");
+	assert.deepEqual(saved.frame.channels, [3]);
+	const four = only(4);
+	assert.equal(four.trigger, frame.trigger);
+	assert.equal(four.values[0], frame.values[1]);
+	assert.equal(selectedView(frame, view, four).shifts[0], -0.5);
+	assert.equal(selectedView(frame, view, four).voltage.channel, 4);
+	assert.equal(only(1), undefined);
+	assert.equal(selectedInputs(frame, defaults), frame);
+	assert.deepEqual(frame.channels, [3, 4]);
+	assert.equal(frame.raw.byteLength, 8192);
+});
 test("decoder replay keeps roles by label, including math, missing inputs and disabled SPI lines", () => {
 	const frame = demo();
 	const decoder = {

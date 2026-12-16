@@ -54,6 +54,8 @@ Open an offline lesson from the welcome screen or search **Tools** (`Ctrl+K`). L
 
 At 32,768 samples on two inputs, the final four slots per input are gaps because the last RAM word can contain a false edge. JSON sessions retain the raw bytes. When zoomed out, the grid groups divisions for readability. The plot header shows the displayed grid scale, while the setup bar shows the acquisition timebase.
 
+Applying an input change immediately hides deselected traces and readings, even while Normal waits for a trigger. The remaining traces are labeled **Previous capture** until a new frame arrives. If no channels overlap, the plot stays empty. Stop and choose **Review original** to inspect or save the complete retained frame, including its raw ADC codes. Saving a filtered preview saves only the visible voltage channels. Changing the input list never rewrites history.
+
 ### Fast acquisition
 
 In **Inputs & trigger**, enable only the inputs you need, then select **Time per division**. The app shows the requested sample rate per input and the duration of one record. Zoom changes the display only.
