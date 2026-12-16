@@ -6,6 +6,9 @@ use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const COUNT: usize = 100;
+// The Windows read path expands raw ADC deltas by 1.28 before measuring
+// eight divisions over 255 codes. Keep fractional precision and headroom.
+const COUNTS_PER_DIV: f64 = 255.0 / (8.0 * 1.28);
 
 fn profile() -> Result<Config> {
     let mut cfg = Config::default();
@@ -14,7 +17,7 @@ fn profile() -> Result<Config> {
     cfg.channels[2].volts_per_div = VoltsPerDiv::from_index(6)?;
     cfg.channels[3].volts_per_div = VoltsPerDiv::from_index(7)?;
     cfg.trigger.source = Channel::Ch4;
-    cfg.trigger.level = 152;
+    cfg.trigger.level = (128.0 + COUNTS_PER_DIV).round() as u8;
     cfg.trigger.sweep = Sweep::Normal;
     cfg.validate()?;
     Ok(cfg)
@@ -25,9 +28,7 @@ fn profile() -> Result<Config> {
 fn adc_profile(timebase: TimeBase, slot: u8) -> Result<String> {
     let k = 1u8 << slot;
     let gain = p::spi_write(p::SpiChip::Adc, 0x55, p::adc_gain_register(100, k));
-    // On V1.00/E005 the same CH4 step spans 103–105 codes in all modes.
-    // The driver's interleaved factors were measured on a 6254BC, not this board.
-    let counts = hantek6xx4_lib::counts_per_div(4);
+    let counts = COUNTS_PER_DIV;
     let mut zero = Vec::new();
     for index in 0..VoltsPerDiv::COUNT {
         let range = VoltsPerDiv::from_index(index)?;
@@ -230,7 +231,7 @@ fn roll(scope: &mut Scope<UsbTransport>) -> Result<()> {
             reads += 1;
         }
         for &code in ch4 {
-            check.push(frame.code_to_volts(Channel::Ch4, code) > 1.0);
+            check.push((f64::from(code) - 128.0) * frame.volts_per_div[3] > COUNTS_PER_DIV);
         }
     }
     let rate = check.samples as f64 / start.elapsed().as_secs_f64();
@@ -305,8 +306,8 @@ fn main() -> Result<()> {
         if i == COUNT - 1 {
             for ch in [Channel::Ch3, Channel::Ch4] {
                 let samples = &frame.samples[ch.index()];
-                let vpp = frame.code_to_volts(ch, *samples.iter().max().unwrap())
-                    - frame.code_to_volts(ch, *samples.iter().min().unwrap());
+                let span = samples.iter().max().unwrap() - samples.iter().min().unwrap();
+                let vpp = f64::from(span) * frame.volts_per_div[ch.index()] / COUNTS_PER_DIV;
                 println!("{ch:?}: {vpp:.3} Vpp");
             }
         }

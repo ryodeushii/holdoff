@@ -1,6 +1,6 @@
 import type { VisitHistory } from "./audit.ts";
 import { type Frame, load, sessionMiB } from "./record.ts";
-import { adcMode } from "./settings.ts";
+import { voltsPerCode } from "./settings.ts";
 import type { SwitchRun, SwitchTrace } from "./switch-types.ts";
 
 const maxTraces = 128;
@@ -244,9 +244,7 @@ function selectedTrace(frame: Frame, lane: number, channel: number) {
 				triggered: frame.triggered ?? undefined,
 				clipped,
 				voltsPerCode:
-					settings && input
-						? (input.volts * input.probe) / adcMode(settings.timeUs).counts
-						: undefined,
+					settings && input ? voltsPerCode(settings, channel - 1) : undefined,
 			},
 			values.length,
 		),

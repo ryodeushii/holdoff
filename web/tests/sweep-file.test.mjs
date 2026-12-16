@@ -195,9 +195,28 @@ test("switching-1 still saves and reopens its single repeat", () => {
 	assert.throws(() => saveSweep({ ...original, repeats: [repeat, repeat] }));
 });
 
+test("raw sweep replay retains historical scale and refits versioned captures", () => {
+	const file = JSON.parse(saveSweep(multi));
+	const old = loadSweep(JSON.stringify(file));
+	file.points[0].evidence.conversionVersion = 2;
+	const current = loadSweep(JSON.stringify(file));
+	assert.ok(
+		Math.abs(
+			current.points[0].referenceVpp / old.points[0].referenceVpp -
+				24.15 / 24.90234375,
+		) < 1e-10,
+	);
+	assert.equal(
+		loadSweep(saveSweep(old)).points[0].referenceVpp,
+		old.points[0].referenceVpp,
+	);
+});
+
 test("replay rejects malformed ADC evidence", () => {
 	for (const patch of [
 		{ raw: btoa("short") },
+		{ conversionVersion: 3 },
+		{ conversionVersion: null },
 		{ raw: "***" },
 		{ raw: null },
 		{ reference: { ...points[0].evidence.reference, channel: 4 } },

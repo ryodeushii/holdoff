@@ -232,8 +232,8 @@ test("one Auto frame gives probe-scaled gain and wrapped phase despite DC offset
 	assert.equal(result.issue, undefined);
 	near(result.gainDb, -6.0206, 0.05);
 	near(result.phaseDeg, 25, 0.3);
-	near(result.referenceVpp, 0.795, 0.01);
-	near(result.responseVpp, 0.398, 0.005);
+	near(result.referenceVpp, 0.771, 0.01);
+	near(result.responseVpp, 0.386, 0.005);
 
 	const reversed = measureSweepPoint(
 		raw,

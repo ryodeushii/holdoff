@@ -13,6 +13,7 @@ import {
 	sessionMiB,
 } from "./record.ts";
 import { tracePath } from "./trace-samples.ts";
+import { correction } from "./voltage-calibration.ts";
 
 interface Surface {
 	ctx: CanvasRenderingContext2D;
@@ -270,7 +271,20 @@ export function recordedReference(
 					? "Partial · no violations"
 					: "No overlap";
 		const summary = `${verdict} · ${r.compared}/${r.measured.length} · shift ${Number(r.shift.toPrecision(5))} µs${r.interpolated ? " · linear" : ""}`;
-		state.textContent = summary;
+		const active = frame.acquisition;
+		const baseline = saved?.acquisition;
+		const a = active && correction(active.settings, Number(input.value) - 1);
+		const b =
+			baseline && correction(baseline.settings, Number(reference.value) - 1);
+		const different =
+			active &&
+			baseline &&
+			(active.profile !== baseline.profile ||
+				a?.gain !== b?.gain ||
+				a?.offset !== b?.offset);
+		state.textContent = different
+			? `Different voltage scales · ${summary}`
+			: summary;
 		state.title = `Full record · ${r.compared} paired samples · ${r.failures} outside tolerance`;
 		values.textContent = `Ref ${reading(r.aligned[cursor])} · Δ ${reading(r.delta[cursor])} · RMS ${reading(r.rms)} · max |Δ| ${reading(r.compared ? r.peak : NaN)} V`;
 		const delta = view.value === "delta",

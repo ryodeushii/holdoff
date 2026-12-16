@@ -167,6 +167,8 @@ function checkSettings(settings: Settings) {
 		!fields(settings, [
 			...edge,
 			"channels",
+			"calibration",
+			"legacyScale",
 			"pretrigger",
 			"mode",
 			"timeUs",

@@ -53,7 +53,7 @@ function useIndexedDB(t, factory) {
 }
 
 // Model request and commit as separate turns. The real database is exercised in browser QA.
-function mockStorage(t, legacy) {
+function mockStorage(t, seed) {
 	const stores = new Map();
 	let version = 0;
 	let commitError;
@@ -120,11 +120,14 @@ function mockStorage(t, legacy) {
 			return tx;
 		},
 	};
-	if (legacy) {
+	if (seed) {
+		const { frames = [], ...entry } = seed;
 		version = 1;
 		db.createObjectStore("recordings", { keyPath: "id" });
 		db.createObjectStore("frames");
-		stores.get("recordings").rows.set(JSON.stringify(legacy.id), legacy);
+		stores.get("recordings").rows.set(JSON.stringify(entry.id), entry);
+		for (const [index, item] of frames.entries())
+			stores.get("frames").rows.set(JSON.stringify([entry.id, index]), item);
 	}
 	useIndexedDB(t, {
 		open(_name, requestedVersion) {
@@ -921,16 +924,228 @@ test("finished archives stay finished and an import aborted at commit leaves exi
 	assert.equal((await readRecord(imported.id, 1)).sequence, 19);
 });
 
-async function alterArchiveHeader(file, change) {
-	const prefix = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-	const view = new DataView(prefix.buffer);
-	const end = 12 + view.getUint32(8, true);
-	const header = JSON.parse(await file.slice(12, end).text());
-	change(header);
-	const replacement = new TextEncoder().encode(JSON.stringify(header));
-	view.setUint32(8, replacement.byteLength, true);
-	return new Blob([prefix, replacement, file.slice(end)]);
+async function readArchiveHeader(file) {
+	const prefix = new DataView(await file.slice(0, 12).arrayBuffer());
+	const end = 12 + prefix.getUint32(8, true);
+	return { header: JSON.parse(await file.slice(12, end).text()), end };
 }
+
+function archiveFile(header, payloads) {
+	const prefix = new Uint8Array(12);
+	prefix.set(new TextEncoder().encode("OHREC001"));
+	const json = new TextEncoder().encode(JSON.stringify(header));
+	new DataView(prefix.buffer).setUint32(8, json.byteLength, true);
+	return new Blob([prefix, json, ...payloads]);
+}
+
+async function alterArchiveHeader(file, change) {
+	const { header, end } = await readArchiveHeader(file);
+	change(header);
+	return archiveFile(header, [file.slice(end)]);
+}
+
+function scaleFrame(code, sequence = 1) {
+	const bytes = new Uint8Array(captureLayout(settings).bytes).fill(code);
+	return { ...frame, raw: new DataView(bytes.buffer), sequence };
+}
+
+async function assertVoltage(id, index, legacyScale, expected) {
+	const item = await readRecord(id, index);
+	assert.equal(item.settings.legacyScale, legacyScale);
+	const voltage = decode(item.raw, item.settings, item.triggered)[0][0];
+	assert.ok(
+		Math.abs(voltage - expected) < 1e-9,
+		`Expected ${expected} V; got ${voltage} V`,
+	);
+	return item.settings;
+}
+
+const legacyVolts = 10.402305849876184;
+const nominalVolts = 10.03921568627451;
+
+test("unversioned IndexedDB frames retain legacy voltages after archive export and import", async (t) => {
+	const initial = {
+		...settings,
+		channels: settings.channels.map((channel, i) =>
+			i === 1 ? { ...channel, enabled: true } : channel,
+		),
+		alternate: { source: 1, level: 0.35, falling: true },
+	};
+	const { alternate, ...primary } = initial;
+	const perFrame = { ...primary, level: 0.15 };
+	const storedFrames = [initial, { ...primary, ...alternate }, perFrame].map(
+		(applied, index) => ({
+			raw: new Uint8Array(captureLayout(applied).bytes).fill(153).buffer,
+			time: frame.time,
+			sequence: index + 1,
+			triggered: true,
+		}),
+	);
+	storedFrames[1].edge = alternate;
+	storedFrames[2].settings = perFrame;
+	const entry = {
+		id: "pre-conversion",
+		started: frame.time,
+		count: storedFrames.length,
+		bytes: storedFrames.reduce((total, item) => total + item.raw.byteLength, 0),
+		complete: true,
+		settings: initial,
+		investigation: {
+			...investigation,
+			markers: [{ index: 1, start: 5, end: 6, detail: "Matched pulse" }],
+		},
+		frames: storedFrames,
+	};
+	const storage = mockStorage(t, entry);
+
+	async function check(id) {
+		assert.deepEqual(await assertVoltage(id, 0, true, legacyVolts), {
+			...initial,
+			legacyScale: true,
+		});
+		const appliedEdge = await assertVoltage(id, 1, true, legacyVolts);
+		assert.equal(appliedEdge.source, alternate.source);
+		assert.equal(appliedEdge.alternate, undefined);
+		assert.deepEqual(await assertVoltage(id, 2, true, legacyVolts), {
+			...perFrame,
+			legacyScale: true,
+		});
+	}
+
+	await check(entry.id);
+	const exported = await disk.exportRecording(entry.id);
+	const { header } = await readArchiveHeader(exported);
+	assert.equal(header.conversionVersion, 1);
+	assert.ok(
+		header.settings.every((value) => !Object.hasOwn(value, "legacyScale")),
+	);
+	const copy = await disk.importRecording(exported);
+	assert.deepEqual(copy.investigation, entry.investigation);
+	storage.reopen();
+	await check(copy.id);
+});
+
+test("an unversioned portable investigation keeps legacy voltages on re-export", async (t) => {
+	const storage = mockStorage(t);
+	const criteria = {
+		...investigation,
+		markers: [{ index: 1, start: 5, end: 6, detail: "Matched pulse" }],
+	};
+	const captures = [scaleFrame(153), scaleFrame(153, 2)];
+	const file = archiveFile(
+		{
+			started: frame.time,
+			complete: true,
+			// The second trigger level fit the historical ADC range only.
+			settings: [settings, { ...settings, level: 41.4, falling: true }],
+			frames: captures.map(({ raw, sequence, time, triggered }, index) => ({
+				time,
+				sequence,
+				triggered,
+				settings: index,
+				bytes: raw.byteLength,
+			})),
+			investigation: criteria,
+		},
+		captures.map(({ raw }) => raw),
+	);
+	const restored = await disk.importRecording(file);
+	assert.deepEqual(restored.investigation, criteria);
+	storage.reopen();
+	await assertVoltage(restored.id, 0, true, legacyVolts);
+	const applied = await assertVoltage(restored.id, 1, true, legacyVolts);
+	assert.equal(applied.level, 41.4);
+	assert.equal(applied.falling, true);
+
+	const exported = await disk.exportRecording(restored.id);
+	assert.equal((await readArchiveHeader(exported)).header.conversionVersion, 1);
+	const second = await disk.importRecording(exported);
+	await assertVoltage(second.id, 1, true, legacyVolts);
+});
+
+test("new IndexedDB and direct archives use the current voltage conversion", async (t) => {
+	const storage = mockStorage(t);
+	const destination = fileDestination();
+	const source = scaleFrame(153);
+	const writer = await createRecording(
+		settings,
+		source.raw.byteLength,
+		undefined,
+		destination.target,
+	);
+	await writer.append(source);
+	await writer.finish();
+	await writer.saveFile();
+
+	storage.reopen();
+	await assertVoltage(writer.info().id, 0, undefined, nominalVolts);
+	for (const file of [
+		destination.file(),
+		await disk.exportRecording(writer.info().id),
+	]) {
+		assert.equal((await readArchiveHeader(file)).header.conversionVersion, 2);
+		const restored = await disk.importRecording(file);
+		await assertVoltage(restored.id, 0, undefined, nominalVolts);
+	}
+});
+
+test("an unrecognized IndexedDB conversion version blocks replay and export", async (t) => {
+	const { raw, ...item } = scaleFrame(153);
+	const entry = {
+		id: "future-conversion",
+		started: frame.time,
+		count: 1,
+		bytes: raw.byteLength,
+		complete: true,
+		conversionVersion: 3,
+		settings,
+		frames: [{ ...item, raw: raw.buffer }],
+	};
+	mockStorage(t, entry);
+	await assert.rejects(readRecord(entry.id, 0), /conversion version/i);
+	await assert.rejects(disk.exportRecording(entry.id), /conversion version/i);
+});
+
+test("archive round-trip retains applied calibration and rejects invalid calibration", async (t) => {
+	mockStorage(t);
+	const calibration = {
+		name: "Bench scope and probe",
+		date: "2026-03-01T10:00:00.000Z",
+		reference: "Bench DMM",
+		entries: [
+			{
+				channel: 0,
+				volts: 1,
+				probe: 10,
+				position: 128,
+				ac: false,
+				bandwidth: false,
+				slot: 2,
+				measured: [-5, 5],
+				referenceVolts: [-2.5, 5],
+			},
+		],
+	};
+	const source = scaleFrame(128, 2);
+	const writer = await createRecording(settings, 2 * source.raw.byteLength);
+	await writer.append(scaleFrame(128));
+	await writer.append({ ...source, settings: { ...settings, calibration } });
+	await writer.finish();
+	const archive = await disk.exportRecording(writer.info().id);
+	const restored = await disk.importRecording(archive);
+	await assertVoltage(restored.id, 0, undefined, 0);
+	const applied = await assertVoltage(restored.id, 1, undefined, 1.25);
+	assert.deepEqual(applied.calibration, calibration);
+	const bad = await alterArchiveHeader(archive, (header) => {
+		const { calibration } = header.settings[header.frames[1].settings];
+		calibration.entries[0].measured = [1, 1];
+	});
+	await assert.rejects(
+		disk.importRecording(bad),
+		/invalid acquisition settings/i,
+	);
+	assert.equal((await listRecordings()).length, 2);
+});
 
 test("investigation archives preserve coincident markers, applied sample bounds, gaps and absolute sequence", async (t) => {
 	const storage = mockStorage(t);
@@ -1128,6 +1343,18 @@ test("invalid settings or a malformed later frame prevents import of the entire 
 	const { source } = await archiveSource();
 	const archive = await disk.exportRecording(source.id);
 	for (const change of [
+		(header) => {
+			header.conversionVersion = 3;
+		},
+		(header) => {
+			header.conversionVersion = null;
+		},
+		(header) => {
+			header.conversionVersion = "2";
+		},
+		(header) => {
+			header.settings[0].legacyScale = true;
+		},
 		(header) => {
 			header.complete = "true";
 		},

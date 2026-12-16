@@ -357,6 +357,43 @@
       <p>Zero position (0–255, centered at 128) shifts the input before sampling. Moving it can clip the signal. The 20 MHz limit reduces high-frequency content before capture.</p>
       <div id="analog-grid"></div>
     </details>
+    <details id="calibration-options">
+      <summary>Software voltage calibration <span id="calibration-badge"></span></summary>
+      <p id="calibration-active" role="status"></p>
+      <div class="calibration-actions">
+        <label>Saved profile<select id="calibration-saved"></select></label>
+        <button type="button" id="calibration-load">Load draft</button>
+        <button type="button" id="calibration-remove">Remove saved copy</button>
+      </div>
+      <fieldset>
+        <legend>Profile draft</legend>
+        <div class="calibration-fields">
+          <label>Name <input id="calibration-name" placeholder="e.g. Bench scope + probe A" maxlength="48"></label>
+          <label>Reference instrument or source <input id="calibration-reference" maxlength="160"></label>
+        </div>
+        <p>With correction off, measure two distinct, unclipped voltages without changing the input settings. Pair each scope reading with the independent reference reading. Enter volts at the probe tip.</p>
+        <div class="calibration-actions">
+          <label>Input<select id="calibration-channel"></select></label>
+          <span id="calibration-target"></span>
+        </div>
+        <div class="calibration-fields">
+          <label>Scope reading 1 (V) <input id="calibration-measured-1" inputmode="decimal" maxlength="24"></label>
+          <label>Reference reading 1 (V) <input id="calibration-reference-1" inputmode="decimal" maxlength="24"></label>
+          <label>Scope reading 2 (V) <input id="calibration-measured-2" inputmode="decimal" maxlength="24"></label>
+          <label>Reference reading 2 (V) <input id="calibration-reference-2" inputmode="decimal" maxlength="24"></label>
+        </div>
+        <button type="button" id="calibration-fit">Add or replace fit</button>
+        <p id="calibration-date"></p>
+        <ul id="calibration-fits" aria-label="Fits in draft"></ul>
+      </fieldset>
+      <p>Fits apply only to matching inputs. Save locally before closing if you want to collect more readings. Use the dialog’s Apply button to commit correction changes. Existing captures are unchanged.</p>
+      <div class="calibration-actions">
+        <button type="button" id="calibration-save">Save locally</button>
+        <button type="button" id="calibration-apply">Use draft profile</button>
+        <button type="button" id="calibration-disable">Disable correction</button>
+      </div>
+      <p id="calibration-message" role="status"></p>
+    </details>
     <fieldset id="trigger-fields">
       <legend>Trigger</legend>
       <div class="timing">

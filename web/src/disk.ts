@@ -20,7 +20,14 @@ export type RecordingInfo = {
 	complete: boolean;
 };
 
+// One conversion applies to the initial settings and every frame. Missing
+// versions predate this field and use the historical ADC scale.
+const legacyConversion = 1;
+const currentConversion = 2;
+type ConversionVersion = typeof legacyConversion | typeof currentConversion;
+
 type Recording = RecordingInfo & {
+	conversionVersion?: ConversionVersion;
 	settings: Settings;
 	lastSequence?: number;
 };
@@ -63,6 +70,41 @@ function appliedSettings(entry: Recording, item: StoredFrame): Settings {
 	return item.edge
 		? { ...entry.settings, ...item.edge, alternate: undefined }
 		: entry.settings;
+}
+
+function supportedConversion(
+	version: unknown,
+): version is ConversionVersion | undefined {
+	return (
+		version === undefined ||
+		version === legacyConversion ||
+		version === currentConversion
+	);
+}
+
+function storedConversion({ conversionVersion }: Recording): ConversionVersion {
+	if (!supportedConversion(conversionVersion))
+		throw new Error("Unsupported recording conversion version.");
+	return conversionVersion ?? legacyConversion;
+}
+
+function replaySettings(
+	settings: Settings,
+	version: ConversionVersion,
+): Settings {
+	return version === legacyConversion
+		? { ...settings, legacyScale: true }
+		: settings;
+}
+
+function checkLiveSettings(settings: Settings, initial?: Settings) {
+	if (settings.legacyScale !== undefined)
+		throw new Error("Legacy voltage conversion is only available for replay.");
+	if (
+		settings.calibration !== undefined &&
+		settings.calibration !== initial?.calibration
+	)
+		validate(settings);
 }
 
 const recordings = "recordings";
@@ -226,6 +268,7 @@ export async function createRecording(
 				"Recording inspection exceeds the 8 MiB UTF-8 limit.",
 			);
 	}
+	checkLiveSettings(settings);
 	const portable = !!(investigation || destination);
 	const sizeLimit = portable ? Math.min(maxBytes, maxPayload) : maxBytes;
 	const id = crypto.randomUUID();
@@ -235,6 +278,7 @@ export async function createRecording(
 		count: 0,
 		bytes: 0,
 		complete: false,
+		conversionVersion: currentConversion,
 		settings,
 	};
 	if (investigation !== undefined) {
@@ -244,7 +288,7 @@ export async function createRecording(
 			throw new Error("Invalid investigation plan.");
 		committed.investigation = { ...seed, markers: [], gaps: [] };
 	}
-	const contents = destination && archiveContents(settings);
+	const contents = destination && archiveContents(settings, currentConversion);
 	let writable = destination
 		? await destination.createWritable(directFileOptions)
 		: undefined;
@@ -301,6 +345,7 @@ export async function createRecording(
 		const stream = writable;
 		let item!: StoredFrame;
 		try {
+			if (applied !== settings) checkLiveSettings(applied, settings);
 			await update(frameStores, (entry, tx) => {
 				const { buffer, byteOffset, byteLength } = raw;
 				const investigation = entry.investigation;
@@ -498,6 +543,7 @@ export async function readRecord(
 			(entry: Recording | undefined) => {
 				if (!entry || index >= entry.count)
 					throw new Error("Disk recording frame not found.");
+				const conversionVersion = storedConversion(entry);
 				after(
 					tx.objectStore(frames).get([id, index]),
 					(item: StoredFrame | undefined) => {
@@ -508,7 +554,10 @@ export async function readRecord(
 							time,
 							sequence,
 							triggered,
-							settings: appliedSettings(entry, item),
+							settings: replaySettings(
+								appliedSettings(entry, item),
+								conversionVersion,
+							),
 						});
 					},
 				);
@@ -536,6 +585,7 @@ type ArchiveFrame = Pick<RawRecord, "time" | "sequence" | "triggered"> & {
 	bytes: number;
 };
 type Archive = Pick<RecordingInfo, "faults" | "investigation" | "timing"> & {
+	conversionVersion?: ConversionVersion;
 	inspection?: string;
 	started: number;
 	complete: boolean;
@@ -567,6 +617,7 @@ const settingsFields = [
 	"mode",
 	"roll",
 	"alternate",
+	"calibration",
 ];
 const channelFields = [
 	"enabled",
@@ -593,7 +644,10 @@ function fields(
 	);
 }
 
-function checkSettings(value: unknown): asserts value is Settings {
+function checkSettings(
+	value: unknown,
+	version: ConversionVersion,
+): asserts value is Settings {
 	if (
 		!fields(value, settingsFields) ||
 		!Array.isArray(value.channels) ||
@@ -621,7 +675,7 @@ function checkSettings(value: unknown): asserts value is Settings {
 			invalidArchive("invalid trigger mode.");
 	}
 	try {
-		validate(value as Settings);
+		validate(replaySettings(value as Settings, version));
 	} catch (error) {
 		invalidArchive(`invalid acquisition settings. ${String(error)}`);
 	}
@@ -763,6 +817,7 @@ function checkArchive(
 			"investigation",
 			"inspection",
 			"timing",
+			"conversionVersion",
 		]) ||
 		!validTime(value.started) ||
 		!Number.isSafeInteger(value.started) ||
@@ -774,13 +829,16 @@ function checkArchive(
 		value.settings.length > value.frames.length + 1
 	)
 		invalidArchive("invalid recording metadata.");
+	const { conversionVersion } = value;
+	if (!supportedConversion(conversionVersion))
+		invalidArchive("unsupported recording conversion version.");
 	if (value.inspection !== undefined && typeof value.inspection !== "string")
 		invalidArchive("invalid inspection metadata.");
 	if (value.timing !== undefined)
 		checkRecordingTiming(value.timing, value.complete);
 
 	const lengths = value.settings.map((settings: unknown) => {
-		checkSettings(settings);
+		checkSettings(settings, conversionVersion ?? legacyConversion);
 		return captureLayout(settings).bytes;
 	});
 	let remaining = payloadBytes;
@@ -866,7 +924,10 @@ type ArchiveContents = {
 	): Uint8Array<ArrayBuffer>;
 };
 
-function archiveContents(initial: Settings): ArchiveContents {
+function archiveContents(
+	initial: Settings,
+	conversionVersion: ConversionVersion,
+): ArchiveContents {
 	const settings = [initial];
 	const frames: ArchiveFrame[] = [];
 	const settingIndexes = new Map([[JSON.stringify(initial), 0]]);
@@ -894,6 +955,7 @@ function archiveContents(initial: Settings): ArchiveContents {
 		encode(entry: Recording, size: number, inspection?: string) {
 			const { started, complete, faults, investigation, timing } = entry;
 			const metadata: Archive = {
+				conversionVersion,
 				faults,
 				investigation,
 				inspection,
@@ -927,7 +989,10 @@ export async function exportRecording(id: string): Promise<Blob> {
 				const entry = found;
 				if (entry.bytes > maxPayload || entry.count > archiveLimitFrames)
 					archiveTooLarge();
-				const contents = archiveContents(entry.settings);
+				const contents = archiveContents(
+					entry.settings,
+					storedConversion(entry),
+				);
 				const payloads: ArrayBuffer[] = [];
 				let size = 0;
 				function next() {
@@ -1010,6 +1075,7 @@ export async function importRecording(file: Blob): Promise<RecordingInfo> {
 		complete,
 		count: entries.length,
 		bytes,
+		conversionVersion: metadata.conversionVersion ?? legacyConversion,
 		settings: settings[0],
 	};
 	return transact<RecordingInfo>(

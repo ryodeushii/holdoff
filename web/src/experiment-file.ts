@@ -43,6 +43,7 @@ function validateExperiment({
 	}
 	if (
 		!Array.isArray(acquisition?.channels) ||
+		acquisition.legacyScale !== undefined ||
 		acquisition.channels.some(
 			(channel) => !probeFactors.includes(channel?.probe),
 		) ||

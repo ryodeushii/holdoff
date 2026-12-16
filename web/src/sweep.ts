@@ -1,7 +1,6 @@
 import { acquire } from "./acquire.ts";
 import { burst, durationMs, type Generator, maxHz, minHz } from "./burst.ts";
 import {
-	adcMode,
 	captureLayout,
 	captureWindow,
 	decode,
@@ -12,6 +11,7 @@ import {
 	times,
 	timing,
 	validate,
+	voltsPerCode,
 } from "./settings.ts";
 import {
 	measureSwitching,
@@ -40,6 +40,8 @@ export const maxSweepPoints = 128;
 type SweepInput = Readonly<Settings["channels"][number] & { channel: number }>;
 
 export type SweepEvidence = Readonly<{
+	conversionVersion: 1 | 2;
+	calibration?: Settings["calibration"];
 	// The measurement owns the USB readback buffer; inspection never mutates it.
 	raw: Pick<DataView, "byteLength" | "getUint8">;
 	timeUs: number;
@@ -318,6 +320,8 @@ export function measureSweepPoint(
 		samplesPerCycle >= (switching ? 8 : 12) &&
 		(n - 1) / samplesPerCycle + 1e-9 >= minimumCycles;
 	const evidence: SweepEvidence = {
+		conversionVersion: settings.legacyScale ? 1 : 2,
+		...(settings.calibration && { calibration: settings.calibration }),
 		raw,
 		timeUs,
 		triggered,
@@ -378,8 +382,7 @@ export function measureSweepPoint(
 	const step = (2 * Math.PI) / samplesPerCycle;
 	const { ref, res } = fitWindow(raw, referenceLane, step, firstSample, n);
 	function volts(peak: number, ch: number) {
-		const { volts, probe } = channels[ch];
-		return 2 * peak * ((volts * probe) / adcMode(settings.timeUs).counts);
+		return 2 * peak * voltsPerCode(settings, ch);
 	}
 	const referenceVpp = "peak" in ref ? volts(ref.peak, source) : undefined;
 	const responseVpp = "peak" in res ? volts(res.peak, response) : undefined;

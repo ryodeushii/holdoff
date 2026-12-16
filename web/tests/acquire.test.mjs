@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { acquire } from "../src/acquire.ts";
-import { decode, defaults, intervalUs, validate } from "../src/settings.ts";
+import {
+	decode,
+	defaults,
+	intervalUs,
+	triggerCode,
+	validate,
+} from "../src/settings.ts";
 
 const offset = new DataView(new ArrayBuffer(1154));
 const gain = new DataView(new ArrayBuffer(578));
@@ -135,7 +141,7 @@ test("the default keeps the native CH3 and CH4 calibration and wraps triggered R
 	const [{ frame, triggered }] = f.frames;
 	assert.equal(triggered, true);
 	assert.equal(frame.getUint16(0, true), 0xc080);
-	assert.deepEqual(command(f, 7).slice(18), Array(8).fill(152));
+	assert.deepEqual(command(f, 7).slice(18), Array(8).fill(153));
 	assert.deepEqual(command(f, 0x1e).slice(2, 10), [255, 3, 0, 4, 1, 4, 2, 4]);
 	assert.deepEqual(command(f, 0x1e).slice(18, 22), [129, 255, 255, 1]);
 	const pos = f.commands.indexOf(command(f, 18)) + 1;
@@ -146,8 +152,8 @@ test("the default keeps the native CH3 and CH4 calibration and wraps triggered R
 		[4, 0, 185, 11],
 	]);
 	const [ch3, ch4] = decode(frame, defaults, triggered);
-	assert.ok(Math.abs(ch3[0]) < 0.002);
-	assert.ok(Math.abs(ch4[0] - 1.3323) < 0.001);
+	assert.equal(ch3[0], 0);
+	assert.ok(Math.abs(ch4[0] - 1.28502) < 0.00001);
 	assert.equal(intervalUs(defaults), 0.8);
 });
 
@@ -169,7 +175,7 @@ test("1 GS/s routes CH3 into all converters and uses single-mode calibration", a
 	assert.deepEqual(reg(0x3b), [4, 4]);
 	assert.deepEqual(reg(0x2b), [0x55, 5]);
 	assert.deepEqual(command(f, 18), [18, 0, 16, 0, 3, 0]);
-	assert.equal(command(f, 7)[18], 152);
+	assert.equal(command(f, 7)[18], 153);
 	assert.deepEqual(
 		command(f, 30).slice(2, 10),
 		[234, 3, 234, 3, 234, 3, 234, 3],
@@ -178,7 +184,7 @@ test("1 GS/s routes CH3 into all converters and uses single-mode calibration", a
 	assert.deepEqual(f.commands[pos], [2, 0, 29, 12]);
 	assert.equal(intervalUs(s), 0.001);
 	const [ch3] = decode(f.frames[0].frame, s, true);
-	assert.ok(Math.abs(ch3[1] - ch3[0] - (21 * 0.2) / 24.15) < 1e-10);
+	assert.ok(Math.abs(ch3[1] - ch3[0] - (21 * 0.2) / 24.90234375) < 1e-10);
 	assert.equal(
 		new DataView(Uint8Array.from(command(f, 16)).buffer).getUint32(2, true),
 		298,
@@ -210,8 +216,8 @@ test("500 MS/s packs nonadjacent CH1 and CH4 with independent ranges and positio
 	assert.equal(amp.getUint32(22, true), 78 * 14);
 	assert.equal(intervalUs(s), 0.002);
 	const [a, b] = decode(f.frames[0].frame, s, true);
-	assert.ok(Math.abs(a[1] - a[0] - 22 / 24.15) < 1e-10);
-	assert.ok(Math.abs(b[1] - b[0] - 11 / 24.15) < 1e-10);
+	assert.ok(Math.abs(a[1] - a[0] - 22 / 24.90234375) < 1e-10);
+	assert.ok(Math.abs(b[1] - b[0] - 11 / 24.90234375) < 1e-10);
 });
 test("500 MS/s on CH2 alone uses dual mode but reads one packed lane", async () => {
 	const s = {
@@ -252,6 +258,101 @@ test("CH4 compensation step stays within 2% of the quad baseline across fast mod
 	}
 	for (const swing of swings) assert.ok(Math.abs(swing / swings[0] - 1) < 0.02);
 });
+test("shorted input travel and raw comparator remain aligned in every ADC mode", () => {
+	for (const [timeUs, narrowTravel] of [
+		[200, 20],
+		[0.5, 18.5],
+		[0.25, 16.5],
+	]) {
+		for (let source = 0; source < 4; source++)
+			for (const volts of [0.2, 0.5])
+				for (const position of [0, 64, 128, 192, 255]) {
+					const s = {
+						...defaults,
+						timeUs,
+						source,
+						level: 0,
+						channels: defaults.channels.map((c, i) => ({
+							...c,
+							enabled: i === source,
+							position,
+							volts,
+						})),
+					};
+					const zero =
+						128 + ((position - 128) * (volts === 0.2 ? 50 : narrowTravel)) / 64;
+					const code = Math.round(zero);
+					assert.equal(triggerCode(s), code);
+					const raw = new DataView(new ArrayBuffer(s.samples));
+					raw.setUint8(0, code);
+					const [v] = decode(raw, s, true);
+					assert.ok(Math.abs(v[0]) <= (0.5 * volts) / 24.90234375);
+					s.level = v[0];
+					assert.equal(triggerCode(s), code);
+				}
+	}
+});
+
+test("applied fit inverts the physical edge and keeps evidence and uncorrected replay intact", async () => {
+	const calibration = {
+		name: "Bench",
+		date: "2026-03-01T10:00:00.000Z",
+		reference: "DMM",
+		entries: [
+			{
+				channel: 2,
+				volts: 0.2,
+				probe: 1,
+				position: 128,
+				ac: false,
+				bandwidth: false,
+				slot: 2,
+				measured: [-0.5, 0.5],
+				referenceVolts: [-0.25, 0.5],
+			},
+		],
+	};
+	const s = { ...defaults, calibration, source: 2, level: 0.275 };
+	const f = fixture({ sample: [128, 128, 153, 153] });
+	await f.run(s);
+	assert.equal(command(f, 7)[18], 153);
+	const raw = f.frames[0].frame;
+	const [a, b] = decode(raw, s, true);
+	assert.equal(a[0], 0.125);
+	assert.ok(Math.abs(a[1] - s.level) < 0.001);
+	const [normal, other] = decode(raw, defaults, true);
+	assert.equal(normal[0], 0);
+	assert.deepEqual(other, b);
+	assert.equal(raw.getUint8(2), 153);
+	await assert.rejects(
+		fixture().run({ ...defaults, legacyScale: true }),
+		/replay-only/,
+	);
+});
+
+test("outlying gain words fall back to unity without modifying the trim table", async () => {
+	const index = 2 * ((2 * 12 + 7) * 6 + 2);
+	const original = gain.getUint16(index, true);
+	try {
+		for (const [stored, expected] of [
+			[843, 1024],
+			[844, 844],
+			[1204, 1204],
+			[1205, 1024],
+			[65535, 1024],
+		]) {
+			gain.setUint16(index, stored, true);
+			const f = fixture();
+			await f.run();
+			const packet = new DataView(Uint8Array.from(command(f, 30)).buffer);
+			assert.equal(packet.getUint16(6, true), expected);
+			assert.equal(gain.getUint16(index, true), stored);
+		}
+	} finally {
+		gain.setUint16(index, original, true);
+	}
+});
+
 test("incompatible input counts cannot arm or silently fall back", async () => {
 	const f = fixture();
 	await assert.rejects(f.run({ ...defaults, timeUs: 0.25 }), /at most 1 input/);
@@ -348,9 +449,9 @@ test("three inputs at 10 ms/div read all 64 KiB with per-range calibration and f
 	assert.equal(frame.byteLength, 65_536);
 	const [ch1, ch3, ch4] = decode(frame, settings, triggered);
 	assert.equal(ch1.length, 16_384);
-	assert.ok(Math.abs(ch1[16_383] - 0.00916) < 0.0001);
-	assert.ok(Math.abs(ch3[16_383] - 10.01) < 0.02);
-	assert.ok(Math.abs(ch4[16_383] + 4.213) < 0.01);
+	assert.ok(Math.abs(ch1[16_383] - 0.008835) < 0.00001);
+	assert.ok(Math.abs(ch3[16_383] - 9.638) < 0.001);
+	assert.ok(Math.abs(ch4[16_383] + 4.096) < 0.001);
 	assert.equal(intervalUs(settings), 40);
 });
 
@@ -540,8 +641,8 @@ for (const auto of [false, true]) {
 		);
 		const [routeB, thresholdB, slopeB] = f.commands.slice(start + 6, start + 9);
 		assert.deepEqual(routeB, [18, 0, 50, 0, 0, 2]);
-		assert.deepEqual(thresholdB.slice(2, 6), [108, 108, 100, 100]);
-		assert.deepEqual(thresholdB.slice(18), Array(8).fill(104));
+		assert.deepEqual(thresholdB.slice(2, 6), [107, 107, 99, 99]);
+		assert.deepEqual(thresholdB.slice(18), Array(8).fill(103));
 		assert.deepEqual(slopeB, [17, 0, 0, 1, 0, 0]);
 		assert.deepEqual(
 			f.commands.slice(start + 15, start + 18),

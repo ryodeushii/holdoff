@@ -48,7 +48,12 @@ function calibration(
 		const owner = slot === 2 ? ch : enabled[0];
 		const range = indices[owner];
 		const gainRow = range <= 5 ? 5 : range <= 8 ? 7 : 9;
-		const trim = gain.getUint16(2 * ((owner * 12 + gainRow) * 6 + slot), true);
+		const stored = gain.getUint16(
+			2 * ((owner * 12 + gainRow) * 6 + slot),
+			true,
+		);
+		// Scope.exe 2.2.7 uses unity for out-of-tolerance factory words.
+		const trim = Math.abs(stored - 1024) <= 180 ? stored : 1024;
 		amp.setUint16(2 + ch * 2, trim, true);
 		const input = slot === 1 && ch >= 2 ? (enabled[1] ?? owner) : owner;
 		const position = channels[input].position ?? 128;
@@ -371,6 +376,8 @@ export async function acquire(
 	beforeArm?: () => Promise<void>,
 ): Promise<void> {
 	if (signal.aborted) return;
+	if (settings.legacyScale)
+		throw Error("Legacy voltage conversion is replay-only.");
 	validate(settings);
 	const { auto } = settings;
 	const timeoutMs =

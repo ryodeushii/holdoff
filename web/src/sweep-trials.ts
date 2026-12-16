@@ -1,5 +1,5 @@
 import { csvField } from "./lab-data.ts";
-import { sameInput } from "./response.ts";
+import { sameConversion, sameInput } from "./response.ts";
 import type { SweepRecord, SweepTrial } from "./sweep-file.ts";
 
 type TrialSummary = {
@@ -37,6 +37,7 @@ export function trialSummary(
 		if (!settings) return exclude("Missing original input settings");
 		if (
 			evidence.timeUs !== settings.timeUs ||
+			!sameConversion(evidence, settings) ||
 			!sameInput(evidence.reference, settings.reference) ||
 			!sameInput(evidence.response, settings.response)
 		)

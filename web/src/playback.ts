@@ -4,7 +4,12 @@ import { type RecordingInfo, readRecord } from "./disk.ts";
 import { node } from "./dom.ts";
 import { HistoryRing, MiB, type RawRecord, type Retention } from "./history.ts";
 import type { DisplayFrame } from "./processing.ts";
-import { conversionProfile, type Frame, type View } from "./record.ts";
+import {
+	conversionProfile,
+	type Frame,
+	legacyProfile,
+	type View,
+} from "./record.ts";
 import { decode, intervalUs } from "./settings.ts";
 import { bindAudit, bindEvidence, selectInterval, show } from "./workspace.ts";
 
@@ -21,12 +26,13 @@ const clock = (time: number) => new Date(time).toISOString().slice(11, 23);
 
 export function decodeFrame(record: RawRecord): DisplayFrame {
 	const { raw, settings: s, triggered, sequence } = record;
+	const profile = s.legacyScale ? legacyProfile : conversionProfile;
 	const enabled = s.channels.filter((c) => c.enabled);
 	const setup = `${describeInputs(s).join(" · ")} · ${describe(s)}`;
 	return {
 		raw,
 		acquisition: {
-			profile: conversionProfile,
+			profile,
 			settings: s,
 			sequence,
 			usbCompletedMs: record.time,
@@ -51,7 +57,7 @@ export function decodeFrame(record: RawRecord): DisplayFrame {
 		values: decode(raw, s, triggered),
 		us: intervalUs(s),
 		ranges: enabled.map((c) => c.volts * c.probe),
-		setup: `${setup} · ${conversionProfile} · ${new Date(record.time).toISOString()} USB`,
+		setup: `${setup} · ${profile} · ${new Date(record.time).toISOString()} USB`,
 	};
 }
 

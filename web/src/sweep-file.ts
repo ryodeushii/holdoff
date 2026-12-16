@@ -38,7 +38,8 @@ const maxFrameBytes = maxSamples(2) * 2;
 const maxEncodedFrame = 4 * Math.ceil(maxFrameBytes / 3);
 export const maxSweepRepeats = 128;
 export const maxSweepFileBytes =
-	(maxSweepPoints + maxSweepRepeats) * (maxEncodedFrame + 2048);
+	// Each trial may have its own 64-entry calibration snapshot.
+	(maxSweepPoints + maxSweepRepeats) * (maxEncodedFrame + 24 * 1024);
 
 function encodePoint({ evidence, ...point }: SweepPoint) {
 	if (!evidence) return point;
@@ -167,8 +168,13 @@ export function loadSweep(text: string): SweepRecord {
 		const samples = bytes.length / 2;
 		if (!sampleDepths.includes(samples) || samples > maxSamples(2))
 			throw invalid;
+		const version =
+			evidence.conversionVersion === undefined ? 1 : evidence.conversionVersion;
+		if (version !== 1 && version !== 2) throw invalid;
 		const settings = {
 			...defaults,
+			legacyScale: version === 1 ? (true as const) : undefined,
+			calibration: evidence.calibration,
 			channels: defaults.channels.map((channel, i) =>
 				i + 1 === reference.channel
 					? reference

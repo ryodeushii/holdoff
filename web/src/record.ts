@@ -12,9 +12,10 @@ import {
 } from "./math-traces.ts";
 import { intervalUs, maxSamples, type Settings, validate } from "./settings.ts";
 
-export const conversionProfile = "6204BD V1.00/E005 · estimated volts";
+export const legacyProfile = "6204BD V1.00/E005 · estimated volts";
+export const conversionProfile = "6204BD V1.00/E005 · estimated volts v2";
 type Acquisition = {
-	profile: typeof conversionProfile;
+	profile: typeof conversionProfile | typeof legacyProfile;
 	settings: Settings;
 	sequence: number;
 	usbCompletedMs: number;
@@ -166,7 +167,7 @@ function checkAcquisition(a: Acquisition, frame: Frame) {
 	);
 	if (
 		!a ||
-		a.profile !== conversionProfile ||
+		(a.profile !== conversionProfile && a.profile !== legacyProfile) ||
 		!Number.isSafeInteger(a.sequence) ||
 		a.sequence < 1 ||
 		!Number.isFinite(a.usbCompletedMs) ||
@@ -178,11 +179,13 @@ function checkAcquisition(a: Acquisition, frame: Frame) {
 	const s = a.settings;
 	if (
 		!Array.isArray(s?.channels) ||
+		(a.profile === conversionProfile && s.legacyScale !== undefined) ||
 		s.channels.length !== 4 ||
 		s.alternate !== undefined ||
 		(s.roll !== undefined && typeof s.roll !== "boolean")
 	)
 		throw invalid;
+	if (a.profile === legacyProfile) s.legacyScale = true;
 	validate(s);
 	if (s.samples !== frame.values[0].length || intervalUs(s) !== frame.us)
 		throw invalid;

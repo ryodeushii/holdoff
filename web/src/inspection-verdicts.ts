@@ -5,7 +5,7 @@ import {
 	parseInspection,
 	type Verdict,
 } from "./inspection.ts";
-import { conversionProfile, type Frame } from "./record.ts";
+import { conversionProfile, type Frame, legacyProfile } from "./record.ts";
 
 const format = "open-hantek-live-verdicts-v1";
 const maxReasonLength = 256;
@@ -141,7 +141,7 @@ export function compareLiveVerdicts(
 		);
 	if (!recording.complete)
 		throw Error("Cannot verify an unfinished recording.");
-	if (live.profile !== conversionProfile)
+	if (live.profile !== conversionProfile && live.profile !== legacyProfile)
 		throw Error(
 			"Live verdicts use a different acquisition conversion profile.",
 		);

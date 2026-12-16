@@ -14,7 +14,7 @@ test("CH4 compensation measures a millisecond and changes only volts with probe 
 	assert.equal(a.first, b.first);
 	assert.equal(a.second, b.second);
 	assert.deepEqual(a.frame.raw, b.frame.raw);
-	assert.ok(Math.abs(a.frame.values[0][2048] - 2.119) < 0.002);
+	assert.ok(Math.abs(a.frame.values[0][2048] - 2.048) < 0.002);
 	assert.ok(
 		Math.abs(b.frame.values[0][2048] - 10 * a.frame.values[0][2048]) < 1e-10,
 	);

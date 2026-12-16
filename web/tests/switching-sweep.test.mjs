@@ -34,7 +34,7 @@ function makePoint(hz, high = 3.3) {
 			i * 2,
 			(t + period - delay) % period < period / 2
 				? 128
-				: Math.round(128 + high * 24.15),
+				: Math.round(128 + high * 24.90234375),
 		);
 	}
 	return {

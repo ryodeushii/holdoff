@@ -14,6 +14,7 @@ import {
 	timebases,
 	timeLabel,
 	times,
+	timing,
 	validate,
 } from "./settings.ts";
 import {
@@ -22,6 +23,13 @@ import {
 	pulseResolution,
 	videoSync,
 } from "./trigger.ts";
+import {
+	addCalibrationFit,
+	calibrationFit,
+	correction,
+	type VoltageCalibration,
+	validateCalibration,
+} from "./voltage-calibration.ts";
 
 function triggerSummary(s: Settings) {
 	if (s.roll) return "Roll · No trigger";
@@ -40,14 +48,27 @@ function triggerSummary(s: Settings) {
 }
 
 export function describe(s: Settings) {
-	if (s.roll) return "Roll · 25 kS/s · No trigger";
-	return `${timeLabel(s.timeUs)}/div${s.timeUs < 1 ? " (experimental)" : ""} · ${s.samples.toLocaleString("en-US")} pts · Trigger: ${triggerSummary(s)}${(s.pretrigger ?? 50) !== 50 ? ` · ${s.pretrigger}% pre` : ""}`;
+	const suffix = ` · Calibration ${calibrationStatus(s)}`;
+	if (s.roll) return `Roll · 25 kS/s · No trigger${suffix}`;
+	return `${timeLabel(s.timeUs)}/div${s.timeUs < 1 ? " (experimental)" : ""} · ${s.samples.toLocaleString("en-US")} pts · Trigger: ${triggerSummary(s)}${(s.pretrigger ?? 50) !== 50 ? ` · ${s.pretrigger}% pre` : ""}${suffix}`;
+}
+
+function calibrationStatus(s: Settings) {
+	if (!s.calibration) return "off";
+	let matches = 0,
+		enabled = 0;
+	for (const [i, input] of s.channels.entries()) {
+		if (!input.enabled) continue;
+		enabled++;
+		if (correction(s, i)) matches++;
+	}
+	return matches ? `${matches}/${enabled} inputs` : "unmatched";
 }
 export function describeInputs(s: Settings) {
 	return s.channels.flatMap((c, i) =>
 		c.enabled
 			? [
-					`CH${i + 1} ${Number((c.volts * c.probe).toPrecision(5))} V/div ${c.ac ? "AC" : "DC"} ×${c.probe}${c.bandwidth ? " 20 MHz" : ""}${(c.position ?? 128) !== 128 ? ` Z${c.position}` : ""}`,
+					`CH${i + 1} ${Number((c.volts * c.probe).toPrecision(5))} V/div ${c.ac ? "AC" : "DC"} ×${c.probe}${c.bandwidth ? " 20 MHz" : ""}${(c.position ?? 128) !== 128 ? ` Z${c.position}` : ""}${s.calibration ? (correction(s, i) ? " · corrected" : " · no fit") : ""}`,
 				]
 			: [],
 	);
@@ -57,8 +78,10 @@ export function suggest(frame: Frame, s: Settings) {
 	const result = structuredClone(s);
 	delete result.alternate;
 	delete result.mode;
+	const captured = frame.acquisition?.settings ?? s;
 	let strongest = 0;
 	let period = 0;
+	let nominalLevel = 0;
 	for (const [index, values] of frame.values.entries()) {
 		const ch = frame.channels[index] - 1;
 		const input = result.channels[ch];
@@ -66,16 +89,19 @@ export function suggest(frame: Frame, s: Settings) {
 		while (end && !Number.isFinite(values[end - 1])) end--;
 		const stats = measure(values, frame.triggered ? 0 : 16, end, frame.us);
 		if (!("peak" in stats) || !stats.peak) continue;
-		const fraction = stats.peak / (input.volts * input.probe);
+		const fit = correction(captured, ch);
+		const swing = fit ? stats.peak / fit.gain : stats.peak;
+		const fraction = swing / (input.volts * input.probe);
 		if (fraction < 0.25) continue;
-		const peak =
-			Math.max(Math.abs(stats.min), Math.abs(stats.max)) / input.probe;
+		const min = fit ? (stats.min - fit.offset) / fit.gain : stats.min;
+		const max = fit ? (stats.max - fit.offset) / fit.gain : stats.max;
+		const peak = Math.max(Math.abs(min), Math.abs(max)) / input.probe;
 		input.volts =
 			ranges.find((r) => r >= peak / 3) ?? ranges[ranges.length - 1];
 		if (fraction > strongest) {
 			strongest = fraction;
 			result.source = ch;
-			result.level = Number(((stats.min + stats.max) / 2).toPrecision(4));
+			nominalLevel = (min + max) / 2;
 			period =
 				"frequency" in stats && stats.frequency ? 1e6 / stats.frequency : 0;
 		}
@@ -89,8 +115,234 @@ export function suggest(frame: Frame, s: Settings) {
 		result.timeUs = times.reduce((prev, t) =>
 			Math.abs(t - period / 4) < Math.abs(prev - period / 4) ? t : prev,
 		);
+	const fit = correction(result, result.source);
+	const level = fit ? nominalLevel * fit.gain + fit.offset : nominalLevel;
+	result.level = Number(level.toPrecision(4));
 	validate(result);
 	return result;
+}
+
+const calibrationStorage = "hantek.voltage-calibration.v1.";
+
+function inputLabel(
+	input: Omit<Settings["channels"][number], "enabled">,
+	slot: number,
+) {
+	return `${input.volts} V/div at BNC · ×${input.probe} · ${input.ac ? "AC" : "DC"} · zero ${input.position ?? 128} · ${input.bandwidth ? "20 MHz" : "full BW"} · ADC slot ${slot}`;
+}
+
+function calibrationEditor(read: () => Settings, update: () => void) {
+	const saved = node<HTMLSelectElement>("#calibration-saved"),
+		name = node<HTMLInputElement>("#calibration-name"),
+		reference = node<HTMLInputElement>("#calibration-reference"),
+		channel = node<HTMLSelectElement>("#calibration-channel");
+	const load = node<HTMLButtonElement>("#calibration-load"),
+		remove = node<HTMLButtonElement>("#calibration-remove"),
+		save = node<HTMLButtonElement>("#calibration-save"),
+		use = node<HTMLButtonElement>("#calibration-apply"),
+		disable = node<HTMLButtonElement>("#calibration-disable"),
+		addFit = node<HTMLButtonElement>("#calibration-fit");
+	const badge = node("#calibration-badge"),
+		active = node("#calibration-active"),
+		target = node("#calibration-target"),
+		fits = node("#calibration-fits"),
+		dateLabel = node("#calibration-date"),
+		message = node("#calibration-message");
+	const measured1 = node<HTMLInputElement>("#calibration-measured-1"),
+		measured2 = node<HTMLInputElement>("#calibration-measured-2"),
+		reference1 = node<HTMLInputElement>("#calibration-reference-1"),
+		reference2 = node<HTMLInputElement>("#calibration-reference-2");
+	const readings = [measured1, measured2, reference1, reference2];
+	let applied: VoltageCalibration | undefined;
+	let entries: VoltageCalibration["entries"] = [];
+	let date = "";
+
+	for (const i of defaults.channels.keys())
+		channel.add(new Option(`CH${i + 1}`, String(i)));
+
+	function report(text: string, error = false) {
+		message.textContent = text;
+		message.dataset.error = String(error);
+	}
+	function perform(action: () => void) {
+		try {
+			action();
+		} catch (error) {
+			report(error instanceof Error ? error.message : String(error), true);
+		}
+	}
+	function clearReadings() {
+		for (const field of readings) field.value = "";
+	}
+	function refreshFits() {
+		fits.replaceChildren();
+		dateLabel.textContent = entries.length
+			? `Fits updated ${date.slice(0, 10)}`
+			: "";
+		use.disabled = !entries.length;
+		for (const [i, entry] of entries.entries()) {
+			const row = document.createElement("li"),
+				text = document.createElement("span"),
+				button = document.createElement("button");
+			const { gain, offset } = calibrationFit(entry);
+			text.textContent = `CH${entry.channel + 1} · ${inputLabel(entry, entry.slot)} · gain ${Number(gain.toPrecision(5))} · offset ${Number(offset.toPrecision(5))} V`;
+			button.type = "button";
+			button.textContent = "Remove fit";
+			button.setAttribute("aria-label", `Remove fit for ${text.textContent}`);
+			button.onclick = () => {
+				entries = entries.toSpliced(i, 1);
+				date = new Date().toISOString();
+				refreshFits();
+				addFit.focus();
+				report("Fit removed from the draft. The profile in use is unchanged.");
+			};
+			row.append(text, button);
+			fits.append(row);
+		}
+	}
+	function restoreDraft(profile?: VoltageCalibration) {
+		name.value = profile?.name ?? "";
+		reference.value = profile?.reference ?? "";
+		entries = profile?.entries ?? [];
+		date = profile?.date ?? "";
+		clearReadings();
+		refreshFits();
+	}
+	function selection() {
+		load.disabled = remove.disabled = !saved.value;
+	}
+	function localNames() {
+		return Object.keys(localStorage)
+			.filter((key) => key.startsWith(calibrationStorage))
+			.map((key) => key.slice(calibrationStorage.length));
+	}
+	function refreshSaved(selected = "") {
+		const names = localNames().sort();
+		saved.replaceChildren(
+			new Option(names.length ? "Select a profile" : "No local profiles", ""),
+		);
+		for (const name of names) saved.add(new Option(name, name));
+		saved.value = names.includes(selected) ? selected : "";
+		selection();
+	}
+	function readDraft(): VoltageCalibration {
+		const profile = {
+			name: name.value.trim(),
+			date,
+			reference: reference.value.trim(),
+			entries,
+		};
+		validateCalibration(profile);
+		return profile;
+	}
+	saved.onchange = selection;
+	load.onclick = () =>
+		perform(() => {
+			const raw = localStorage.getItem(calibrationStorage + saved.value);
+			if (raw === null) throw new Error("Saved calibration profile not found.");
+			const profile: VoltageCalibration = JSON.parse(raw);
+			validateCalibration(profile);
+			restoreDraft(profile);
+			report("Draft loaded. The profile in use is unchanged.");
+		});
+	remove.onclick = () =>
+		perform(() => {
+			if (!confirm(`Remove the local copy of “${saved.value}”?`)) return;
+			localStorage.removeItem(calibrationStorage + saved.value);
+			refreshSaved();
+			report("Local copy removed. Draft and applied settings are unchanged.");
+		});
+	save.onclick = () =>
+		perform(() => {
+			const profile = readDraft(),
+				key = calibrationStorage + profile.name;
+			const existing = localStorage.getItem(key);
+			if (
+				existing !== null &&
+				!confirm(`Replace the local copy of “${profile.name}”?`)
+			)
+				return;
+			if (existing === null && localNames().length >= 16)
+				throw new Error(
+					"Remove a saved profile first. This browser holds up to 16.",
+				);
+			localStorage.setItem(key, JSON.stringify(profile));
+			refreshSaved(profile.name);
+			report("Profile saved locally. Correction settings are unchanged.");
+		});
+	addFit.onclick = () =>
+		perform(() => {
+			entries = addCalibrationFit(
+				entries,
+				read(),
+				channel.selectedIndex,
+				[parseVolts(measured1.value), parseVolts(measured2.value)],
+				[parseVolts(reference1.value), parseVolts(reference2.value)],
+			);
+			date = new Date().toISOString();
+			clearReadings();
+			refreshFits();
+			report("Fit added to the draft.");
+		});
+	use.onclick = () =>
+		perform(() => {
+			const proposed = read();
+			proposed.calibration = readDraft();
+			if (!proposed.channels.some((_, i) => correction(proposed, i)))
+				throw new Error(
+					"No fit matches the enabled inputs. Change the input settings or add a matching fit.",
+				);
+			applied = proposed.calibration;
+			update();
+			report("Profile staged. Apply to use it for new captures.");
+		});
+	disable.onclick = () => {
+		applied = undefined;
+		update();
+		report("Correction disabled in this setup. Apply to commit.");
+	};
+	for (const field of [name, reference, ...readings])
+		field.onkeydown = (event) => {
+			if (event.key !== "Enter" || event.isComposing) return;
+			event.preventDefault();
+			if (readings.includes(field)) addFit.click();
+		};
+
+	return {
+		get profile() {
+			return applied;
+		},
+		restore(profile: VoltageCalibration | undefined) {
+			applied = profile;
+			restoreDraft(profile);
+			report("");
+			perform(() => refreshSaved(profile?.name));
+		},
+		refresh(s: Settings) {
+			for (const [i, input] of s.channels.entries())
+				channel.options[i].disabled = !input.enabled;
+			if (!s.channels[channel.selectedIndex]?.enabled)
+				channel.selectedIndex = s.channels.findIndex((input) => input.enabled);
+			const input = s.channels[channel.selectedIndex];
+			const label = input
+				? inputLabel(input, timing(s.timeUs).slot)
+				: "Enable an input to fit a correction.";
+			const inputKey = `${channel.selectedIndex}: ${label}`;
+			if (target.dataset.input !== inputKey) {
+				clearReadings();
+				target.dataset.input = inputKey;
+				target.textContent = label;
+			}
+			addFit.disabled = !input;
+			disable.disabled = !applied;
+			const status = calibrationStatus(s);
+			badge.textContent = status;
+			const summary = applied
+				? `“${applied.name}” · ${applied.reference} · ${applied.date.slice(0, 10)}. ${status === "unmatched" ? "No enabled input matches; all inputs use nominal volts." : `${status} match; unmatched inputs use nominal volts.`}`
+				: "Correction off. All inputs use nominal volts.";
+			if (active.textContent !== summary) active.textContent = summary;
+		},
+	};
 }
 
 export function editor(apply: (s: Settings) => void) {
@@ -197,6 +449,7 @@ export function editor(apply: (s: Settings) => void) {
 		analog.append(`CH${i + 1}`, position, labelLimit);
 		return { enabled, scale, coupling, probe, position, bandwidth };
 	});
+	const calibration = calibrationEditor(read, update);
 	function read(): Settings {
 		const roll = sweep.value === "Roll";
 		const settings: Settings = {
@@ -216,6 +469,8 @@ export function editor(apply: (s: Settings) => void) {
 			falling: edge.value === "fall",
 			auto: sweep.value === "Auto",
 		};
+		const profile = calibration.profile;
+		if (profile) settings.calibration = profile;
 		if (!roll) settings.pretrigger = Number(pre.value);
 		if (!roll && kind.value === "pulse")
 			settings.mode = {
@@ -249,6 +504,7 @@ export function editor(apply: (s: Settings) => void) {
 		if (alternateSource.selectedOptions[0]?.disabled)
 			alternateSource.value = "";
 		const settings = read();
+		calibration.refresh(settings);
 		const pulse = settings.mode?.kind === "pulse",
 			video = settings.mode?.kind === "video";
 		kind.disabled = pre.disabled = !!settings.roll;
@@ -311,6 +567,7 @@ export function editor(apply: (s: Settings) => void) {
 		}
 	}
 	function populate(s: Settings) {
+		calibration.restore(s.calibration);
 		for (const [i, row] of rows.entries()) {
 			const c = s.channels[i];
 			row.enabled.checked = c.enabled;

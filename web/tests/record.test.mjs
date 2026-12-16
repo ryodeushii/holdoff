@@ -210,6 +210,14 @@ test("session preserves applied pulse settings, clock quality and calibrated sca
 	};
 	const saved = load(serialize(frame, view), "pulse.json").frame;
 	assert.deepEqual(saved.acquisition, acquisition);
+	const old = JSON.parse(serialize(frame, view));
+	old.acquisition.profile = "6204BD V1.00/E005 · estimated volts";
+	old.acquisition.settings.level = 2.05;
+	old.trigger.level = 2.05;
+	const original = load(JSON.stringify(old), "legacy.json").frame;
+	assert.equal(original.acquisition.settings.legacyScale, true);
+	assert.deepEqual(original.values, saved.values);
+	assert.deepEqual(original.raw, saved.raw);
 	assert.match(
 		plotMetadata(saved, view, { interval: "", channels: [], processing: "" })
 			.details[0],

@@ -79,11 +79,11 @@ The largest A-to-A′ gain change through 100 kHz was 0.0063 dB. At 10 MHz the r
 
 ## Voltage and time calibration
 
-The CH4 compensation step above was **2.131–2.154 V** after applying the current estimated scale. This comparison checks consistency on one waveform. It is not a reading against a known 2.000 V standard. At 1 kHz the shared-source split gave **+0.1411 to +0.1444 dB** CH4/CH3 across A/B/A′, or about **1.64–1.68%** higher CH4 amplitude. That is a relative result at one range. It does not identify which input is closer to the source voltage.
+The CH4 compensation step above was **2.131–2.154 V** after applying the original 24.15 counts/div estimate. This comparison checks consistency on one waveform. It is not a reading against a known 2.000 V standard. At 1 kHz the shared-source split gave **+0.1411 to +0.1444 dB** CH4/CH3 across A/B/A′, or about **1.64–1.68%** higher CH4 amplitude. That is a relative result at one range. It does not identify which input is closer to the source voltage.
 
 After subtracting the last direct-split gain at each frequency, the nominal 1 kΩ / 1 kΩ divider gave **0.49916–0.50056** from 1 to 100 kHz. This agrees with the nominal ratio within 0.17%, but neither resistor nor loading was measured independently. It is not an absolute gain reference. The [probe checks](../web/src/probe.ts) recognize offset/gain markers, and [acquisition](../web/src/acquire.ts) applies stored trims. Markers do not establish trim validity. The [recording format](../web/src/record.ts) identifies converted values as estimated volts.
 
-**Disposition:** Keep the existing estimated voltage and nominal timing labels. None of these records justifies changing factory trims, fixed scale coefficients or timebase calibration.
+**Disposition:** Keep estimated voltage and nominal timing labels. Relative measurements alone do not justify changing factory trims or timebase calibration. The v2 nominal conversion below comes from the vendor read path, not a fit to this unit.
 
 **Equipment still needed:** A traceable DC voltage calibrator or precision source verified with a calibrated DMM, and characterized probe attenuation and terminations. Measure offset and both-polarity gain across ranges, channels and applicable ADC modes. Check AC response separately with a calibrated source. Use an independent oscillator and counter for the sample timebase. Record reference uncertainties and repeatability before reporting accuracy.
 
@@ -129,7 +129,25 @@ To compare slopes, average valid raw bytes at each meter reading, subtract the m
 | 1 | 24.904 | 25.104 | +0.01% | +0.81% |
 | 2 | 24.978 | 24.927 | +0.30% | +0.10% |
 
-At 1 V/div and the 3.271 V meter reading, using raw center 128 and this slope gives 3.293 V on both channels. This is an offline estimate, not a new measurement. The test covers centered, positive DC in four-lane mode. It does not establish off-center zero, trigger thresholds, or absolute accuracy. The web profile still uses the original scale.
+At 1 V/div and the 3.271 V meter reading, using raw center 128 and this slope gives 3.293 V on both channels. This is an offline estimate, not a new measurement. The test covers centered, positive DC in four-lane mode. It does not establish off-center zero, trigger thresholds, or absolute accuracy. New acquisitions use this linear scale. The browser preserves raw headroom and does not apply the vendor's display clipping or integer rounding.
+
+### Shorted-input hardware position
+
+Local records 72–109 in `captures/dc-1797438906360` used 4,096 samples, Auto, zero trigger level, DC ×1, no bandwidth limit and CH3/CH4 shorted to their own grounds. Count the raw mean after excluding stale slots. At 0.2 V/div the four-lane means at positions 0, 64, 128, 192 and 255 were approximately 28, 78, 128, 178 and 227. At 0.5 V/div they were approximately 87–88, 107–108, 128, 147–148 and 166–167. A position-64 pass over all twelve ranges also showed reduced travel at 50 mV/div and 5 V/div.
+
+| ADC mode | CH3/CH4 raw means at 64 → 192, 0.2 V/div | At 64 → 192, 0.5 V/div |
+| --- | --- | --- |
+| Four lanes | 78.0–78.1 → 177.9–178.0 | 107.0–108.0 → 147.0–148.0 |
+| Two lanes | 78.9–79.3 → 177.9–178.6 | 109.0 → 146.0 |
+| One lane | 79.6–79.9 → 179.0–179.2 | 111.2–111.3 → 144.0 |
+
+The v2 model uses center 128 and 50 codes per 64 position steps, except 50 mV/div, 0.5 and 5 V/div (20, 18.5 or 16.5 codes for four, two or one lane). Only the 0.5 V/div narrow range was checked in fast modes. These are approximate slopes, not per-input zero adjustments. At 2 mV/div and position 64, CH3 averaged 86.75 rather than 78. A centered short also had a positive offset. Validate the actual range before making small DC measurements. Trigger programming uses the inverse of the same model; this does not verify comparator accuracy.
+
+### Conversion v2 replay and hardware checks
+
+In headed Chrome, records 110–121 used the production build. With both probes shorted, a temporary CH3 test fit (gain 0.75, offset +125 mV) gave a mean of +124.98 mV. Disabling it returned CH3 to −0.01 mV. This tests the software path, not physical accuracy. No correction was left active. At 2 mV/div, CH4 noise triggered at +0.4 mV and Auto returned an untriggered frame at +6 mV. This is a threshold sanity check, not a calibrated crossing test.
+
+All four inputs returned 4,096 samples together at 1.25 MS/s, in pairs at 500 MS/s and individually at 1 GS/s. Only CH3 and CH4 had shorted probes. CH1 and CH2 had no known reference, so this checks acquisition, not their zero or gain. A fresh Node process loaded and re-decoded 110 historical and 12 v2 session exports. All 5,070,848 sample slots, including gaps, matched the saved values. Applying nominal v2 conversion offline to both original 3.271 V endpoint captures gave 3.293 V on both channels.
 
 ## Reproduce the offline analysis
 

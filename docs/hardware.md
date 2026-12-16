@@ -297,7 +297,7 @@ With CH3 connected to generator OUT at 0.2 V/div and CH4 to compensation at 0.5 
 | 500 MS/s | CH3 + CH4 | 499.89 | 99.97 | 49.99 | 104.82 |
 | 1 GS/s | CH3 | 999.65 | 199.95 | 99.97 | 102.94 |
 
-For the CH4 test, CH4 replaced CH3 in single-input captures. The 6254BC driver estimates of 21.6 and 21.1 counts/div made the fast modes report a 2.41–2.45 V step instead of the quad baseline of 2.13 V. The web profile now uses the same 24.15 counts/div estimate for all modes, retaining separate hardware trims and zero positions. Reprocessing the same raw steps gives 2.13–2.17 V. Previously exported JSON sessions retain their original decoded voltages.
+For the CH4 test, CH4 replaced CH3 in single-input captures. The 6254BC driver estimates of 21.6 and 21.1 counts/div made the fast modes report a 2.41–2.45 V step instead of the quad baseline of 2.13 V. The first common web scale used 24.15 counts/div for all modes, giving 2.13–2.17 V. The [v2 conversion](qualification.md#windows-conversion-audit) uses 24.90234375 counts/div, giving 2.07–2.10 V for these same raw steps. Previously exported JSON sessions retain their original decoded voltages.
 
 At 1 MHz the fitted CH3 amplitudes using the common scale were 1.045–1.066 Vpp. A residual lane bias remains: at 500 MS/s the means of the four sample-index classes modulo four on the CH4 high plateau differed by up to 40 mV. CH4 first crossed 1 V about 188–204 ns before the nominal center marker at a 0.5 V rising threshold. Do not treat T as a measured crossing.
 

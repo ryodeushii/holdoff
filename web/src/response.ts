@@ -25,6 +25,13 @@ export function sameInput(
 		(a.position ?? 128) === (b.position ?? 128)
 	);
 }
+export function sameConversion(a: SweepEvidence, b: SweepEvidence) {
+	return (
+		a.conversionVersion === b.conversionVersion &&
+		(a.calibration === b.calibration ||
+			JSON.stringify(a.calibration) === JSON.stringify(b.calibration))
+	);
+}
 export function normalized(
 	record: SweepRecord,
 	base: SweepRecord,
@@ -55,6 +62,7 @@ export function normalized(
 			return missing("Missing fit evidence");
 		if (
 			a.timeUs !== b.timeUs ||
+			!sameConversion(a, b) ||
 			!sameInput(a.reference, b.reference) ||
 			!sameInput(a.response, b.response)
 		)

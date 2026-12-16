@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { load } from "../web/src/record.ts";
 import { captureWindow, defaults } from "../web/src/settings.ts";
-import { loadSweep } from "../web/src/sweep-file.ts";
 import { measureSweepPoint } from "../web/src/sweep.ts";
+import { loadSweep } from "../web/src/sweep-file.ts";
 
 const usage = `Usage:
   node scripts/qualify.mjs plateau FILE CHANNEL FIRST END
@@ -161,6 +161,8 @@ function sweep(file) {
 				const { raw, timeUs, triggered, reference, response } = evidence;
 				const settings = {
 					...defaults,
+					legacyScale: evidence.conversionVersion === 1 ? true : undefined,
+					calibration: evidence.calibration,
 					timeUs,
 					samples: raw.byteLength / 2,
 					source: reference.channel - 1,

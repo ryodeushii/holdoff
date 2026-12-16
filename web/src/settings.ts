@@ -1,10 +1,17 @@
 import profile from "./profile.json" with { type: "json" };
 
 import { type TriggerMode, validateMode } from "./trigger.ts";
+import {
+	correction,
+	type VoltageCalibration,
+	validateCalibration,
+} from "./voltage-calibration.ts";
 export const positions = profile.positions;
 type Edge = { source: number; falling: boolean; level: number };
 
 export type Settings = Edge & {
+	legacyScale?: true;
+	calibration?: VoltageCalibration;
 	channels: {
 		enabled: boolean;
 		volts: number;
@@ -70,43 +77,70 @@ export function maxSamples(inputs: number) {
 function zeroCode(
 	mode: ReturnType<typeof adcMode>,
 	volts: number,
-	position = 128,
+	position: number,
+	legacy = false,
 ) {
-	const [low, center, high] = mode.zero[ranges.indexOf(volts)];
-	return position === 128 ? center : low + ((high - low) * position) / 255;
-}
-export function triggerCode({
-	channels,
-	source,
-	level,
-	timeUs,
-}: Pick<Settings, "channels" | "source" | "level" | "timeUs">): number {
-	const { volts, probe, position } = channels[source];
-	const mode = adcMode(timeUs);
-	const zero = zeroCode(mode, volts, position);
-	return Math.round(zero + (level / (volts * probe)) * mode.counts);
+	if (legacy) {
+		const [low, center, high] = mode.zero[ranges.indexOf(volts)];
+		return position === 128 ? center : low + ((high - low) * position) / 255;
+	}
+	// V1.00/E005 shorted-input travel per 64 position steps. The 5-series
+	// ranges have reduced travel, especially when converters interleave.
+	const narrow = volts === 0.05 || volts === 0.5 || volts === 5;
+	const travel = narrow ? [16.5, 18.5, 20][mode.slot] : 50;
+	return 128 + ((position - 128) * travel) / 64;
 }
 
-function validateEdge(
-	{ channels, timeUs }: Settings,
-	{ source, falling, level }: Edge,
-	label: string,
-) {
+// Both the ADC decoder and the trigger comparator use the same raw coordinates.
+function transfer(s: Settings, ch: number) {
+	const { volts, probe, position = 128 } = s.channels[ch];
+	const mode = adcMode(s.timeUs);
+	const zero = zeroCode(mode, volts, position, s.legacyScale);
+	const fit = s.calibration && correction(s, ch);
+	const scale =
+		((volts * probe) / (s.legacyScale ? 24.15 : mode.counts)) *
+		(fit?.gain ?? 1);
+	return { zero, scale, offset: fit?.offset ?? 0 };
+}
+
+export function voltsPerCode(s: Settings, ch: number) {
+	return transfer(s, ch).scale;
+}
+
+export function triggerCode(settings: Settings, edge: Edge = settings): number {
+	const { zero, scale, offset } = transfer(settings, edge.source);
+	return Math.round(zero + (edge.level - offset) / scale);
+}
+
+function validateEdge(settings: Settings, edge: Edge, label: string) {
+	const { source, falling, level } = edge;
 	if (
 		!Number.isInteger(source) ||
 		source < 0 ||
-		source >= channels.length ||
-		!channels[source].enabled
+		source >= settings.channels.length ||
+		!settings.channels[source].enabled
 	)
 		throw new Error(`${label} source must be an enabled channel.`);
 	if (typeof falling !== "boolean")
 		throw new Error(`Invalid ${label.toLowerCase()} slope.`);
-	const code = triggerCode({ channels, source, level, timeUs });
-	if (!Number.isFinite(level) || code < 0 || code > 228)
+	const code = triggerCode(settings, edge);
+	if (
+		!Number.isFinite(level) ||
+		!Number.isFinite(code) ||
+		code < 0 ||
+		code > 228
+	)
 		throw new Error(`${label} level is outside the source channel's range.`);
 }
 
 export function validate(settings: Settings): void {
+	if (
+		settings.legacyScale !== undefined &&
+		(settings.legacyScale !== true || settings.calibration !== undefined)
+	)
+		throw Error("Invalid legacy voltage conversion.");
+	if (settings.calibration !== undefined)
+		validateCalibration(settings.calibration);
 	const { channels, timeUs, samples, source, auto, roll, alternate } = settings;
 	if (channels.length !== 4) throw new Error("Expected four channel settings.");
 	for (const {
@@ -218,19 +252,16 @@ export function decode(
 		triggered,
 		settings.roll,
 	);
-	const mode = adcMode(settings.timeUs);
 	for (let ch = 0; ch < channels.length; ch++) {
-		const { enabled, volts, probe } = channels[ch];
-		if (!enabled) continue;
+		if (!channels[ch].enabled) continue;
 		// With three enabled inputs the missing channel still occupies its RAM byte.
 		const offset = stride === 4 ? ch : samples.length;
-		const zero = zeroCode(mode, volts, channels[ch].position);
-		const scale = (volts * probe) / mode.counts;
+		const { zero, scale, offset: bias } = transfer(settings, ch);
 		const values = new Float64Array(length);
 		if (first) values.fill(Number.NaN, 0, first);
 		if (end < length) values.fill(Number.NaN, end);
 		for (let i = first; i < end; i++)
-			values[i] = (raw.getUint8(i * stride + offset) - zero) * scale;
+			values[i] = (raw.getUint8(i * stride + offset) - zero) * scale + bias;
 		samples.push(values);
 	}
 	return samples;
