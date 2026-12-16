@@ -1,5 +1,9 @@
 import { node } from "./dom.ts";
-import { type EndpointResult, endpointTrial } from "./endpoint-trial.ts";
+import {
+	type EndpointCheck,
+	type EndpointResult,
+	endpointTrial,
+} from "./endpoint-trial.ts";
 import { changedCells } from "./offset-plan.ts";
 import {
 	type Operation,
@@ -11,6 +15,29 @@ import { ranges } from "./settings.ts";
 import type { Exclusive } from "./zero-center.ts";
 import { address, fingerprint } from "./zero-model.ts";
 
+function showChecks(root: HTMLElement, checks: EndpointCheck[]) {
+	const summary = document.createElement("details"),
+		title = document.createElement("summary");
+	title.textContent = `All ${checks.length} groups · baseline and rail evidence`;
+	summary.append(title);
+	for (const check of checks) {
+		const { ch, slot, indices } = address(check.cell);
+		const row = document.createElement("details"),
+			label = document.createElement("summary");
+		label.textContent = `CH${ch + 1} · ${[1000, 500, 250][slot]} MS/s · ${ranges[indices[0]]} V/div · ${check.reason}`;
+		row.append(label);
+		const baseline = document.createElement("p");
+		baseline.textContent = `Center error ${check.baseline.mean.toFixed(2)} codes · spread ${check.baseline.spread.toFixed(2)} codes`;
+		row.append(baseline);
+		for (const point of check.points) {
+			const p = document.createElement("p");
+			p.textContent = `DAC ${point.word} · normalized means ${point.frames.map((v) => v.toFixed(3)).join(", ")}`;
+			row.append(p);
+		}
+		summary.append(row);
+	}
+	root.append(summary);
+}
 function showResults(root: HTMLElement, results: EndpointResult[]) {
 	root.replaceChildren();
 	for (const row of results) {
@@ -124,6 +151,8 @@ export function selfCalibration(
 							message,
 						);
 						signal.throwIfAborted();
+						showResults(results, trial.results);
+						showChecks(results, trial.checks);
 						if (!trial.results.length) {
 							message(
 								"No verified endpoint improvements. Stored calibration unchanged.",
@@ -138,7 +167,6 @@ export function selfCalibration(
 							)
 						)
 							throw Error("Preview does not match measured groups.");
-						showResults(results, trial.results);
 						candidate = { kind: "save", offset: trial.offset, key };
 						message(
 							`${changes.length} verified pairs. Review the low/high DAC words and residuals. Nothing saved to the scope.`,

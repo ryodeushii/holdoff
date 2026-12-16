@@ -100,6 +100,12 @@ function railState(frames: number[], high: boolean) {
 }
 
 type RailPoint = { word: number; frames: number[] };
+export type EndpointCheck = {
+	cell: number;
+	baseline: Observation;
+	reason: string;
+	points: RailPoint[];
+};
 type Bracket = { outside: RailPoint; inside: RailPoint };
 
 function* bracket(
@@ -126,7 +132,27 @@ function* bracket(
 			direction * Math.min(width - margin, Math.max(margin, step));
 		const frames = yield word;
 		const clipped = railState(frames, high);
-		if (clipped === undefined) return;
+		if (clipped === undefined) {
+			// A stable half-code plateau can straddle the vendor threshold.
+			// Never classify it by averaging: require two unambiguous neighbors
+			// within the same eight-count tolerance and recheck both in search().
+			if (Math.max(...frames) - Math.min(...frames) > 1) return;
+			const outer = word + direction * 4,
+				inner = word - direction * 4;
+			if (
+				Math.abs(outer - center) > maxShift ||
+				Math.abs(inner - center) > maxShift
+			)
+				return;
+			const outerFrames = yield outer;
+			if (railState(outerFrames, high) !== true) return;
+			const innerFrames = yield inner;
+			if (railState(innerFrames, high) !== false) return;
+			return {
+				outside: { word: outer, frames: outerFrames },
+				inside: { word: inner, frames: innerFrames },
+			};
+		}
 		if (clipped) outside = { word, frames };
 		else inside = { word, frames };
 	}
@@ -166,6 +192,7 @@ async function capture<T>(
 	signal: AbortSignal,
 	read: Generator<number | undefined, T, number[]>,
 	bounds?: Pair,
+	points?: RailPoint[],
 ) {
 	const stop = new AbortController();
 	const active = AbortSignal.any([signal, stop.signal]);
@@ -195,6 +222,8 @@ async function capture<T>(
 		async (raw, _, triggered) => {
 			means.push(frameMean(raw, settings, triggered, bounds !== undefined));
 			if (means.length !== framesPerWord) return;
+			if (!point.done && point.value !== undefined)
+				points?.push({ word: point.value, frames: means });
 			point = read.next(means);
 			if (point.done) stop.abort();
 			else {
@@ -224,7 +253,11 @@ export async function endpointTrial(
 	gain: DataView,
 	signal: AbortSignal,
 	progress: (text: string) => void,
-): Promise<{ offset: DataView; results: EndpointResult[] }> {
+): Promise<{
+	offset: DataView;
+	results: EndpointResult[];
+	checks: EndpointCheck[];
+}> {
 	signal.throwIfAborted();
 	if (
 		offset.byteLength !== 1154 ||
@@ -248,6 +281,7 @@ export async function endpointTrial(
 	const deadline = AbortSignal.timeout(trialMs);
 	const active = AbortSignal.any([signal, deadline]);
 	const results: EndpointResult[] = [];
+	const checks: EndpointCheck[] = [];
 	let applied: Settings | undefined;
 	let failure: { error: unknown } | undefined;
 	try {
@@ -279,7 +313,18 @@ export async function endpointTrial(
 				return capture(device, table, gain, settings, active, centerReading());
 			};
 			const first = await readCenter(original, indices[0], "Stored offset");
-			if (!stable(first) || Math.abs(first.mean) <= 0.5) continue;
+			const check: EndpointCheck = {
+				cell,
+				baseline: first,
+				reason: "Unstable or outside zero limits",
+				points: [],
+			};
+			checks.push(check);
+			if (!stable(first)) continue;
+			if (Math.abs(first.mean) <= 0.5) {
+				check.reason = "Within half a code";
+				continue;
+			}
 			const before = [first];
 			for (const index of indices.slice(1))
 				before.push(await readCenter(original, index, "Stored offset"));
@@ -295,13 +340,29 @@ export async function endpointTrial(
 				active,
 				search(saved),
 				saved,
+				check.points,
 			);
-			if (
-				!proposed ||
-				!endpointPairValid(saved, proposed) ||
-				(proposed.lo === saved.lo && proposed.hi === saved.hi)
-			)
+			if (!proposed) {
+				const last = check.points[check.points.length - 1];
+				const high = last.word > (saved.lo + saved.hi) / 2;
+				const state = railState(last.frames, high);
+				const edge = high ? "High" : "Low";
+				check.reason =
+					state === undefined
+						? `${edge} rail unstable or ambiguous`
+						: Math.abs(last.word - (high ? saved.hi : saved.lo)) === maxShift
+							? `${edge} transition not bracketed`
+							: `${edge} transition not resolved within 8 counts`;
 				continue;
+			}
+			if (!endpointPairValid(saved, proposed)) {
+				check.reason = "Outside permitted span";
+				continue;
+			}
+			if (proposed.lo === saved.lo && proposed.hi === saved.hi) {
+				check.reason = "Stored endpoints reproduced";
+				continue;
+			}
 			const after: Observation[] = [];
 			working.setUint16(at, proposed.lo, true);
 			working.setUint16(at + 2, proposed.hi, true);
@@ -309,7 +370,10 @@ export async function endpointTrial(
 				after.push(await readCenter(working, index, "Proposed offset"));
 			working.setUint16(at, saved.lo, true);
 			working.setUint16(at + 2, saved.hi, true);
-			if (!improved(before, after)) continue;
+			if (!improved(before, after)) {
+				check.reason = "No stable improvement across ranges";
+				continue;
+			}
 			const restored: Observation[] = [];
 			for (const index of indices)
 				restored.push(
@@ -320,8 +384,11 @@ export async function endpointTrial(
 				!restored.every(
 					(v, i) => stable(v) && Math.abs(v.mean - before[i].mean) <= 1,
 				)
-			)
+			) {
+				check.reason = "Stored baseline did not repeat";
 				continue;
+			}
+			check.reason = "Verified improvement";
 			verified.setUint16(at, proposed.lo, true);
 			verified.setUint16(at + 2, proposed.hi, true);
 			results.push({ cell, original: saved, proposed, before, after });
@@ -355,5 +422,5 @@ export async function endpointTrial(
 	}
 	if (failure) throw failure.error;
 	active.throwIfAborted();
-	return { offset: verified, results };
+	return { offset: verified, results, checks };
 }

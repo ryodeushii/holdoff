@@ -209,7 +209,7 @@ A separate **Single** acquisition on CH3 at 1 GS/s, 0.2 V/div measured −0.4862
 
 ### Persistent scope offsets
 
-**Status: experimental, not physically qualified.** The previous bare-input measurements are center shifts, not endpoint-search or write results. Never use a probe-zero measurement, two-point voltage fit or a different device’s table as scope self-calibration data.
+**Status: preview exercised on hardware; no candidate qualified for a permanent write.** The previous bare-input measurements are center shifts, not endpoint-search or write results. Never use a probe-zero measurement, two-point voltage fit or a different device’s table as scope self-calibration data.
 
 The installer and SDK are not interchangeable. `Scope.exe` passes 577 words at `0x430f13` and requests a reread at `0x430f2e`. Installed 2.2.7 `HTHardDll.dll` (SHA-256 prefix `c8045d9da953`) reads at `0x10005850` and writes at `0x100058d0` without adjusting the words. Its position path `0x10006320 → 0x10006240` interpolates and sends the DAC word directly, with 20 ms settling. The x86 SDK copy at `0x10005a60` instead adds five to the first 576 words on write. Do not apply that bias.
 
@@ -221,7 +221,15 @@ The installed DLL splits 1,154 bytes into 1,024 and 130. The running FX2 firmwar
 
 **Recovery** requires the previous backup and the same browser origin’s latest receipt. The receipt records the intended pairs and pre/post image hashes before writing. Keep both; clearing site data can remove rollback evidence. On interruption, keep USB power connected, stop other clients and do not retry. Read stored tables, select the pre-change backup and use **Review restore**. Each affected byte must be either the old or intended value and the rest of EEPROM must match. Unknown damage requires independent inspection. Restoration also needs typed confirmation. Neither operation is atomic.
 
-**Physical release gates:** confirm warm, bare inputs; compare repeated endpoint previews with center-only results; obtain separate authorization for a specific write; check two complete readbacks, cold boot, offsets, gain preservation and Windows compatibility. Test restoration separately with approval. Probe zero requires grounded tips, not open BNC inputs.
+#### Endpoint preview results
+
+Three RAM-only previews with warm, bare inputs produced no eligible changes. The first detailed run found twelve low transitions where four frame means disagreed on which side of 0.5 they lay. For example, CH1 at 1 GS/s on the 1 V/div base row gave 0.500, 0.499, 0.499 and 0.500 at DAC 12121. Those are means of normalized ADC codes, not voltage noise measurements.
+
+The final run checked neighboring words four counts to either side of an ambiguous point. Both sides must be unambiguous within the same eight-count bracket, then repeat. Of 36 groups, 13 were already within half a code, 12 failed baseline limits, nine had unresolved low transitions and two had ambiguous high transitions. CH3 at 1 GS/s on the 1 V/div base row gave 254.556, 254.649, 254.576 and 254.550 at DAC 45557, straddling 254.6. A fresh download of both tables matched the previous 1,732 bytes exactly. The result does not establish that the previous calibration is ideal.
+
+The browser checked the firmware and two full reads during restore review, then refused restoration without a matching receipt. Save, incomplete transfer, lost write and rollback were exercised against a simulated device using a private copy of the recovered image, not the physical EEPROM.
+
+**Remaining release gates:** resolve the threshold ambiguity without assuming a single noisy crossing is a valid endpoint. Require repeatable improvement, separate authorization for a specific write, two complete readbacks, cold boot, offset and gain checks and Windows compatibility. Test restoration separately with approval. Probe zero requires grounded tips, not open BNC inputs.
 
 ## Reproduce the offline analysis
 

@@ -45,7 +45,10 @@ function fixture(sample, onSample) {
 			else if (command === 5) {
 				assert.equal(size, 4096);
 				const word = dac.get(0);
-				new Uint8Array(data.buffer).fill(sample({ word, trim, progress }));
+				const value = sample({ word, trim, progress });
+				const bytes = new Uint8Array(data.buffer);
+				if (value instanceof Uint8Array) bytes.set(value);
+				else bytes.fill(value);
 				onSample?.({ trim, word });
 			} else assert.equal(command, 13);
 			return { status: "ok", data };
@@ -79,7 +82,14 @@ test("returns only measured group changes and leaves the original DAC and gain a
 		return second && progress.includes(" · 0.5 V/div · ") ? 136 : 128;
 	});
 	const original = new Uint8Array(f.offset.buffer).slice();
-	const { offset, results } = await f.run(new AbortController().signal);
+	const { offset, results, checks } = await f.run(new AbortController().signal);
+	assert.equal(checks[0].reason, "Verified improvement");
+	assert.equal(checks[1].reason, "No stable improvement across ranges");
+	assert.equal(checks[2].reason, "Within half a code");
+	assert.deepEqual(checks[0].points[0], {
+		word: source.lo - 256,
+		frames: [0, 0, 0, 0],
+	});
 	assert.equal(results.length, 1);
 	const [result] = results;
 	assert.equal(result.cell, 0);
@@ -111,6 +121,33 @@ test("returns only measured group changes and leaves the original DAC and gain a
 	);
 });
 
+test("a threshold tie requires unambiguous neighbors on both sides before continuing", async () => {
+	const stop = new AbortController();
+	let tied = 0;
+	const f = fixture(({ word, trim, progress }) => {
+		if (!progress.startsWith("1/36 ·")) {
+			stop.abort();
+			return 128;
+		}
+		if (trim !== 1024) return 133;
+		if (word === 12085) {
+			// Auto discards 16 slots. Alternate exactly 1/2 and just below.
+			return new Uint8Array(4096).fill(28).fill(29, 2056 + (tied++ % 2));
+		}
+		if (word > center) {
+			stop.abort();
+			return 227;
+		}
+		return word < 12085 ? 28 : 31;
+	});
+	await assert.rejects(f.run(stop.signal), { name: "AbortError" });
+	assert.equal(tied, 4);
+	const words = f.commands
+		.filter((b) => b.length === 4 && b[0] === 0)
+		.map((b) => b[2] + 256 * b[3]);
+	const tie = words.indexOf(12085);
+	assert.deepEqual(words.slice(tie, tie + 4), [12085, 12081, 12089, 45256]);
+});
 test("cancellation during an endpoint capture disarms and restores normal gain and DAC", async () => {
 	const stop = new AbortController();
 	const f = fixture(
