@@ -23,6 +23,7 @@ import {
 import type { Frame } from "./record.ts";
 import "./lab.css";
 import { auditPanel } from "./audit-panel.ts";
+import type { GateTraces } from "./gate-data.ts";
 import { gatePanel } from "./gate-panel.ts";
 import { switchingLab } from "./switching-lab.ts";
 
@@ -564,14 +565,25 @@ export function lab(
 		hit.hidden = verdict?.state !== "fail";
 	}
 
-	function update(frame: Frame, start: number, end: number, force = false) {
+	let traces: GateTraces | undefined;
+	function update(
+		frame: Frame,
+		start: number,
+		end: number,
+		force = false,
+		next = traces,
+	) {
+		const changed = next !== traces;
+		traces = next;
 		if (
 			!force &&
 			view?.frame === frame &&
 			view.start === start &&
 			view.end === end
-		)
+		) {
+			if (changed) gates.update(view, traces);
 			return;
+		}
 		const ids = frame.channels.join(",");
 		if (ids !== channels) {
 			channels = ids;
@@ -590,7 +602,7 @@ export function lab(
 		const missing: LabUnavailable = {};
 		const current = measureLab(frame, start, end, channel, ref, missing);
 		view = { frame, start, end, channel, reference: ref, readings: current };
-		gates.update(view);
+		gates.update(view, traces);
 		if (!force) switching.update(frame, start, end);
 		const { setup, time } = captureContext(frame);
 		const scope = JSON.stringify([
@@ -749,10 +761,11 @@ export function lab(
 			spec: audit.draft({ validateMask: !limitsOnly }),
 			settings: view?.frame.acquisition?.settings,
 		}),
-		update(frame: Frame, start: number, end: number) {
-			update(frame, start, end);
+		update(frame: Frame, start: number, end: number, next: GateTraces) {
+			update(frame, start, end, false, next);
 		},
 		reset() {
+			traces = undefined;
 			audit.frameChanged();
 			switching.reset();
 			view = undefined;

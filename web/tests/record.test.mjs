@@ -237,8 +237,8 @@ test("sessions preserve up to eight gates in original sample coordinates", () =>
 		{ channel: 2, start: 4095, end: 4096, metric: "rms" },
 		{ channel: 3, start: 2300, end: 4096, metric: "period" },
 		{ channel: 4, start: 100, end: 4000, metric: "duty" },
-		{ channel: 4, start: 50, end: 800, metric: "rms" },
-		{ channel: 3, start: 700, end: 1000, metric: "period" },
+		{ channel: "CH4", start: 50, end: 800, metric: "stdev" },
+		{ channel: "M3", start: 700, end: 1000, metric: "frequency" },
 	];
 	const zoomed = { ...view, first: 90, span: 40, gates };
 	assert.deepEqual(load(serialize(frame, zoomed), "gates.json").view, zoomed);
@@ -268,7 +268,11 @@ test("sessions reject malformed or out-of-bounds gates", () => {
 		[{ ...gate, start: 5, end: 5 }],
 		[{ ...gate, start: 5, end: 4 }],
 		[{ ...gate, metric: undefined }],
-		[{ ...gate, metric: "frequency" }],
+		[{ ...gate, metric: "toString" }],
+		[{ ...gate, metric: ["frequency"] }],
+		[{ ...gate, channel: "CH5" }],
+		[{ ...gate, channel: "M1" }],
+		[{ ...gate, channel: "3" }],
 		[{ ...gate, label: "unknown field" }],
 		Array(9).fill(gate),
 	]) {

@@ -2,7 +2,7 @@ import { type Annotation, validNotes } from "./annotations.ts";
 import { durationMs, type Generator } from "./burst.ts";
 import { type ComparisonSettings, validEnvelope } from "./compare-data.ts";
 import { type DecoderView, validDecoder } from "./decoder-view.ts";
-import type { MeasurementGate } from "./gate-data.ts";
+import { gateMetrics, type MeasurementGate } from "./gate-data.ts";
 import {
 	type Divisions,
 	type MathLabel,
@@ -141,17 +141,18 @@ function validGates(gates: MeasurementGate[], size: number) {
 			(gate) =>
 				gate &&
 				typeof gate === "object" &&
-				Number.isInteger(gate.channel) &&
-				gate.channel >= 1 &&
-				gate.channel <= 4 &&
+				(typeof gate.channel === "string"
+					? /^(?:CH[1-4]|M[23]?)$/.test(gate.channel)
+					: Number.isInteger(gate.channel) &&
+						gate.channel >= 1 &&
+						gate.channel <= 4) &&
 				Number.isInteger(gate.start) &&
 				Number.isInteger(gate.end) &&
 				gate.start >= 0 &&
 				gate.start < gate.end &&
 				gate.end <= size &&
-				(gate.metric === "period" ||
-					gate.metric === "duty" ||
-					gate.metric === "rms") &&
+				typeof gate.metric === "string" &&
+				Object.hasOwn(gateMetrics, gate.metric) &&
 				Object.keys(gate).length === 4,
 		)
 	);

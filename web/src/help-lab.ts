@@ -220,8 +220,14 @@ const byId: Record<string, string> = {
 };
 
 const labFields: Record<string, string> = {
+	"pin-trace":
+		"Raw reads the selected physical input. Display follows channel processing. Math follows the named formula slot.",
+	"gate-extremum":
+		"Locate the sample that produced this minimum or maximum in the current record.",
+	"gate-stats-reset":
+		"Clear the selected gate’s displayed-frame history without counting the current frame again.",
 	"pin-metric":
-		"Period and duty average resolved cycles. RMS uses all finite input voltages in the pinned interval.",
+		"Timing uses resolved cycles. Frequency is the reciprocal of mean period. Level statistics use finite samples in the selected trace’s own units.",
 	"pin-range":
 		"Save this input and the selected sample range, or the current measurement range if nothing is selected. Pin up to eight gates.",
 	"gates-csv":

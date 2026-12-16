@@ -268,8 +268,12 @@ New hardware sessions include `acquisition.settings` (applied input ranges, prob
 
 1. Select the first burst on the waveform. Open **Measurements → Pinned measurements · Cycle evidence**, choose the input above the readings and select **Period → Pin range**. Without a selection, the current measurement range is used.
 2. Select another burst, choose **RMS** and pin it. Up to eight measurements keep their own input and sample range. Zoom, cursor changes and display filters do not move them. **Save → Session** keeps the gates and the captured inputs. A gate on an absent input cannot produce a reading.
-3. Choose a pinned row to reselect that range. Period and positive duty use the mean of resolved rising-to-rising cycles in this frame. Sort cycles by value or isolate unresolved intervals. Select an interval to locate it on the waveform. The histogram excludes unresolved intervals and is separate from **Frame statistics**. RMS uses finite voltage samples only; check the sample coverage.
+3. Choose a pinned row to reselect that range. Period, high width, low width and positive duty average resolved rising-to-rising cycles in this frame. Frequency is the reciprocal of the mean period. Individual cycle rows use that cycle’s period. Sort cycles by value or isolate unresolved intervals. Select an interval to locate it on the waveform. The histogram excludes unresolved intervals and is separate from **Frame statistics**.
 4. **Export gates CSV** includes all gates and their evidence, regardless of sorting or pagination. Sample ranges include the first sample and exclude the end. Timing uses interpolated crossings, so durations can differ from the integer range length. A gap between rising edges marks one unresolved interval, not a count of lost cycles.
+
+Raw inputs use the captured voltages. A display gate follows the displayed channel after processing, without the vertical screen offset. A math gate follows the named slot, not a frozen copy of its formula. If the slot is absent the reading is unavailable. RMS, mean, standard deviation, minimum, maximum and peak-to-peak use finite samples in the trace’s own units. Check coverage before comparing readings.
+
+Use **Farthest from cycle mean** to investigate unusual cycles. For minimum or maximum, jump directly to the sample. **Displayed-frame statistics** tracks up to 128 displayed frames per gate, not every acquired frame. Reset applies only to the selected gate.
 
 ### Shared decoder timeline
 

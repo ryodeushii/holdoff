@@ -8,6 +8,7 @@ import { shiftGroup, timeGate } from "./cursor-tools.ts";
 import { node } from "./dom.ts";
 import { edgeTiming, timingLabel } from "./edge-timing.ts";
 import { evaluate } from "./expressions.ts";
+import type { GateTraces } from "./gate-data.ts";
 import { lab } from "./lab.ts";
 import { defaults as defaultColors } from "./layout-data.ts";
 import { levelHandle, parseVolts } from "./level.ts";
@@ -183,6 +184,8 @@ const loupe = node<HTMLCanvasElement>("#loupe");
 let labels: string[] = [];
 let inputs = 0;
 let reference: Float64Array[] | undefined;
+let gateTraces: GateTraces | undefined;
+let referenceRevision = 0;
 const pin = node("#reference");
 const ideal = node<HTMLButtonElement>("#ideal"),
 	difference = node<HTMLButtonElement>("#difference");
@@ -844,8 +847,26 @@ function draw() {
 	);
 	if (current && !mathRoot.hidden)
 		power.update(current, validStart, validEnd, !!region);
-	if (current && !labRoot.hidden)
-		advanced.update(current, validStart, validEnd);
+	if (current && !labRoot.hidden) {
+		if (!gateTraces) {
+			let context: string | undefined;
+			gateTraces = {
+				labels,
+				units,
+				values: data,
+				get context() {
+					context ??= JSON.stringify({
+						processing: processor.save(),
+						math: math.value,
+						expressions: mathLabels.map((_, slot) => formulas.expression(slot)),
+						referenceRevision: reference ? referenceRevision : undefined,
+					});
+					return context;
+				},
+			};
+		}
+		advanced.update(current, validStart, validEnd, gateTraces);
+	}
 }
 function move(start: number) {
 	first = Math.max(0, Math.min(size - span, Math.round(start)));
@@ -906,6 +927,7 @@ function clearMathCursor() {
 }
 function setMath() {
 	if (!current) return;
+	gateTraces = undefined;
 	data.length = inputs;
 	const nextUnits = display.units.slice();
 	const active: number[] = [];
@@ -1003,6 +1025,7 @@ pin.onclick = () => {
 	if (reference) clearReference();
 	else {
 		reference = current?.values.slice();
+		referenceRevision++;
 		pin.setAttribute("aria-pressed", "true");
 	}
 	refreshTraces();

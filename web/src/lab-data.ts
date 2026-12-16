@@ -159,14 +159,13 @@ function edges(
 	return result;
 }
 
-function detectTiming(frame: Frame, index: number, start: number, end: number) {
-	const values = frame.values[index];
-	const { count, level } = levels(
-		values,
-		start,
-		end,
-		frame.raw ? frame.ranges[index] / 4 : 0,
-	);
+function detectTiming(
+	values: Float64Array,
+	start: number,
+	end: number,
+	rawRange = 0,
+) {
+	const { count, level } = levels(values, start, end, rawRange / 4);
 	return {
 		count,
 		level,
@@ -184,8 +183,7 @@ function cycleHighWidth(first: Edge | undefined, fall: Edge, last: Edge) {
 
 // Emit rising-to-rising candidates without treating a gap as a measured cycle.
 export function observeLabCycles(
-	frame: Frame,
-	index: number,
+	values: Float64Array,
 	start: number,
 	end: number,
 	observe: (
@@ -194,8 +192,9 @@ export function observeLabCycles(
 		highWidth: number | undefined,
 		gap: boolean,
 	) => void,
+	rawRange?: number,
 ) {
-	const { count, transitions } = detectTiming(frame, index, start, end);
+	const { count, transitions } = detectTiming(values, start, end, rawRange);
 	if (!transitions) return { count, hasLevels: false };
 	let first: Edge | undefined;
 	for (const [i, edge] of transitions.entries()) {
@@ -239,7 +238,12 @@ function timing(frame: Frame, channel: number, start: number, end: number) {
 	const index = frame.channels.indexOf(channel);
 	const values = frame.values[index];
 	if (!values) return;
-	const { level, transitions } = detectTiming(frame, index, start, end);
+	const { level, transitions } = detectTiming(
+		values,
+		start,
+		end,
+		frame.raw ? frame.ranges[index] : undefined,
+	);
 	if (!level || !transitions) return;
 	const rise = new Summary();
 	const fall = new Summary();

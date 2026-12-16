@@ -4,7 +4,10 @@
 }
 .gate-list > div {
 	display: grid;
-	grid-template-columns: minmax(226px, 1fr) 15ch minmax(210px, 2fr) auto;
+	grid-template-columns: minmax(226px, 1fr) minmax(15ch, auto) minmax(
+			180px,
+			2fr
+		) auto;
 	align-items: center;
 	gap: 4px 12px;
 	padding: 4px 0;
@@ -12,6 +15,7 @@
 }
 .gate-list span,
 .gate-list small,
+.gate-frame-stats dd,
 .gate-cycles button,
 .gate-detail :where(.lab-toolbar) span {
 	font: 12px var(--mono);
@@ -23,6 +27,7 @@
 	font-size: 11px;
 }
 .gate-list span {
+	overflow-wrap: anywhere;
 	text-align: right;
 }
 .gate-list button:first-child {
@@ -34,13 +39,35 @@
 	border-color: var(--c3);
 }
 .gate-detail {
+	max-width: 970px;
+}
+.gate-frame-stats {
+	margin: 8px 0;
+	padding: 6px 0;
+	border-block: 1px solid var(--edge);
+}
+.gate-frame-stats dl {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 6px 16px;
+	max-width: 570px;
+	margin: 6px 0;
+}
+.gate-frame-stats dt {
+	color: var(--muted);
+	font-size: 11px;
+}
+.gate-frame-stats dd {
+	margin: 2px 0 0;
+	overflow-wrap: anywhere;
+}
+.gate-cycle-evidence:not([hidden]) {
 	display: grid;
 	grid-template-columns: minmax(210px, 320px) minmax(0, 1fr);
 	gap: 10px;
 	align-items: start;
-	max-width: 970px;
 }
-.gate-detail figure[hidden] + div {
+.gate-cycle-evidence figure[hidden] + div {
 	grid-column: 1 / -1;
 }
 .gate-detail .lab-toolbar {
@@ -75,16 +102,21 @@
 }
 @container (max-width: 630px) {
 	.gate-list > div {
-		grid-template-columns: 1fr auto;
+		grid-template-columns: minmax(0, 1fr) fit-content(45%);
 	}
 	.gate-list small {
 		grid-column: 1;
 	}
-	.gate-detail {
-		grid-template-columns: 1fr;
+	.gate-cycle-evidence:not([hidden]) {
+		grid-template-columns: minmax(0, 1fr);
 	}
-	.gate-detail figure {
+	.gate-cycle-evidence figure {
 		max-width: 360px;
+	}
+}
+@container (max-width: 440px) {
+	.gate-frame-stats dl {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
 @media (pointer: coarse) {
