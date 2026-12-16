@@ -72,6 +72,31 @@ export async function zeroTrial(
 	signal: AbortSignal,
 	progress: (done: number, message: string) => void,
 ) {
+	return scanGroups(original, read, signal, progress);
+}
+
+export async function centerPreview(
+	original: DataView,
+	read: Sample,
+	signal: AbortSignal,
+	message: (text: string) => void,
+) {
+	const active = AbortSignal.any([signal, AbortSignal.timeout(8 * 60_000)]);
+	const progress = (pass: number) => (done: number, text: string) =>
+		message(`Pass ${pass}/2 · ${done}/${cells} · ${text}`);
+	const first = await scanGroups(original, read, active, progress(1));
+	const repeat = await scanGroups(original, read, active, progress(2), first);
+	const shifts = repeat.map((row) => (row.accepted ? row.delta : 0));
+	return { first, repeat, offset: shiftedTable(original, shifts) };
+}
+
+async function scanGroups(
+	original: DataView,
+	read: Sample,
+	signal: AbortSignal,
+	progress: (done: number, message: string) => void,
+	first?: Result[],
+) {
 	const changes = Array<number>(cells).fill(0);
 	shiftedTable(original, changes);
 	const results: Result[] = [];
@@ -104,7 +129,18 @@ export async function zeroTrial(
 			return readings;
 		};
 		const before = await scan(original, "Stored");
-		const delta = candidate(before, cell, original);
+		const estimate = candidate(before, cell, original);
+		const previous = first?.[cell];
+		// Retest the exact correction, never a freshly fitted replacement.
+		let delta = estimate;
+		if (previous) {
+			delta =
+				previous.accepted &&
+				Math.sign(estimate) === Math.sign(previous.delta) &&
+				before.every((b, i) => Math.abs(b.mean - previous.before[i].mean) <= 1)
+					? previous.delta
+					: 0;
+		}
 		let after: Observation[] = [];
 		let accepted = false;
 		if (delta) {
@@ -124,6 +160,10 @@ export async function zeroTrial(
 			signal.throwIfAborted();
 			accepted =
 				improved(before, after) &&
+				(!previous ||
+					after.every(
+						(a, i) => Math.abs(a.mean - previous.after[i].mean) <= 1,
+					)) &&
 				Math.abs(restored.mean - before[0].mean) <= 1 &&
 				stable(restored) &&
 				Math.abs(restored.mean) > Math.abs(after[0].mean) + 0.5;

@@ -209,7 +209,7 @@ A separate **Single** acquisition on CH3 at 1 GS/s, 0.2 V/div measured −0.4862
 
 ### Persistent scope offsets
 
-**Status: preview exercised on hardware; no candidate qualified for a permanent write.** The previous bare-input measurements are center shifts, not endpoint-search or write results. Never use a probe-zero measurement, two-point voltage fit or a different device’s table as scope self-calibration data.
+**Status: center correction passed RAM retesting and read-only review. Independent endpoint search produced no candidate. Physical save and rollback remain unqualified.** The previous bare-input measurements are center shifts, not endpoint-search or write results. Never use a probe-zero measurement, two-point voltage fit or a different device’s table as scope self-calibration data.
 
 The installer and SDK are not interchangeable. `Scope.exe` passes 577 words at `0x430f13` and requests a reread at `0x430f2e`. Installed 2.2.7 `HTHardDll.dll` (SHA-256 prefix `c8045d9da953`) reads at `0x10005850` and writes at `0x100058d0` without adjusting the words. Its position path `0x10006320 → 0x10006240` interpolates and sends the DAC word directly, with 20 ms settling. The x86 SDK copy at `0x10005a60` instead adds five to the first 576 words on write. Do not apply that bias.
 
@@ -224,6 +224,14 @@ The installed DLL splits 1,154 bytes into 1,024 and 130. The running FX2 firmwar
 **Review** requires the original 1,732-byte backup. It checks V1.00, E005, the supported C2 header and program records, two full matching 8 KiB reads and the current table identity. A typed confirmation is tied to the proposed full image. The app repeats the checks in a new USB session before committing. Only changed four-byte endpoint pairs in the 36 base groups are eligible. It never writes either marker, the gain table, other rows, firmware or boot header. It checks each pair immediately and compares the entire image twice afterward.
 
 **Recovery** requires the previous backup and the same browser origin’s latest receipt. The receipt records the intended pairs and pre/post image hashes before writing. Keep both; clearing site data can remove rollback evidence. On interruption, keep USB power connected, stop other clients and do not retry. Read stored tables, select the pre-change backup and use **Review restore**. Each affected byte must be either the old or intended value and the rest of EEPROM must match. Unknown damage requires independent inspection. Restoration also needs typed confirmation. Neither operation is atomic.
+
+#### Span-preserving center preview
+
+The center preview checks all 144 single-input settings on each of two passes. Both words move by the same signed amount, at most 256 DAC counts. After measuring all groups, pass two retests the first correction, not a new fit. Reject a changed direction, unstable baseline, drift over one raw code in any baseline or corrected mean, or a failed improvement or restoration check. Each pass restores the original position after each shifted group.
+
+On the warm bare V1.00/E005 unit, 11 of 36 pairs passed, affecting 33 settings. All four inputs had corrections at 1 GS/s; CH2 and CH4 also had corrections at 500 MS/s. None qualified at 250 MS/s. Across the 33 settings, approximate mean absolute error in raw ADC codes fell from 0.418 to 0.033 on the first pass and 0.416 to 0.036 on repeat (from displayed means rounded to hundredths). The repeat maximum fell from 1.83 to 0.14. Eleven shared settings got slightly worse on repeat, by at most 0.14 code. This is a tradeoff between ranges sharing a pair, not evidence that every range improved.
+
+Read-only review matched the backup and both full EEPROM reads. The proposed image digest prefix was `51880e368060` versus `1e169e51027b` stored. No write was attempted. Equal shifts preserve digital span, not proof of analog gain, accuracy away from zero or behavior after power cycling. Physical qualification requires separate authorization for this exact change, uninterrupted power, two full readbacks, cold restart and independent zero and gain measurements. A partial write may require recovery.
 
 #### Endpoint preview results
 

@@ -85,6 +85,8 @@ const tips: Record<string, string> = {
 		"Release USB and clear any temporary zero shifts. This does not erase check history.",
 	"endpoint-backup":
 		"Select the backup of the stored tables from this unit. Preview checks both tables before moving any DAC.",
+	"center-preview":
+		"Shift both DAC words equally. Retest the exact shift across every shared range in a second pass. Only repeatable improvements reach review. No EEPROM write.",
 	"endpoint-run":
 		"Measure both endpoints around the stored values and compare zero error across all ranges sharing each pair. Preview never writes EEPROM.",
 	"endpoint-cancel":

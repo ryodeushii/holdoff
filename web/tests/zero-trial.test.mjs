@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { changedCells } from "../src/offset-plan.ts";
 import {
 	address,
 	cells,
@@ -10,7 +11,7 @@ import {
 	shiftedTable,
 	simulateEndpoints,
 } from "../src/zero-model.ts";
-import { zeroTrial } from "../src/zero-trial.ts";
+import { centerPreview, zeroTrial } from "../src/zero-trial.ts";
 
 function factory() {
 	const table = new DataView(new ArrayBuffer(1154));
@@ -23,6 +24,59 @@ function factory() {
 	return table;
 }
 const four = (mean) => observe(Array(4).fill(mean));
+test("center preview retests identical words, excluding drift and secondary range regressions", async () => {
+	const t = factory(),
+		attempts = [];
+	let repeat = false;
+	const preview = await centerPreview(
+		t,
+		async (table, s) => {
+			const volts = s.channels[s.source].volts;
+			if (s.timeUs !== 0.25) return four(0);
+			if (volts === 0.005 && repeat && s.source === 2 && table !== t)
+				return four(1);
+			if (volts !== 0.002) return four(0);
+			if (table === t) return four(repeat ? (s.source === 1 ? 6 : 4.4) : 4);
+			if (!s.source) attempts.push(table.getUint16(address(0).at, true));
+			return four(repeat && s.source === 3 ? 1.5 : 0);
+		},
+		new AbortController().signal,
+		(text) => {
+			repeat = text.startsWith("Pass 2/");
+		},
+	);
+	assert.deepEqual(attempts, [11987, 11987]);
+	assert.deepEqual(changedCells(t, preview.offset), [0]);
+	assert.equal(preview.offset.getUint16(address(0).at + 2, true), 44987);
+	assert.deepEqual(t, factory());
+});
+test("stopping the repeat pass restores the original words and yields no save plan", async () => {
+	const t = factory(),
+		stop = new AbortController();
+	let repeat = false,
+		restored = false;
+	await assert.rejects(
+		centerPreview(
+			t,
+			async (table, s, signal) => {
+				if (repeat && table !== t) {
+					stop.abort();
+					signal.throwIfAborted();
+				}
+				if (stop.signal.aborted) restored = table === t && !signal.aborted;
+				return four(
+					table === t && s.channels[s.source].volts === 0.002 ? 4 : 0,
+				);
+			},
+			stop.signal,
+			(text) => {
+				repeat = text.startsWith("Pass 2/");
+			},
+		),
+		{ name: "AbortError" },
+	);
+	assert.ok(restored);
+});
 test("native search truncates, slows near rails and converges without storing words", () => {
 	assert.equal(endpointStep(0.499, false), 0);
 	assert.equal(endpointStep(0.5, false), -7);

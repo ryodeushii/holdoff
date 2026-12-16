@@ -14,7 +14,46 @@ import { storedProbe } from "./probe.ts";
 import { railEstimate } from "./rail-estimate.ts";
 import { ranges } from "./settings.ts";
 import type { Exclusive } from "./zero-center.ts";
-import { address, fingerprint } from "./zero-model.ts";
+import { address, fingerprint, type Result } from "./zero-model.ts";
+import { centerPreview, sampler } from "./zero-trial.ts";
+
+function showCenter(
+	root: HTMLElement,
+	first: Result[],
+	repeat: Result[],
+	stored: DataView,
+) {
+	const excluded = document.createElement("details"),
+		summary = document.createElement("summary");
+	summary.textContent = `Unchanged groups · ${repeat.filter((row) => !row.accepted).length}`;
+	excluded.append(summary);
+	for (const row of repeat) {
+		const prior = first[row.cell];
+		const { ch, slot, indices, at } = address(row.cell);
+		const detail = document.createElement("details"),
+			head = document.createElement("summary");
+		const lo = stored.getUint16(at, true),
+			hi = stored.getUint16(at + 2, true);
+		const outcome = row.accepted
+			? `${lo}–${hi} → ${lo + row.delta}–${hi + row.delta} · shift ${row.delta > 0 ? "+" : ""}${row.delta} · span ${hi - lo}`
+			: prior.accepted
+				? "Not repeatable"
+				: prior.delta
+					? "Failed first check"
+					: "No eligible shift";
+		head.textContent = `CH${ch + 1} · ${[1000, 500, 250][slot]} MS/s · ${ranges[indices[0]]}–${ranges[indices[indices.length - 1]]} V/div · ${outcome}`;
+		detail.append(head);
+		for (const [i, index] of indices.entries()) {
+			const p = document.createElement("p");
+			const reading = (r: Result) =>
+				`${r.before[i].mean.toFixed(2)} → ${r.after[i]?.mean.toFixed(2) ?? "not tested"}`;
+			p.textContent = `${ranges[index]} V/div · zero error in codes · first ${reading(prior)} · repeat ${reading(row)}`;
+			detail.append(p);
+		}
+		(row.accepted ? root : excluded).append(detail);
+	}
+	root.append(excluded);
+}
 
 function showChecks(root: HTMLElement, checks: EndpointCheck[]) {
 	const summary = document.createElement("details"),
@@ -69,6 +108,7 @@ export function selfCalibration(
 	const file = node<HTMLInputElement>("#endpoint-backup"),
 		phrase = node<HTMLInputElement>("#endpoint-confirm");
 	const preview = node<HTMLButtonElement>("#endpoint-run"),
+		center = node<HTMLButtonElement>("#center-preview"),
 		save = node<HTMLButtonElement>("#endpoint-save"),
 		restore = node<HTMLButtonElement>("#endpoint-restore"),
 		commit = node<HTMLButtonElement>("#endpoint-commit"),
@@ -89,6 +129,7 @@ export function selfCalibration(
 	function render() {
 		const locked = blocked || busy || !board;
 		preview.disabled = locked || !bare || !file.files?.length;
+		center.disabled = preview.disabled;
 		save.disabled = preview.disabled || !candidate;
 		restore.disabled = locked || !file.files?.length;
 		file.disabled = locked;
@@ -112,7 +153,10 @@ export function selfCalibration(
 		file.value = "";
 		invalidate();
 	}
-	async function run(action: "preview" | "save" | "restore" | "commit") {
+	async function run(
+		action: "preview" | "center" | "save" | "restore" | "commit",
+	) {
+		const measuring = action === "preview" || action === "center";
 		const selected = file.files?.[0],
 			key = board;
 		if (busy || blocked || !key || !selected) return;
@@ -129,7 +173,7 @@ export function selfCalibration(
 		const typed = phrase.value;
 		busy = true;
 		invalidate();
-		if (action === "preview") {
+		if (measuring) {
 			candidate = undefined;
 			results.replaceChildren();
 		}
@@ -143,37 +187,54 @@ export function selfCalibration(
 					if ((await fingerprint(info, offset, gain)) !== key)
 						throw Error("Stored calibration changed. Read the tables again.");
 					signal.throwIfAborted();
-					if (action === "preview") {
+					if (measuring) {
 						if (
 							(await fingerprint(offset, gain)) !==
 							(await fingerprint(new DataView(backup.buffer)))
 						)
 							throw Error("Backup does not match this scope.");
-						const trial = await endpointTrial(
-							device,
-							offset,
-							gain,
-							signal,
-							message,
-						);
-						signal.throwIfAborted();
-						showResults(results, trial.results);
-						showChecks(results, trial.checks);
-						if (!trial.results.length) {
+						let next: DataView;
+						let measured: number[];
+						if (action === "center") {
+							const trial = await centerPreview(
+								offset,
+								sampler(device, gain),
+								signal,
+								message,
+							);
+							signal.throwIfAborted();
+							showCenter(results, trial.first, trial.repeat, offset);
+							next = trial.offset;
+							measured = trial.repeat
+								.filter((row) => row.accepted)
+								.map((row) => row.cell);
+						} else {
+							const trial = await endpointTrial(
+								device,
+								offset,
+								gain,
+								signal,
+								message,
+							);
+							signal.throwIfAborted();
+							showResults(results, trial.results);
+							showChecks(results, trial.checks);
+							next = trial.offset;
+							measured = trial.results.map((row) => row.cell);
+						}
+						if (!measured.length) {
 							message(
-								"No verified endpoint improvements. Stored calibration unchanged.",
+								`No verified ${action === "center" ? "center" : "endpoint"} improvements. Stored calibration unchanged.`,
 							);
 							return;
 						}
-						const changes = changedCells(offset, trial.offset);
+						const changes = changedCells(offset, next);
 						if (
-							changes.length !== trial.results.length ||
-							!changes.every((cell) =>
-								trial.results.some((row) => row.cell === cell),
-							)
+							changes.length !== measured.length ||
+							!changes.every((cell) => measured.includes(cell))
 						)
 							throw Error("Preview does not match measured groups.");
-						candidate = { kind: "save", offset: trial.offset, key };
+						candidate = { kind: "save", offset: next, key };
 						message(
 							`${changes.length} verified pairs. Review the low/high DAC words and residuals. Nothing saved to the scope.`,
 						);
@@ -228,11 +289,14 @@ export function selfCalibration(
 		}
 	}
 	file.onchange = () => {
+		candidate = undefined;
+		results.replaceChildren();
 		invalidate();
 		message("");
 	};
 	phrase.oninput = render;
 	preview.onclick = () => void run("preview");
+	center.onclick = () => void run("center");
 	save.onclick = () => void run("save");
 	restore.onclick = () => void run("restore");
 	commit.onclick = () => void run("commit");
@@ -260,7 +324,10 @@ export function selfCalibration(
 			reset();
 			if (!busy) message("");
 		}
-		if (!bare && pending?.operation.kind === "save") invalidate();
+		if (!bare) {
+			candidate = undefined;
+			if (pending?.operation.kind === "save") invalidate();
+		}
 		render();
 	};
 }

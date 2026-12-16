@@ -479,9 +479,10 @@
     <details id="zero-history"><summary>Checks and before / after</summary><select aria-label="Zero check date" id="zero-date"></select><p id="zero-detail"></p><div id="zero-results"></div></details>
     <details id="endpoint-center">
       <summary>Advanced · Scope self-calibration and restore</summary>
-      <p>Experimental. Read stored tables first and turn off temporary shifts. For a new search, confirm bare inputs above and choose the backup you just downloaded. Preview tests both ends of each range in RAM. It does not write EEPROM.</p>
+      <p>Experimental. Turn off temporary shifts, read stored tables, confirm bare inputs above and choose the backup you just downloaded. Both previews run in RAM. Center correction tests the same shift twice without changing span. Endpoint search measures each end separately.</p>
       <label>Stored backup (.bin)<input id="endpoint-backup" type="file" accept=".bin" disabled></label>
-      <button id="endpoint-run" disabled>Preview self-calibration</button>
+      <button id="center-preview" disabled>Preview center correction</button>
+      <button id="endpoint-run" disabled>Preview endpoint search</button>
       <button id="endpoint-cancel" disabled>Stop</button>
       <p id="endpoint-status" role="status"></p>
       <div id="endpoint-results"></div>
