@@ -267,7 +267,7 @@ export function lab(
 				<span class="lab-note" data-lab="mask-note"></span>
 			</div>
 		</details>
-		<details data-lab="audit"><summary>Check history against limits</summary></details>
+		<details data-lab="audit"><summary>Check history against limits · Automated tests</summary></details>
 		<div class="lab-toolbar lab-export">
 			<button type="button" data-lab="report" disabled>Export report</button>
 			<button type="button" data-lab="csv" disabled>Export measurements CSV</button>
@@ -726,6 +726,10 @@ export function lab(
 
 	return {
 		bindAudit: audit.bind,
+		testDraft: () => ({
+			spec: audit.draft(),
+			settings: view?.frame.acquisition?.settings,
+		}),
 		update(frame: Frame, start: number, end: number) {
 			update(frame, start, end);
 		},

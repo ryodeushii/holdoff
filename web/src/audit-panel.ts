@@ -62,6 +62,21 @@ export function auditPanel(
 		min.value = max.value = "";
 		reset();
 	};
+	function draft(checkLimits = true): AuditSpec {
+		if (
+			checkLimits &&
+			(!min.validity.valid ||
+				!max.validity.valid ||
+				min.valueAsNumber > max.valueAsNumber)
+		)
+			throw Error("Use numeric limits with minimum ≤ maximum.");
+		return {
+			...context(checkLimits),
+			metric: metrics[metric.selectedIndex],
+			lower: checkLimits && min.value ? min.valueAsNumber : undefined,
+			upper: checkLimits && max.value ? max.valueAsNumber : undefined,
+		};
+	}
 	async function run(checkLimits: boolean) {
 		if (!history) return;
 		const deck = history;
@@ -75,19 +90,7 @@ export function auditPanel(
 		const revision = deck.historySource();
 		source = revision;
 		try {
-			const spec: AuditSpec = {
-				...context(checkLimits),
-				metric: metrics[metric.selectedIndex],
-				lower: checkLimits && min.value ? min.valueAsNumber : undefined,
-				upper: checkLimits && max.value ? max.valueAsNumber : undefined,
-			};
-			if (
-				checkLimits &&
-				(!min.validity.valid ||
-					!max.validity.valid ||
-					min.valueAsNumber > max.valueAsNumber)
-			)
-				throw Error("Use numeric limits with minimum ≤ maximum.");
+			const spec = draft(checkLimits);
 			if (checkLimits && !min.value && !max.value && !spec.mask)
 				throw Error("Enter at least one limit or enable a valid mask.");
 			const report = checkLimits ? auditReport(spec) : undefined;
@@ -162,6 +165,7 @@ export function auditPanel(
 	check.onclick = () => run(true);
 	return {
 		reset,
+		draft,
 		frameChanged: invalidateSource,
 		bind(deck: AuditHistory) {
 			history = deck;

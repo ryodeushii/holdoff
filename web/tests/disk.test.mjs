@@ -51,12 +51,14 @@ function useIndexedDB(t, factory) {
 }
 
 // Model request and commit as separate turns. The real database is exercised in browser QA.
-function mockStorage(t) {
+function mockStorage(t, legacy) {
 	const stores = new Map();
+	let version = 0;
 	let commitError;
 	let holdCommit;
 	const db = {
 		createObjectStore(name, options) {
+			assert.equal(stores.has(name), false);
 			stores.set(name, { options, rows: new Map() });
 		},
 		transaction(scope, mode) {
@@ -116,11 +118,20 @@ function mockStorage(t) {
 			return tx;
 		},
 	};
+	if (legacy) {
+		version = 1;
+		db.createObjectStore("recordings", { keyPath: "id" });
+		db.createObjectStore("frames");
+		stores.get("recordings").rows.set(JSON.stringify(legacy.id), legacy);
+	}
 	useIndexedDB(t, {
-		open() {
+		open(_name, requestedVersion) {
 			const req = { result: db };
 			queueMicrotask(() => {
-				if (stores.size === 0) req.onupgradeneeded();
+				if (requestedVersion > version) {
+					req.onupgradeneeded({ oldVersion: version });
+					version = requestedVersion;
+				}
 				req.onsuccess();
 			});
 			return req;
@@ -165,6 +176,103 @@ test("invalid caps and unavailable storage are reported before recording", async
 		await assert.rejects(createRecording(settings, cap), RangeError);
 	}
 	await assert.rejects(createRecording(settings, 3), /IndexedDB.*unavailable/i);
+});
+
+test("an inspection is visible from recording creation and survives interruption and archive import", async (t) => {
+	const storage = mockStorage(t);
+	const cap = 2 * captureLayout(settings).bytes;
+	const inspection = '{"label":"Δ pulse","literal":"</script>"}';
+	const quota = new DOMException("Disk is full.", "QuotaExceededError");
+	const create = () =>
+		createRecording(settings, cap, undefined, undefined, inspection);
+	storage.failCommit(quota);
+	await assert.rejects(create(), { name: "QuotaExceededError" });
+	assert.deepEqual(await listRecordings(), []);
+	const committing = storage.holdCommit();
+	const creating = create();
+	const commit = await committing;
+	assert.deepEqual(await listRecordings(), []);
+	commit();
+	const writer = await creating;
+	const [initial] = await listRecordings();
+	assert.equal(initial.count, 0);
+	assert.equal(initial.hasInspection, true);
+	assert.equal(await disk.readInspection(writer.info().id), inspection);
+
+	await writer.append(directFrame());
+	storage.failCommit(quota);
+	await assert.rejects(writer.append(directFrame(2)), {
+		name: "QuotaExceededError",
+	});
+	await writer.finish({ elapsedSeconds: 1.25, stopReason: "failure" });
+	storage.reopen();
+	const [partial] = await listRecordings();
+	assert.equal(await disk.readInspection(partial.id), inspection);
+	assert.equal(partial.complete, false);
+	assert.equal(partial.count, 1);
+	assert.equal((await readRecord(partial.id, 0)).raw.getUint8(0), 51);
+	await assert.rejects(readRecord(partial.id, 1), /not found/i);
+
+	const archive = await disk.exportRecording(partial.id);
+	const malformed = await alterArchiveHeader(archive, (header) => {
+		header.inspection = { label: "not an opaque string" };
+	});
+	await assert.rejects(disk.importRecording(malformed), /invalid inspection/i);
+	storage.failCommit(quota);
+	await assert.rejects(disk.importRecording(archive), {
+		name: "QuotaExceededError",
+	});
+	assert.deepEqual(await listRecordings(), [partial]);
+	const imported = await disk.importRecording(archive);
+	assert.deepEqual(imported, { ...partial, id: imported.id });
+	storage.reopen();
+	assert.deepEqual(
+		(await listRecordings()).find(({ id }) => id === imported.id),
+		imported,
+	);
+	assert.equal((await readRecord(imported.id, 0)).raw.getUint8(0), 51);
+});
+
+test("older browser recordings remain visible after upgrading inspection storage", async (t) => {
+	const legacy = {
+		id: "legacy",
+		started: frame.time,
+		count: 0,
+		bytes: 0,
+		complete: false,
+	};
+	mockStorage(t, { ...legacy, settings });
+	const writer = await createRecording(settings, 10, undefined, undefined, "");
+	const entries = await listRecordings();
+	assert.deepEqual(
+		entries.find(({ id }) => id === legacy.id),
+		legacy,
+	);
+	assert.equal(await disk.readInspection(writer.info().id), "");
+	await assert.rejects(disk.readInspection(legacy.id), /not found/);
+});
+
+test("inspection storage limits UTF-8 bytes and export also accounts for archive overhead", async (t) => {
+	mockStorage(t);
+	const atLimit = `"\u{1f50d}${"é".repeat((8 * 1024 * 1024 - 6) / 2)}"`;
+	await assert.rejects(
+		createRecording(settings, 10, undefined, undefined, `${atLimit} `),
+		/inspection.*8 MiB/i,
+	);
+	assert.deepEqual(await listRecordings(), []);
+	const writer = await createRecording(
+		settings,
+		10,
+		undefined,
+		undefined,
+		atLimit,
+	);
+	await assert.rejects(
+		disk.exportRecording(writer.info().id),
+		/8 MiB metadata limit/i,
+	);
+	const [saved] = await listRecordings();
+	assert.equal((await disk.readInspection(saved.id)) === atLimit, true);
 });
 
 test("recording exposes only committed bytes and retains readable partial data on failure", async (t) => {
@@ -457,6 +565,7 @@ test("direct recording streams raw frames before publishing a portable archive",
 		1024 * 1024,
 		undefined,
 		destination.target,
+		'{"test":"pulse width"}',
 	);
 	await writer.append(first);
 	await writer.append(second, 4);
@@ -471,6 +580,10 @@ test("direct recording streams raw frames before publishing a portable archive",
 
 	const imported = await disk.importRecording(destination.file());
 	assert.deepEqual(imported, { ...writer.info(), id: imported.id });
+	assert.equal(
+		await disk.readInspection(imported.id),
+		'{"test":"pulse width"}',
+	);
 	for (const [i, expected] of [first, second].entries()) {
 		const actual = await readRecord(imported.id, i);
 		assert.deepEqual(actual.settings, expected.settings);

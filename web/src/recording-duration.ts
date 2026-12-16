@@ -1,6 +1,7 @@
 export const recordingStopLabel = {
 	duration: "Time limit reached",
 	bytes: "Disk limit reached",
+	frames: "Test frame limit reached",
 	user: "Stopped manually",
 	comparison: "Comparison stopped acquisition",
 	failure: "Recording interrupted",

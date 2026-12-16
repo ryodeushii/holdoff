@@ -11,6 +11,7 @@ import { captureLayout, type Settings, validate } from "./settings.ts";
 export type RecordingInfo = {
 	faults?: { index: number; sample: number }[];
 	investigation?: Investigation;
+	hasInspection?: true;
 	timing?: RecordingTiming;
 	id: string;
 	started: number;
@@ -19,7 +20,11 @@ export type RecordingInfo = {
 	complete: boolean;
 };
 
-type Recording = RecordingInfo & { settings: Settings; lastSequence?: number };
+type Recording = RecordingInfo & {
+	settings: Settings;
+	lastSequence?: number;
+};
+type StoredInspection = { id: string; inspection: string };
 type FrameEvent = Omit<EventMarker, "index">;
 
 function recordingInfo({
@@ -31,10 +36,12 @@ function recordingInfo({
 	faults,
 	investigation,
 	timing,
+	hasInspection,
 }: Recording): RecordingInfo {
 	return {
 		...(faults && { faults }),
 		...(investigation && { investigation }),
+		...(hasInspection && { hasInspection }),
 		...(timing && { timing }),
 		id,
 		started,
@@ -60,7 +67,12 @@ function appliedSettings(entry: Recording, item: StoredFrame): Settings {
 
 const recordings = "recordings";
 const frames = "frames";
-const bothStores = [recordings, frames];
+// Keep the immutable test out of per-frame reads and writes.
+const inspections = "inspections";
+const frameStores = [recordings, frames];
+const recordingStores = [recordings, inspections];
+const archiveStores = [recordings, frames, inspections];
+const maxInspectionBytes = 8 * MiB;
 const directFileOptions = {
 	keepExistingData: false,
 	mode: "exclusive",
@@ -72,7 +84,7 @@ async function connect(): Promise<IDBDatabase> {
 		throw new Error(
 			"IndexedDB is unavailable. Disk recording is not supported.",
 		);
-	const request = indexedDB.open("open-hantek-recordings", 1);
+	const request = indexedDB.open("open-hantek-recordings", 2);
 	const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>();
 	let blocked = false;
 	request.onblocked = () => {
@@ -83,9 +95,13 @@ async function connect(): Promise<IDBDatabase> {
 			),
 		);
 	};
-	request.onupgradeneeded = () => {
-		request.result.createObjectStore(recordings, { keyPath: "id" });
-		request.result.createObjectStore(frames);
+	request.onupgradeneeded = ({ oldVersion }) => {
+		const db = request.result;
+		if (oldVersion < 1) {
+			db.createObjectStore(recordings, { keyPath: "id" });
+			db.createObjectStore(frames);
+		}
+		if (oldVersion < 2) db.createObjectStore(inspections, { keyPath: "id" });
 	};
 	request.onerror = () => reject(request.error);
 	request.onsuccess = () => {
@@ -161,11 +177,32 @@ async function transact<T = void>(
 	return promise;
 }
 
+function addRecording(
+	tx: IDBTransaction,
+	entry: Recording,
+	inspection: string | undefined,
+) {
+	if (inspection !== undefined) entry.hasInspection = true;
+	const request = tx.objectStore(recordings).add(entry);
+	if (inspection !== undefined)
+		tx.objectStore(inspections).add({ id: entry.id, inspection });
+	return request;
+}
+
+function inspectionFits(text: string): boolean {
+	if (text.length <= maxInspectionBytes / 3) return true;
+	return (
+		text.length <= maxInspectionBytes &&
+		new Blob([text]).size <= maxInspectionBytes
+	);
+}
+
 export async function createRecording(
 	settings: Settings,
 	maxBytes: number,
 	investigation?: Investigation,
 	destination?: FileSystemFileHandle,
+	inspection?: string,
 ): Promise<{
 	append(
 		frame: RawRecord,
@@ -181,6 +218,14 @@ export async function createRecording(
 		throw new RangeError(
 			"Disk recording size limit must be a positive whole number of bytes.",
 		);
+	if (inspection !== undefined) {
+		if (typeof inspection !== "string")
+			throw new TypeError("Recording inspection must be a string.");
+		if (!inspectionFits(inspection))
+			throw new RangeError(
+				"Recording inspection exceeds the 8 MiB UTF-8 limit.",
+			);
+	}
 	const portable = !!(investigation || destination);
 	const sizeLimit = portable ? Math.min(maxBytes, maxPayload) : maxBytes;
 	const id = crypto.randomUUID();
@@ -209,9 +254,13 @@ export async function createRecording(
 		await abortWritable(stream);
 	}
 	try {
-		await transact(recordings, "readwrite", (tx) => {
-			tx.objectStore(recordings).add(committed);
-		});
+		await transact(
+			inspection === undefined ? recordings : recordingStores,
+			"readwrite",
+			(tx) => {
+				addRecording(tx, committed, inspection);
+			},
+		);
 	} catch (error) {
 		await abortFile();
 		throw error;
@@ -243,7 +292,9 @@ export async function createRecording(
 		);
 	}
 	return {
-		info: () => structuredClone(recordingInfo(committed)),
+		info() {
+			return structuredClone(recordingInfo(committed));
+		},
 		abortFile,
 		async saveFile() {
 			if (!contents || !writable || !committed.complete)
@@ -251,7 +302,7 @@ export async function createRecording(
 			const stream = writable;
 			writable = undefined;
 			try {
-				const header = contents.encode(committed, committed.bytes);
+				const header = contents.encode(committed, committed.bytes, inspection);
 				await stream.write({
 					type: "write",
 					position: 0,
@@ -283,7 +334,7 @@ export async function createRecording(
 		) {
 			let item!: StoredFrame;
 			try {
-				await update(bothStores, (entry, tx) => {
+				await update(frameStores, (entry, tx) => {
 					if (entry.complete)
 						throw new Error("Disk recording is already complete.");
 					const { buffer, byteOffset, byteLength } = raw;
@@ -391,13 +442,26 @@ export function listRecordings(): Promise<RecordingInfo[]> {
 	);
 }
 
+// Keep large references out of History listings and per-frame reads.
+export function readInspection(id: string): Promise<string> {
+	return transact<string>(inspections, "readonly", (tx, after, result) => {
+		after(
+			tx.objectStore(inspections).get(id),
+			(row: StoredInspection | undefined) => {
+				if (!row) throw Error("Recording test not found.");
+				result(row.inspection);
+			},
+		);
+	});
+}
+
 export async function readRecord(
 	id: string,
 	index: number,
 ): Promise<RawRecord> {
 	if (!Number.isSafeInteger(index) || index < 0)
 		throw new RangeError("Recording index must be a nonnegative whole number.");
-	return transact<RawRecord>(bothStores, "readonly", (tx, after, result) => {
+	return transact<RawRecord>(frameStores, "readonly", (tx, after, result) => {
 		after(
 			tx.objectStore(recordings).get(id),
 			(entry: Recording | undefined) => {
@@ -441,6 +505,7 @@ type ArchiveFrame = Pick<RawRecord, "time" | "sequence" | "triggered"> & {
 	bytes: number;
 };
 type Archive = Pick<RecordingInfo, "faults" | "investigation" | "timing"> & {
+	inspection?: string;
 	started: number;
 	complete: boolean;
 	settings: Settings[]; // entry zero is the acquisition's initial settings
@@ -665,6 +730,7 @@ function checkArchive(
 			"frames",
 			"faults",
 			"investigation",
+			"inspection",
 			"timing",
 		]) ||
 		!validTime(value.started) ||
@@ -677,6 +743,8 @@ function checkArchive(
 		value.settings.length > value.frames.length + 1
 	)
 		invalidArchive("invalid recording metadata.");
+	if (value.inspection !== undefined && typeof value.inspection !== "string")
+		invalidArchive("invalid inspection metadata.");
 	if (value.timing !== undefined)
 		checkRecordingTiming(value.timing, value.complete);
 
@@ -760,7 +828,11 @@ function archivePrefix(headerBytes: number) {
 
 type ArchiveContents = {
 	append(entry: Recording, item: StoredFrame): void;
-	encode(entry: Recording, size: number): Uint8Array<ArrayBuffer>;
+	encode(
+		entry: Recording,
+		size: number,
+		inspection?: string,
+	): Uint8Array<ArrayBuffer>;
 };
 
 function archiveContents(initial: Settings): ArchiveContents {
@@ -788,11 +860,12 @@ function archiveContents(initial: Settings): ArchiveContents {
 				bytes: raw.byteLength,
 			});
 		},
-		encode(entry: Recording, size: number) {
+		encode(entry: Recording, size: number, inspection?: string) {
 			const { started, complete, faults, investigation, timing } = entry;
 			const metadata: Archive = {
 				faults,
 				investigation,
+				inspection,
 				timing,
 				started,
 				complete,
@@ -808,12 +881,13 @@ function archiveContents(initial: Settings): ArchiveContents {
 }
 
 export async function exportRecording(id: string): Promise<Blob> {
-	const { entry, contents, payloads, size } = await transact<{
+	const { entry, contents, payloads, size, inspection } = await transact<{
 		entry: Recording;
 		contents: ArchiveContents;
 		payloads: ArrayBuffer[];
 		size: number;
-	}>(bothStores, "readonly", (tx, after, result) => {
+		inspection?: string;
+	}>(archiveStores, "readonly", (tx, after, result) => {
 		const store = tx.objectStore(frames);
 		after(
 			tx.objectStore(recordings).get(id),
@@ -830,7 +904,17 @@ export async function exportRecording(id: string): Promise<Blob> {
 					if (index === entry.count) {
 						if (size !== entry.bytes)
 							invalidArchive("stored recording size does not match.");
-						result({ entry, contents, payloads, size });
+						after(
+							tx.objectStore(inspections).get(id),
+							(row: StoredInspection | undefined) =>
+								result({
+									entry,
+									contents,
+									payloads,
+									size,
+									inspection: row?.inspection,
+								}),
+						);
 						return;
 					}
 					after(store.get([id, index]), (item: StoredFrame | undefined) => {
@@ -846,7 +930,7 @@ export async function exportRecording(id: string): Promise<Blob> {
 			},
 		);
 	});
-	const header = contents.encode(entry, size);
+	const header = contents.encode(entry, size, inspection);
 	return new Blob([archivePrefix(header.byteLength), header, ...payloads], {
 		type: "application/octet-stream",
 	});
@@ -885,8 +969,8 @@ export async function importRecording(file: Blob): Promise<RecordingInfo> {
 	// Read the file before opening the transaction; waiting on file I/O would
 	// let IndexedDB commit early. The hard payload cap bounds this buffer.
 	const payload = await file.slice(payloadStart).arrayBuffer();
-	const { started, complete, frames: entries, settings } = metadata;
-	const info: RecordingInfo = {
+	const { started, complete, frames: entries, settings, inspection } = metadata;
+	const entry: Recording = {
 		...(metadata.faults && { faults: metadata.faults }),
 		...(metadata.investigation && { investigation: metadata.investigation }),
 		...(metadata.timing && { timing: metadata.timing }),
@@ -895,16 +979,17 @@ export async function importRecording(file: Blob): Promise<RecordingInfo> {
 		complete,
 		count: entries.length,
 		bytes,
+		settings: settings[0],
 	};
 	return transact<RecordingInfo>(
-		bothStores,
+		archiveStores,
 		"readwrite",
 		(tx, after, result) => {
 			const store = tx.objectStore(frames);
 			let offset = 0;
 			function next(index: number) {
 				if (index === entries.length) {
-					result(info);
+					result(recordingInfo(entry));
 					return;
 				}
 				const { bytes, settings: setting, ...frame } = entries[index];
@@ -914,19 +999,17 @@ export async function importRecording(file: Blob): Promise<RecordingInfo> {
 				};
 				if (setting !== 0) item.settings = settings[setting];
 				offset += bytes;
-				after(store.add(item, [info.id, index]), () => next(index + 1));
+				after(store.add(item, [entry.id, index]), () => next(index + 1));
 			}
-			after(
-				tx.objectStore(recordings).add({ ...info, settings: settings[0] }),
-				() => next(0),
-			);
+			after(addRecording(tx, entry, inspection), () => next(0));
 		},
 	);
 }
 
 export function deleteRecording(id: string): Promise<void> {
-	return transact(bothStores, "readwrite", (tx) => {
+	return transact(archiveStores, "readwrite", (tx) => {
 		tx.objectStore(recordings).delete(id);
+		tx.objectStore(inspections).delete(id);
 		tx.objectStore(frames).delete(
 			IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]),
 		);

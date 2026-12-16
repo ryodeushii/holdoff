@@ -211,6 +211,27 @@ const labFields: Record<string, string> = {
 	"mask-on":
 		"Test the selected input against the rectangle. Any contact fails; a pass requires valid samples across the full rectangle’s time range.",
 	hit: "Select a short interval around the first contact with the rectangle so you can inspect the waveform there.",
+	"test-freeze":
+		"Copy this input, gate, metric limits and enabled mask. Freeze again after editing. This does not start a test.",
+	"test-compare":
+		"Include the recorded reference, channels, alignment, time shift and voltage tolerance currently visible in Compare. Only the frozen gate is tested.",
+	"test-load":
+		"Read a local test definition without applying its acquisition settings or starting the scope.",
+	"test-save":
+		"Save the frozen checks and any included reference as a local JSON file.",
+	"test-restore":
+		"Load the checks saved with this recording. Choose Test history to reconstruct the results, including after an interruption.",
+	"test-replay":
+		"Apply the frozen test to the current history, not just displayed frames. Replaces the previous log when the scan finishes.",
+	"test-count":
+		"Maximum frames to record, limited by 128 MiB of raw data or 32,768 frames.",
+	"test-duration":
+		"Maximum live acquisition time in seconds, including waits for a trigger.",
+	"test-run":
+		"Acquire with current scope settings and save each frame to browser History before testing it. Stop ends the test. Generator output is unchanged.",
+	"test-first": "Jump to the first failed frame in the tested history.",
+	"test-results":
+		"Download the last test log, including unresolved frames and the reason for each verdict.",
 	"scan-trend":
 		"Plot the selected metric across retained frames using the same time gate. This scan does not check limits or issue a verdict.",
 	check:

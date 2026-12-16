@@ -244,6 +244,14 @@ New hardware sessions include `acquisition.settings` (applied input ranges, prob
 
 **Export archive** saves a complete or unfinished recording as `.ohrec`, including raw frames, applied settings, host timestamps and trigger flags. **Import archive** validates it and adds a separate recording without applying settings to hardware. Choose **Replay imported** at the top of the list to inspect that copy. Reopening History restores capture-time order. Archives are limited to 128 MiB of raw samples, 32,768 frames and 8 MiB of metadata.
 
+### Automated pass/fail tests
+
+1. Open a capture. In **Measurements → Check history against limits · Automated tests**, choose the input and time range, then set a metric minimum, maximum or both. You can also enable the forbidden mask above, or use **Include Compare tolerance** with a recorded reference in Compare. Each check can run alone.
+2. Choose **Freeze test**. Review the saved gate, limits and channels. The comparison uses its own pair of inputs, alignment, shift and voltage tolerance within that gate. Changing the selection, zoom or controls does not edit the frozen test. Freeze again to replace it. **Save test** and **Load test** transfer it as local JSON. The source acquisition settings are for review only.
+3. **Test history** checks the retained frames or an open recording. **Run live test** uses the current acquisition setup and writes every raw frame to browser History before testing it, even if the screen skips that frame. Stop manually or set frame and time limits. The first limit wins, including time spent waiting for a trigger. The maximum is 32,768 frames or 128 MiB of raw data, whichever comes first. The test does not control generator output.
+4. Choose **First failure** to open the corresponding frame or **Save test CSV** for the full result log. A violation takes precedence over missing evidence. Without a violation, a gap in required data or an unresolved measurement gives an incomplete result. A pass covers the checked samples only, never the intervals between captures.
+5. To recover after interruption, replay the **Automated test** entry in History, choose **Use recorded test**, then **Test history**. This reconstructs the log from the committed raw frames. Loading a definition or opening a recording never starts acquisition.
+
 ### Workstation controls
 
 Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. Compare overlays lanes and plots the first two inputs against each other. Analyze uses visible samples for spectrum analysis or software decoding. Configure thresholds and signal assignments, then select a decoded event to measure its interval. Check sample density before interpreting results.

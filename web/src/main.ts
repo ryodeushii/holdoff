@@ -22,6 +22,7 @@ import { exportFrame } from "./exports.ts";
 import { generator } from "./generator.ts";
 import { MiB, type RawRecord } from "./history.ts";
 import { selectedInputs, selectedView } from "./input-view.ts";
+import { inspectionPanel, type LiveInspection } from "./inspection-panel.ts";
 import { library } from "./library.ts";
 import { continuousOutput, type OutputState } from "./output.ts";
 import { decodeFrame, playback } from "./playback.ts";
@@ -51,6 +52,7 @@ import {
 	setThreshold,
 	show,
 	snapshot,
+	testDraft,
 } from "./workspace.ts";
 
 const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
@@ -95,6 +97,19 @@ const search = eventSearch(
 	deck,
 	(condition, plan) => void start("run", { condition, plan }),
 	() => captureLayout(settings).bytes,
+);
+const updateTests = inspectionPanel(
+	node('#lab [data-lab="audit"]'),
+	deck,
+	testDraft,
+	baseline.snapshot,
+	async (inspection, diskLimit, diskSeconds) => {
+		if (controller || !available || switchingOutput())
+			throw Error("Stop the current acquisition before running a test.");
+		if (baseline.armed())
+			throw Error("Disarm comparison stopping before running a test.");
+		await start("run", { inspection, diskLimit, diskSeconds });
+	},
 );
 const storage = library(
 	(diskLimit, diskSeconds, diskDestination) =>
@@ -344,6 +359,7 @@ function controls() {
 	save.disabled = !displayed || busy;
 	reviewFrame.disabled = busy;
 	deck.controls(busy);
+	updateTests(busy, available && !switchingOutput(), settings);
 	search.update(
 		displayed,
 		settings.channels.flatMap((c, i) => (c.enabled ? [i + 1] : [])),
@@ -475,12 +491,14 @@ async function start(
 		diskLimit = 0,
 		diskSeconds,
 		diskDestination,
+		inspection,
 		condition,
 		plan,
 	}: {
 		diskLimit?: number;
 		diskSeconds?: number;
 		diskDestination?: FileSystemFileHandle;
+		inspection?: LiveInspection;
 		condition?: Condition;
 		plan?: CapturePlan;
 	} = {},
@@ -559,10 +577,17 @@ async function start(
 		}
 		// A pending paint may run during disk I/O. Publish the raw and decoded
 		// frame together only after committing its event evidence.
-		const decoded = investigation ? decodeFrame(record) : undefined;
+		const decoded =
+			investigation || inspection ? decodeFrame(record) : undefined;
 		if (investigation && decoded) await investigation.observe(record, decoded);
+		if (inspection && decoded && writer) {
+			await writer.append(record);
+			savedBytes += raw.byteLength;
+			inspection.committed(decoded);
+		}
 		deck.push(record, storage.retention);
-		const monitor = running && !investigation && baseline.armed();
+		const monitor =
+			running && !investigation && !inspection && baseline.armed();
 		mask = undefined;
 		if (condition || monitor) {
 			matchedFrame = decoded ?? decodeFrame(record);
@@ -576,7 +601,7 @@ async function start(
 					marked++;
 				}
 			}
-		} else matchedFrame = undefined;
+		} else matchedFrame = decoded;
 		if (mask?.done && recordingClock) recordingClock.stop("comparison");
 		else if (!running || hit || mask?.done || investigation?.done)
 			session.abort();
@@ -608,11 +633,13 @@ async function start(
 				: `Single record · ${elapsed.toFixed(1)} ms`;
 		else if (summary) stats.textContent = summary;
 		if (diskLimit > 0) {
-			writer ??= await createRecording(s, diskLimit);
-			await writer.append(record, mask?.sample);
-			savedBytes += raw.byteLength;
+			if (!inspection) {
+				writer ??= await createRecording(s, diskLimit);
+				await writer.append(record, mask?.sample);
+				savedBytes += raw.byteLength;
+			}
 			if (!recordingClock?.expired() && savedBytes + raw.byteLength > diskLimit)
-				recordingClock?.stop("bytes");
+				recordingClock?.stop(inspection ? "frames" : "bytes");
 		}
 	}
 	try {
@@ -671,6 +698,7 @@ async function start(
 									diskLimit,
 									undefined,
 									diskDestination,
+									inspection?.text,
 								);
 							if (diskLimit)
 								recordingClock = recordingSession(session, diskSeconds);
@@ -699,6 +727,14 @@ async function start(
 			);
 		if (writer) {
 			await writer.finish(timing);
+			if (inspection && frames) {
+				flush();
+				const info = writer.info();
+				if (await deck.open(info)) {
+					offline = true;
+					inspection.recordingId = info.id;
+				}
+			}
 			if (diskDestination) {
 				report(`Finishing ${diskDestination.name}…`, "Saving");
 				try {

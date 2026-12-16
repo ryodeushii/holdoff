@@ -85,6 +85,19 @@ In headed Chromium, all four inputs sampled at 1.25 MS/s each, 16,384 points/inp
 
 In a separate browser-only recording on CH3 and CH4, closing the acquisition tab without pressing Stop left 59 committed frames. A new tab on the same origin marked the recording unfinished and replayed through frame 59. This tests browser storage recovery, not recovery of a partially written native file, a full disk, drive removal or OS suspension.
 
+## Automated test replay
+
+Headed Chromium acquired CH3 and CH4 at 1.25 MS/s per input, 4,096 samples each. CH4 compensation triggered on a rising edge at 0.5 V. Both runs used the full 0–3,276.8 µs gate. These limits deliberately exercised verdict handling, not calibration or device acceptance.
+
+| Frozen checks | Checked | Passed | Failed | Incomplete | Display skips |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CH3 frequency ≤1,000 Hz | 100 | 54 | 46 | 0 | 0 |
+| CH3 forbidden 1–1.5 V at 400–800 µs plus CH4 within ±0.1 V of a trigger-aligned recorded CH4 trace | 120 | 18 | 102 | 0 | 105 |
+
+The first run stopped at 100 frames in 3.38 s. **First failure** opened frame 2. Exporting and reimporting the recording, restoring its test and checking history reproduced the 9,983-byte CSV exactly. The second run lasted 3.69 s with another tab in front. Replay reproduced its 14,317-byte CSV exactly despite the display skips. This checks received frames only, not missed triggers.
+
+Closing a separate test tab during acquisition left 12 committed frames marked unfinished. Restoring the embedded definition and checking that prefix produced 4 passes and 8 failures. No generator settings were changed.
+
 ## Browser recording checks
 
 A headed Chromium run on CH3, 4,096 samples, Normal rising at 0 V, stopped after 2.01 s with 59 complete frames and no reported display skips. The exported archive reopened in History. In a separate integration check, the file writer streamed all 59 records through a Chromium origin-private file handle. The 8,630,284-byte archive reimported with identical ADC bytes, USB timestamps and sequence numbers. Aborting a replacement preserved the original file and one committed recovery frame. This tests browser file streams, not a user-selected filesystem path or removable-drive failure.

@@ -24,7 +24,10 @@ export type AuditSpec = {
 };
 export const auditLimit = 32768;
 
-function auditGate(frame: Frame, { channel, startUs, endUs }: AuditSpec) {
+export function auditGate(
+	frame: Frame,
+	{ channel, startUs, endUs }: Pick<AuditSpec, "channel" | "startUs" | "endUs">,
+) {
 	const index = frame.channels.indexOf(channel);
 	if (index < 0) return "Input absent";
 	// A gate includes A but not B, even when a replay uses another sample interval.
@@ -94,6 +97,7 @@ export function auditFrame(
 		return {
 			state: "fail",
 			reason: `Mask contact near ${contact.hit * frame.us} µs`,
+			sample: contact.hit,
 		} as const;
 	const incomplete = {
 		state: "incomplete",

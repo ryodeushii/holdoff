@@ -3,6 +3,24 @@
 	font-size: 13px;
 	color: #eeeae2;
 }
+.inspection {
+	border-top: 1px solid var(--edge);
+	margin-top: 10px;
+	padding-top: 10px;
+	overflow-wrap: anywhere;
+}
+.inspection output[data-result="fail"] {
+	color: var(--danger, #ff968a);
+}
+.inspection [data-lab="test-rule"]:not(:empty) {
+	color: var(--c4);
+}
+.inspection output {
+	font: 12px var(--mono);
+}
+.inspection input[type="number"] {
+	width: 8ch;
+}
 .measurement-lab .lab-toolbar {
 	display: flex;
 	flex-wrap: wrap;
@@ -148,6 +166,9 @@
 .measurement-lab .lab-mask-bounds {
 	display: grid;
 	gap: 8px;
+}
+.measurement-lab .inspection .lab-note {
+	max-width: none;
 }
 .measurement-lab .lab-plots {
 	grid-template-columns: repeat(auto-fit, minmax(min(236px, 100%), 1fr));
