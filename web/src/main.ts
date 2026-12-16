@@ -106,7 +106,7 @@ const storage = library(
 			node("#stats").textContent = "";
 			if (info.investigation) showInvestigation(info.investigation);
 			report(
-				`${info.complete ? "Saved" : "Unfinished"} recording · ${info.count} separate frames · No USB commands.`,
+				`${info.complete ? "Saved" : "Unfinished"} recording · ${info.count === 1 ? "1 frame" : `${info.count} separate frames`} · No USB commands.`,
 				"Replay",
 			);
 		}

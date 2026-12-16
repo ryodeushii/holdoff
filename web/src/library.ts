@@ -206,10 +206,11 @@ export function library(
 	status.setAttribute("role", "status");
 	archiveTools.append(choose, file, help);
 	list.before(archiveTools);
-	list.after(status);
+	archiveTools.after(status);
 
 	let request = 0;
 	let activeId: string | undefined;
+	let importedId: string | undefined;
 	let canRecord = false;
 	let localAvailable = false;
 	let archiveBusy = false;
@@ -246,7 +247,11 @@ export function library(
 		if (!selected) return;
 		void archiveAction("Importing recording…", async () => {
 			const info = await importRecording(selected);
-			if (dialog.open) await refresh();
+			if (dialog.open) {
+				importedId = info.id;
+				await refresh();
+				list.scrollTop = 0;
+			}
 			return `Imported ${info.count} ${info.count === 1 ? "frame" : "frames"}${info.complete ? "." : " · unfinished."}`;
 		});
 	};
@@ -263,7 +268,7 @@ export function library(
 		const actions = document.createElement("div");
 		actions.className = "recording-row-actions";
 		const load = document.createElement("button");
-		load.textContent = "Replay";
+		load.textContent = info.id === importedId ? "Replay imported" : "Replay";
 		load.disabled = !info.count;
 		load.onclick = () => {
 			dialog.close();
@@ -317,6 +322,12 @@ export function library(
 		try {
 			const entries = await listRecordings();
 			if (token !== request || !dialog.open) return;
+			// Archive imports preserve the source timestamp, so a new copy can
+			// otherwise be buried among indistinguishable older recordings.
+			const imported = importedId
+				? entries.findIndex((entry) => entry.id === importedId)
+				: -1;
+			if (imported > 0) entries.unshift(...entries.splice(imported, 1));
 			list.replaceChildren(...entries.map(recordingRow));
 			if (!entries.length) list.textContent = "No local recordings.";
 			localAvailable = true;
@@ -337,6 +348,7 @@ export function library(
 		available: boolean,
 	) {
 		activeId = id;
+		importedId = undefined;
 		canRecord = available;
 		bytes = captureLayout(settings).bytes;
 		populate(retention);

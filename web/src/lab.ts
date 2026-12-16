@@ -1,9 +1,11 @@
+import { labUnavailable } from "./help-lab.ts";
 import {
 	captureContext,
 	captureUtc,
 	FrameStats,
 	histogram,
 	type LabReadings,
+	type LabUnavailable,
 	type Mask,
 	type MaskResult,
 	measureLab,
@@ -34,6 +36,15 @@ const method = [
 	"Extremes identify the first observed frame at each limit. With at least four resolved estimates, outliers are values strictly beyond either quartile by more than 1.5 times the interquartile range. Quartiles are linearly interpolated. This is a screening rule, not a pass/fail limit; it does not apply to wrapped phase.",
 	"P05, median and P95 interpolate between ranked frame estimates. They describe the observed distribution, not confidence bounds. σ is population standard deviation. Phase uses the direction of the mean unit vector and circular σ. Opposing directions can cancel; phase percentiles and IQR flags are not reported.",
 ];
+
+const noCaptureHelp = "Open a capture or start the demo, then set the gate.";
+const phaseSummaryHelp =
+	"The resolved phase angles cancel out. No preferred angle or finite circular spread can be reported. Inspect the trend or gate a more consistent interval.";
+
+function setLabHelp(target: HTMLElement, text: string) {
+	if (target.dataset.labUnavailable !== text)
+		target.dataset.labUnavailable = text;
+}
 
 const fmt = (n: number) => String(Number(n.toPrecision(7)));
 const x0 = 90;
@@ -77,14 +88,10 @@ function plotStats(
 	trend: HTMLElement,
 	distribution: HTMLElement,
 	points: readonly TrendPoint[],
-	summary: TrendSummary | undefined,
+	summary: TrendSummary,
 	unit: string,
 	axis: TrendAxis,
 ) {
-	if (!summary) {
-		trend.textContent = distribution.textContent = "No resolved estimates yet.";
-		return;
-	}
 	const { first, last, origin } = axis;
 	const min = summary.min.value;
 	const max = summary.max.value;
@@ -153,7 +160,7 @@ function download(text: string, kind: "txt" | "csv") {
 type OpenTrendFrame = (frame: TrendFrameIdentity & { time: number }) => void;
 
 function frameEvidence(
-	points: readonly TrendPoint[],
+	points: FrameStats["points"],
 	summary: TrendSummary | undefined,
 	filter = "findings",
 ) {
@@ -208,7 +215,7 @@ export function lab(
 		<dl class="lab-readings" aria-label="Current gate measurements">${metrics
 			.map(
 				([key, title, unit]) =>
-					`<div><dt><button type="button" data-trend="${key}" title="Show ${title} statistics">${title} <span>(${unit})</span></button></dt><dd data-reading="${key}"><span>—</span><small></small></dd></div>`,
+					`<div><dt><button type="button" data-trend="${key}" data-lab-unavailable="${noCaptureHelp}">${title} <span>(${unit})</span></button></dt><dd data-reading="${key}"><span>—</span><small></small></dd></div>`,
 			)
 			.join("")}</dl>
 		<details data-lab="switching"></details>
@@ -218,7 +225,7 @@ export function lab(
 				<label>Metric <select data-lab="metric">${metrics.map(([key, title, unit]) => `<option value="${key}"${key === "period" ? " selected" : ""}>${title} (${unit})</option>`).join("")}</select></label>
 				<button type="button" data-lab="clear" disabled>Clear statistics</button>
 			</div>
-			<p class="lab-note" data-lab="stats-note">No frames observed.</p>
+			<p class="lab-note" data-lab="stats-note" data-lab-unavailable="" tabindex="0">No frames observed.</p>
 			<dl class="lab-distribution" data-lab="summary"></dl>
 			<div class="lab-plots">
 				<figure>
@@ -295,12 +302,16 @@ export function lab(
 	const clear = node<HTMLButtonElement>("clear");
 	const report = node<HTMLButtonElement>("report");
 	const csv = node<HTMLButtonElement>("csv");
-	const readings = metrics.map(([key]) => {
+	const readings = metrics.map(([key], i) => {
 		const value = nodeReading(key, "span");
 		const count = nodeReading(key, "small");
-		return (r?: LabReadings[typeof key]) => {
-			value.textContent = r ? fmt(r.value) : "—";
-			count.textContent = r ? `n=${r.count}` : "";
+		const button = metricButtons[i];
+		return (r: LabReadings[typeof key], help: string) => {
+			const number = r ? fmt(r.value) : "—";
+			const samples = r ? `n=${r.count}` : "";
+			if (value.textContent !== number) value.textContent = number;
+			if (count.textContent !== samples) count.textContent = samples;
+			setLabHelp(button, help);
 		};
 	});
 	function nodeReading(key: string, tag: string) {
@@ -334,7 +345,10 @@ export function lab(
 		},
 		(text) => download(text, "csv"),
 	);
-	let displayedEvidence: { point: TrendPoint; evidence: string }[] = [];
+	const displayedEvidence = new Map<
+		FrameStats["points"][number],
+		HTMLTableRowElement
+	>();
 
 	function options(ids: number[]) {
 		const previous = input.value;
@@ -372,14 +386,33 @@ export function lab(
 		const s = stats.summary();
 		const seen = stats.points.length;
 		const samples = `${s?.count ?? 0}/${seen} resolved · rolling ${stats.capacity} displayed frames`;
-		statsNote.textContent = seen ? samples : "No frames observed.";
+		let note = seen ? samples : "No frames observed.";
 		if (s && metric === "phase")
-			statsNote.textContent +=
+			note +=
 				s.mean === undefined
 					? " · No preferred phase direction."
 					: " · Wrapped phase; no IQR screening.";
 		else if (s)
-			statsNote.textContent += ` · ${s.count < 4 ? "Outlier screening needs four estimates" : `${s.outliers.size} IQR outliers`}`;
+			note += ` · ${s.count < 4 ? "Outlier screening needs four estimates" : `${s.outliers.size} IQR outliers`}`;
+		if (statsNote.textContent !== note) statsNote.textContent = note;
+
+		let help =
+			"Statistics use one estimate per displayed frame. Unresolved estimates do not enter the summaries.";
+		if (!seen)
+			help =
+				"Display a new frame or change the gate to start collecting estimates.";
+		else if (!s) {
+			const reason = stats.points[0]?.missing?.[metric];
+			help =
+				reason && stats.points.every((p) => p.missing?.[metric] === reason)
+					? `No displayed frame resolved this metric. ${labUnavailable[reason]}`
+					: "No displayed frame resolved this metric. Choose Unresolved in Frame evidence to inspect each frame.";
+		} else if (metric === "phase" && s.mean === undefined)
+			help = phaseSummaryHelp;
+		else if (s.count < seen)
+			help +=
+				" Choose Unresolved in Frame evidence to see why a frame was excluded.";
+		setLabHelp(statsNote, help);
 		const values = s ? summaryValues(s, metric === "phase") : [];
 		if (distributionSummary.childElementCount !== values.length) {
 			distributionSummary.replaceChildren(
@@ -398,7 +431,12 @@ export function lab(
 				cell.textContent = value === undefined ? "—" : `${fmt(value)} ${unit}`;
 		}
 		const axis = trendAxis(stats.points);
-		plotStats(trend, distribution, stats.points, s, unit, axis);
+		if (s) plotStats(trend, distribution, stats.points, s, unit, axis);
+		else {
+			if (trend.textContent !== help) trend.textContent = help;
+			const empty = "No resolved estimates yet.";
+			if (distribution.textContent !== empty) distribution.textContent = empty;
+		}
 		trendKey.hidden = !s;
 		outlierKey.hidden = outlierText.hidden = !s?.outliers.size;
 		trendOrigin.hidden = !s || axis.origin === undefined;
@@ -409,24 +447,35 @@ export function lab(
 		evidencePanel.hidden = !seen;
 		const findings = frameEvidence(stats.points, s, filter.value);
 		node("empty-evidence").hidden = !!findings.length;
-		if (
-			findings.length === displayedEvidence.length &&
-			findings.every(
-				({ point, evidence }, i) =>
-					point === displayedEvidence[i].point &&
-					evidence === displayedEvidence[i].evidence,
-			)
-		)
-			return;
-		displayedEvidence = findings;
-		evidenceRows.replaceChildren();
+		const retained = new Set(findings.map(({ point }) => point));
+		for (const [point, row] of displayedEvidence) {
+			if (retained.has(point)) continue;
+			row.remove();
+			displayedEvidence.delete(point);
+		}
+		let next = evidenceRows.firstElementChild;
 		for (const { point, evidence } of findings) {
-			const row = evidenceRows.insertRow();
+			const existing = displayedEvidence.get(point);
+			if (existing) {
+				if (existing.cells[0].textContent !== evidence)
+					existing.cells[0].textContent = evidence;
+				next = existing.nextElementSibling;
+				continue;
+			}
+			const row = document.createElement("tr");
+			evidenceRows.insertBefore(row, next);
+			displayedEvidence.set(point, row);
 			row.insertCell().textContent = evidence;
-			row.insertCell().textContent =
-				point.value === undefined
-					? "—"
-					: `${fmt(point.value)} ${unit} · n=${point.count}`;
+			const estimate = row.insertCell();
+			const reason = point.missing?.[metric];
+			if (point.value === undefined) {
+				estimate.textContent = "—";
+				if (reason) {
+					estimate.tabIndex = 0;
+					setLabHelp(estimate, labUnavailable[reason]);
+				}
+			} else
+				estimate.textContent = `${fmt(point.value)} ${unit} · n=${point.count}`;
 			const source = row.insertCell();
 			const { ordinal, name, time } = point;
 			const label = `${name || "Unnamed record"} · observed #${ordinal}`;
@@ -521,7 +570,8 @@ export function lab(
 			view.end !== end
 		)
 			audit.reset();
-		const current = measureLab(frame, start, end, channel, ref);
+		const missing: LabUnavailable = {};
+		const current = measureLab(frame, start, end, channel, ref, missing);
 		view = { frame, start, end, channel, reference: ref, readings: current };
 		if (!force) switching.update(frame, start, end);
 		const { setup, time } = captureContext(frame);
@@ -537,9 +587,13 @@ export function lab(
 			channel,
 			ref,
 		]);
-		const observed = stats.add(frame, scope, current, time);
-		gate.textContent = `${fmt(start * frame.us)}–${fmt(end * frame.us)} µs · ${end - start} samples · ${fmt(frame.us)} µs/sample`;
-		for (const [i, [key]] of metrics.entries()) readings[i](current[key]);
+		const observed = stats.add(frame, scope, current, time, missing);
+		const gateText = `${fmt(start * frame.us)}–${fmt(end * frame.us)} µs · ${end - start} samples · ${fmt(frame.us)} µs/sample`;
+		if (gate.textContent !== gateText) gate.textContent = gateText;
+		for (const [i, [key]] of metrics.entries()) {
+			const reason = missing[key];
+			readings[i](current[key], reason ? labUnavailable[reason] : "");
+		}
 		report.disabled = csv.disabled = false;
 		if (observed) renderStats();
 		if (maskOn.checked) renderMask();
@@ -558,7 +612,7 @@ export function lab(
 	function chooseMetric() {
 		filter.value = "findings";
 		stats.select(metrics[statistic.selectedIndex][0]);
-		displayedEvidence = [];
+		displayedEvidence.clear();
 		evidenceRows.replaceChildren();
 		renderStats();
 	}
@@ -683,7 +737,7 @@ export function lab(
 			options([]);
 			channels = "";
 			gate.textContent = "No capture";
-			for (const setReading of readings) setReading();
+			for (const setReading of readings) setReading(undefined, noCaptureHelp);
 			report.disabled = csv.disabled = true;
 			renderStats();
 			renderMask();

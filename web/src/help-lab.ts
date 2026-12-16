@@ -1,3 +1,41 @@
+import type { LabUnavailableReason } from "./lab-data.ts";
+
+export const labUnavailable: Record<LabUnavailableReason, string> = {
+	input: "This input has no captured samples. Select a captured input.",
+	levels:
+		"The gate needs at least four valid samples and enough separation between the estimated low and high levels. Include more of both levels or select another input.",
+	rise: "The gate has no complete 10–90% rise lasting at least one sample interval. Include the whole rise. If it is too fast to resolve, use a faster sample rate.",
+	fall: "The gate has no complete 90–10% fall lasting at least one sample interval. Include the whole fall. If it is too fast to resolve, use a faster sample rate.",
+	"high-pulse":
+		"The gate has no uninterrupted rise-to-fall pulse at least two sample intervals wide. Include both edges of a high pulse. For narrow pulses, use a faster sample rate.",
+	"low-pulse":
+		"The gate has no uninterrupted fall-to-rise pulse at least two sample intervals wide. Include both edges of a low pulse. For narrow pulses, use a faster sample rate.",
+	cycle:
+		"The gate has no complete rising-to-rising cycle. Widen it to include rise, fall, and the next rise without a gap. Each pulse width must span at least two sample intervals.",
+	"two-periods":
+		"Period jitter needs at least two complete rising-to-rising cycles in this gate. Widen the gate to include both. Separate frames cannot supply the missing cycles.",
+	"adjacent-periods":
+		"Cycle-to-cycle jitter needs two complete cycles that share a rising edge. Include three successive rising edges, with complete high and low pulses and no gaps.",
+	"high-settling":
+		"No complete high pulse settled within 2% of the estimated high level for three consecutive samples. Include a high pulse with a settled plateau.",
+	"low-settling":
+		"No complete low pulse settled within 2% of the estimated low level for three consecutive samples. Include a low pulse with a settled plateau.",
+	reference:
+		"No reference is selected. Choose another captured input under Phase/delay reference. If none is listed, open or record a capture with both inputs.",
+	"reference-levels":
+		"The reference has no resolvable low and high levels in this gate. Include more of both levels or choose another captured reference.",
+	"reference-edges":
+		"One or both inputs have no complete rising transition in the gate. Include a complete rise on each input without gaps.",
+	"reference-cycles":
+		"One or both inputs have no complete rising-to-rising cycle. Widen the gate to include multiple complete cycles on both inputs. For delay only, you can gate one corresponding rise on each input.",
+	"reference-periods":
+		"The input and reference periods are not stable and similar enough to pair. Check that they share a repetition rate and gate a stable interval. For delay only, you can gate one corresponding rise on each input.",
+	"isolated-pair":
+		"The two rises do not form an uninterrupted pair on the shared timebase. Gate corresponding rising edges with no missing samples between them.",
+	"periodic-pairs":
+		"The gate needs at least two unambiguous rising-edge pairs with consistent offsets of less than half a cycle. Widen the gate or choose a stable interval shared by both inputs.",
+};
+
 const eventsTab =
 	"Find conditions in recorded samples or stop a live acquisition on a software match. This does not change the hardware trigger.";
 
@@ -281,6 +319,11 @@ function lookup(table: Record<string, string>, key: string | undefined) {
 
 function controlHelp(e: HTMLElement): string | undefined {
 	const { dataset, id } = e;
+	if (dataset.labUnavailable) {
+		return dataset.trend
+			? `Unavailable in the current gate. ${dataset.labUnavailable} Select to view frame statistics.`
+			: dataset.labUnavailable;
+	}
 	const help = lookup(byId, id) ?? lookup(labFields, dataset.lab);
 	if (help) return help;
 	if (dataset.trend || dataset.reading) {

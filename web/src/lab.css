@@ -65,6 +65,15 @@
 	color: var(--muted);
 	font-size: 10px;
 }
+.measurement-lab :is([data-lab="stats-note"], td[data-lab-unavailable]) {
+	text-decoration: underline dotted var(--muted);
+	text-underline-offset: 3px;
+}
+.measurement-lab
+	:is([data-lab="stats-note"], td[data-lab-unavailable]):focus-visible {
+	outline: 2px solid var(--c4);
+	outline-offset: 2px;
+}
 .lab-distribution {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr));
@@ -263,6 +272,9 @@
 	color: var(--muted);
 	text-decoration: underline dotted var(--edge);
 	text-underline-offset: 3px;
+}
+#dock .lab-readings button:not([data-lab-unavailable=""]) {
+	text-decoration-color: var(--muted);
 }
 #dock .lab-readings button::after {
 	content: "";

@@ -73,6 +73,97 @@ test("one aligned edge yields delay, not phase or period; gaps cannot complete a
 	assert.equal(measureLab(frame(signal()), 0, 22, 1).period, undefined);
 });
 
+test("a fall followed by a rise explains missing high width and cycle measurements", () => {
+	const values = Float64Array.from({ length: 1243 }, (_, i) => {
+		if (i < 300 || i >= 904) return 1;
+		if (i < 304) return 1 - (i - 299) / 4;
+		if (i < 900) return 0;
+		return (i - 899) / 4;
+	});
+	const capture = { ...frame(values), us: 0.8 };
+	const missing = {};
+	const readings = measureLab(capture, 0, values.length, 1, undefined, missing);
+
+	assert.equal(readings.rise.count, 1);
+	assert.equal(readings.fall.count, 1);
+	assert.equal(readings.low.count, 1);
+	assert.deepEqual(missing, {
+		high: "high-pulse",
+		duty: "cycle",
+		period: "cycle",
+		frequency: "cycle",
+		periodJitter: "two-periods",
+		cycleToCycle: "adjacent-periods",
+		overshoot: "high-pulse",
+		phase: "reference",
+		delay: "reference",
+	});
+
+	const stats = new FrameStats();
+	for (let i = 0; i < 90; i++) {
+		const observed = { ...capture };
+		const reasons = {};
+		const estimates = measureLab(
+			observed,
+			0,
+			values.length,
+			1,
+			undefined,
+			reasons,
+		);
+		stats.add(observed, "gate", estimates, undefined, reasons);
+	}
+	assert.equal(stats.points.length, 90);
+	assert.equal(stats.summary(), undefined);
+	assert.equal(stats.points[89].missing.period, "cycle");
+	stats.select("low");
+	assert.equal(stats.summary().count, 90);
+});
+
+test("phase and delay distinguish missing evidence from isolated or unstable alignment", () => {
+	const one = frame(signal(1, 13), signal(0, 13));
+	const missing = {};
+	const readings = measureLab(one, 0, 13, 1, 2, missing);
+	assert.equal(readings.delay.value, 2);
+	assert.equal(missing.delay, undefined);
+	assert.equal(missing.phase, "reference-cycles");
+
+	const flat = {};
+	measureLab(frame(signal(), new Float64Array(80)), 0, 80, 1, 2, flat);
+	assert.equal(flat.phase, "reference-levels");
+	assert.equal(flat.delay, "reference-levels");
+
+	const different = Float64Array.from({ length: 80 }, (_, i) =>
+		i % 20 < 10 ? 0 : 1,
+	);
+	const unstable = {};
+	measureLab(frame(signal(), different), 0, 80, 1, 2, unstable);
+	assert.equal(unstable.phase, "reference-periods");
+	assert.equal(unstable.delay, "reference-periods");
+});
+
+test("an unresolved edge and an unsettled plateau give different recovery hints", () => {
+	const sharp = {};
+	const edge = Float64Array.of(0, 0, 0, 1, 1, 1);
+	measureLab(frame(edge), 0, edge.length, 1, undefined, sharp);
+	assert.equal(sharp.rise, "rise");
+	assert.equal(sharp.risingSlew, "rise");
+
+	const plateau = Float64Array.of(0, 0, 0, 0, 1, 1, 0, 0, 0, 0);
+	const unsettled = {};
+	const readings = measureLab(
+		frame(plateau),
+		0,
+		plateau.length,
+		1,
+		undefined,
+		unsettled,
+	);
+	assert.equal(readings.high.count, 1);
+	assert.equal(unsettled.high, undefined);
+	assert.equal(unsettled.overshoot, "high-settling");
+});
+
 test("amplitude and settled excursions use robust levels inside the gate", () => {
 	const values = signal();
 	values[9] = 1.2;

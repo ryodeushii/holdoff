@@ -37,6 +37,9 @@ let timer: number | undefined;
 let modality: "keyboard" | "mouse" | "touch" = "mouse";
 let touch: { x: number; y: number } | undefined;
 let held = false;
+const refreshLabHelp = new MutationObserver(() => {
+	if (active && tip.isConnected) show();
+});
 
 function dismiss() {
 	window.clearTimeout(timer);
@@ -49,13 +52,19 @@ function dismiss() {
 		if (rest) anchor.setAttribute("aria-describedby", rest);
 		else anchor.removeAttribute("aria-describedby");
 	}
+	refreshLabHelp.disconnect();
 	tip.remove();
 	active = undefined;
 }
 function show() {
 	if (!active) return;
-	const { anchor, text } = active;
+	const { anchor } = active;
 	if (!anchor.isConnected || !anchor.getClientRects().length) return dismiss();
+	const text = anchor.hasAttribute("data-lab-unavailable")
+		? labHelp(anchor)
+		: active.text;
+	if (!text) return dismiss();
+	if (tip.isConnected && tip.textContent === text) return;
 	const rect = anchor.getBoundingClientRect();
 	const viewport = document.documentElement;
 	const width = viewport.clientWidth,
@@ -69,7 +78,15 @@ function show() {
 		return dismiss();
 	tip.textContent = text;
 	// A modal makes the rest of the document inert, including body-level overlays.
-	(anchor.closest("dialog[open]") ?? document.body).append(tip);
+	if (!tip.isConnected) {
+		(anchor.closest("dialog[open]") ?? document.body).append(tip);
+		if (anchor.hasAttribute("data-lab-unavailable"))
+			refreshLabHelp.observe(anchor, {
+				attributeFilter: ["data-lab-unavailable"],
+			});
+		const ids = anchor.getAttribute("aria-describedby");
+		anchor.setAttribute("aria-describedby", ids ? `${ids} ${tip.id}` : tip.id);
+	}
 	const gap = 8;
 	const left = Math.min(
 		width - tip.offsetWidth - gap,
@@ -82,8 +99,6 @@ function show() {
 			: rect.top - tip.offsetHeight - gap;
 	tip.style.left = `${Math.max(gap, left)}px`;
 	tip.style.top = `${Math.max(gap, Math.min(top, height - tip.offsetHeight - gap))}px`;
-	const ids = anchor.getAttribute("aria-describedby");
-	anchor.setAttribute("aria-describedby", ids ? `${ids} ${tip.id}` : tip.id);
 	if (modality === "touch") held = true;
 }
 function schedule(target: EventTarget | null, delay: number) {

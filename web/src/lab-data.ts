@@ -23,6 +23,28 @@ type Metric = (typeof metrics)[number][0];
 type Reading = { value: number; count: number };
 export type LabReadings = Partial<Record<Metric, Reading>>;
 
+export type LabUnavailableReason =
+	| "input"
+	| "levels"
+	| "rise"
+	| "fall"
+	| "high-pulse"
+	| "low-pulse"
+	| "cycle"
+	| "two-periods"
+	| "adjacent-periods"
+	| "high-settling"
+	| "low-settling"
+	| "reference"
+	| "reference-levels"
+	| "reference-edges"
+	| "reference-cycles"
+	| "reference-periods"
+	| "isolated-pair"
+	| "periodic-pairs";
+
+export type LabUnavailable = Partial<Record<Metric, LabUnavailableReason>>;
+
 type Edge = {
 	rise: boolean;
 	mid: number;
@@ -275,42 +297,77 @@ export function measureLab(
 	end: number,
 	channel: number,
 	reference?: number,
+	missing?: LabUnavailable,
 ): LabReadings {
 	const readings: LabReadings = {};
+	const hasReference = reference && reference !== channel;
 	const m = timing(frame, channel, start, end);
-	if (!m) return readings;
-	const us = frame.us;
-	function put(key: Metric, reading: Reading | undefined) {
-		if (reading) readings[key] = reading;
+	if (!m) {
+		if (missing) {
+			const reason = frame.channels.includes(channel) ? "levels" : "input";
+			for (const [key] of metrics) missing[key] = reason;
+			if (!hasReference) missing.phase = missing.delay = "reference";
+		}
+		return readings;
 	}
-	for (const key of ["rise", "fall", "high", "low", "period"] as const)
-		put(key, m[key].reading(us));
-	put("amplitude", { value: m.swing, count: 1 });
-	put("duty", m.duty.reading(100));
+	const us = frame.us;
+	function put(
+		key: Metric,
+		reading: Reading | undefined,
+		reason: LabUnavailableReason,
+	) {
+		if (reading) readings[key] = reading;
+		else if (missing) missing[key] = reason;
+	}
+	put("rise", m.rise.reading(us), "rise");
+	put("fall", m.fall.reading(us), "fall");
+	put("high", m.high.reading(us), "high-pulse");
+	put("low", m.low.reading(us), "low-pulse");
+	put("period", m.period.reading(us), "cycle");
+	readings.amplitude = { value: m.swing, count: 1 };
+	put("duty", m.duty.reading(100), "cycle");
 	if (readings.period) {
 		const { value, count } = readings.period;
 		const hz = 1e6 / value;
-		if (Number.isFinite(hz)) put("frequency", { value: hz, count });
+		if (Number.isFinite(hz)) readings.frequency = { value: hz, count };
 	}
-	put("overshoot", m.overshoot.reading(1, true));
-	put("undershoot", m.undershoot.reading(1, true));
-	put("cycleToCycle", m.cycleToCycle.reading(us, true));
+	if (missing && !readings.frequency) missing.frequency = "cycle";
+	put(
+		"overshoot",
+		m.overshoot.reading(1, true),
+		m.high.count ? "high-settling" : "high-pulse",
+	);
+	put(
+		"undershoot",
+		m.undershoot.reading(1, true),
+		m.low.count ? "low-settling" : "low-pulse",
+	);
+	put("cycleToCycle", m.cycleToCycle.reading(us, true), "adjacent-periods");
 	if (m.period.count >= 2) {
 		const deviation = Math.sqrt(Math.max(0, m.period.m2 / m.period.count)) * us;
 		if (Number.isFinite(deviation))
-			put("periodJitter", { value: deviation, count: m.period.count });
+			readings.periodJitter = { value: deviation, count: m.period.count };
 	}
+	if (missing && !readings.periodJitter) missing.periodJitter = "two-periods";
 	const swing = m.swing * 0.8;
-	for (const [key, edge, sign] of [
-		["risingSlew", m.rise, 1],
-		["fallingSlew", m.fall, -1],
+	for (const [key, edge, sign, reason] of [
+		["risingSlew", m.rise, 1, "rise"],
+		["fallingSlew", m.fall, -1, "fall"],
 	] as const) {
 		const value = (sign * swing) / (edge.mean * us);
-		if (Number.isFinite(value)) put(key, { value, count: edge.count });
+		put(
+			key,
+			Number.isFinite(value) ? { value, count: edge.count } : undefined,
+			reason,
+		);
 	}
-	if (!reference || reference === channel) return readings;
+	function withoutReferencePair(reason: LabUnavailableReason) {
+		if (missing) missing.phase = missing.delay = reason;
+		return readings;
+	}
+	if (!hasReference) return withoutReferencePair("reference");
 	const ref = timing(frame, reference, start, end);
-	if (!ref) return readings;
+	if (!ref) return withoutReferencePair("reference-levels");
 	const stable = (p: Summary) => p.count > 0 && p.max - p.min <= p.mean * 0.1;
 	const cycle =
 		stable(m.period) &&
@@ -320,9 +377,20 @@ export function measureLab(
 			: undefined;
 	const delay = alignedDelay(m.rising, ref.rising, cycle);
 	if (cycle && (delay.max - delay.min > cycle * 0.2 || delay.count < 2))
-		return readings;
-	put("delay", delay.reading(us));
-	if (cycle) put("phase", delay.reading(-360 / cycle));
+		return withoutReferencePair("periodic-pairs");
+	put("delay", delay.reading(us), "isolated-pair");
+	if (cycle) put("phase", delay.reading(-360 / cycle), "periodic-pairs");
+	else if (missing) {
+		const reason =
+			!m.rising.length || !ref.rising.length
+				? "reference-edges"
+				: !m.period.count || !ref.period.count
+					? "reference-cycles"
+					: "reference-periods";
+		missing.phase = reason;
+		if (!readings.delay && (m.rising.length !== 1 || ref.rising.length !== 1))
+			missing.delay = reason;
+	}
 	return readings;
 }
 
@@ -415,8 +483,11 @@ function project(readings: LabReadings, metric: Metric) {
 }
 
 export class FrameStats {
-	// Keep derived readings, not the underlying ADC buffers, for metric changes.
-	readonly points: (TrendPoint & { readings: LabReadings })[] = [];
+	// Keep derived evidence, not the underlying ADC buffers, for metric changes.
+	readonly points: (TrendPoint & {
+		readings: LabReadings;
+		missing?: LabUnavailable;
+	})[] = [];
 	private metric: Metric = "period";
 
 	select(metric: Metric) {
@@ -442,7 +513,13 @@ export class FrameStats {
 		this.ordinal = 0;
 	}
 
-	add(frame: Frame, scope: string, readings: LabReadings, time?: number) {
+	add(
+		frame: Frame,
+		scope: string,
+		readings: LabReadings,
+		time?: number,
+		missing?: LabUnavailable,
+	) {
 		if (scope !== this.scope) {
 			this.clear();
 			this.scope = scope;
@@ -465,6 +542,7 @@ export class FrameStats {
 			name: frame.name,
 			time,
 			readings,
+			missing,
 			...project(readings, this.metric),
 		});
 		return true;
