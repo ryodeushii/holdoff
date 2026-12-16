@@ -1,4 +1,5 @@
 .recording-archive-tools,
+.recording-destination,
 .recording-row-actions {
 	display: flex;
 	flex-wrap: wrap;
@@ -6,8 +7,30 @@
 	gap: 4px 8px;
 }
 
-.recording-archive-tools {
+.recording-archive-tools,
+.recording-destination {
 	margin-top: 10px;
+}
+
+.recording-destination label {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+}
+
+.recording-destination small {
+	flex-basis: 100%;
+	color: var(--muted);
+}
+
+.recording-destination-status {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.recording-destination-status:empty {
+	display: none;
 }
 
 .recording-archive-tools small,

@@ -51,7 +51,8 @@ function capture(path, sha256, samplerate, members, start = 0, end) {
 		path,
 	);
 	const window = packed.subarray(start, end);
-	return (probe) => Float64Array.from(window, (sample) => (sample >> probe) & 1);
+	return (probe) =>
+		Float64Array.from(window, (sample) => (sample >> probe) & 1);
 }
 
 for (const [baud, samplerate, repeats, sha256] of [
@@ -178,7 +179,8 @@ for (const { suffix, sha256, sof, end, frame } of [
 		sha256: "80ab32e2f1247daba2ced33d6c9e4325d281eea9e2191c5f10f8ed820a0d8916",
 		sof: 2063052,
 		end: 2066988,
-		frame: "Extended ID 0x11223344 · DLC 7 · 0x00 0x11 0x22 0x33 0x44 0x55 0x66",
+		frame:
+			"Extended ID 0x11223344 · DLC 7 · 0x00 0x11 0x22 0x33 0x44 0x55 0x66",
 	},
 ]) {
 	test(`Classic CAN: MCP2515DM-BM ${suffix} at 125 kbit/s`, () => {

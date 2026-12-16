@@ -490,10 +490,6 @@ body:not([data-mode="bench"]) #metrics {
 		flex-wrap: wrap;
 		gap: 6px;
 	}
-	#region {
-		order: 3;
-		flex-basis: 100%;
-	}
 }
 body:not([data-mode="bench"]) .work {
 	grid-template-columns: minmax(0, 1fr);
@@ -732,8 +728,7 @@ header small {
 .transport,
 .notice,
 .history,
-#channels,
-#welcome :is(#check, #demo) {
+#channels {
 	display: flex;
 	align-items: center;
 	gap: 6px;
@@ -1179,6 +1174,14 @@ body[data-mode="generator"] .transport {
 		display: none;
 	}
 }
+@media (max-width: 360px) {
+	header nav {
+		flex-wrap: wrap;
+	}
+	nav button {
+		padding-inline: 4px;
+	}
+}
 .notice {
 	background: #151412;
 	font-size: 13px;
@@ -1220,10 +1223,15 @@ dialog p,
 	color: var(--muted);
 	line-height: 1.55;
 }
-#welcome :is(#check, #demo) {
-	display: inline-flex;
-	margin: 5px 8px 0 0;
+#welcome #check {
 	padding: 10px 16px;
+}
+:where(#welcome) h2 {
+	font-size: 16px;
+	margin: 22px 0 0;
+}
+.welcome-examples {
+	flex-wrap: wrap;
 }
 #metadata {
 	font: 12px var(--mono);

@@ -379,6 +379,197 @@ async function archiveSource(eventCapture) {
 	return { writer, captured, source: (await listRecordings())[0] };
 }
 
+function fileDestination() {
+	let file = new Blob(["existing file"]);
+	const writes = [];
+	let writeFailure;
+	let closeFailure;
+	const target = {
+		async createWritable() {
+			let position = 0;
+			let pending = [];
+			return {
+				async write(command) {
+					if (writeFailure) throw writeFailure;
+					const chunk = new Blob([command.data ?? command]);
+					position = command.position ?? position;
+					const start = position;
+					position += chunk.size;
+					writes.push({ start, bytes: chunk.size });
+					pending.push({ start, chunk });
+				},
+				async close() {
+					if (closeFailure) throw closeFailure;
+					let end = 0;
+					const parts = [];
+					pending.sort((a, b) => a.start - b.start);
+					for (const { start, chunk } of pending) {
+						assert.equal(start, end);
+						parts.push(chunk);
+						end += chunk.size;
+					}
+					file = new Blob(parts);
+					pending = [];
+				},
+				async abort() {
+					pending = [];
+					if (writeFailure || closeFailure)
+						throw new Error("The failed stream is already closed.");
+				},
+			};
+		},
+	};
+	return {
+		target,
+		file: () => file,
+		writes: () => writes,
+		failWrite(error) {
+			writeFailure = error;
+		},
+		failClose(error) {
+			closeFailure = error;
+		},
+	};
+}
+
+function directFrame(sequence = 1) {
+	const bytes = captureLayout(settings).bytes;
+	const backing = new Uint8Array(bytes + 2).fill(17);
+	backing[1] = 51;
+	backing[bytes] = 90;
+	return {
+		...frame,
+		raw: new DataView(backing.buffer, 1, bytes),
+		sequence,
+	};
+}
+
+test("direct recording streams raw frames before publishing a portable archive", async (t) => {
+	mockStorage(t);
+	const destination = fileDestination();
+	const first = directFrame();
+	const second = {
+		...directFrame(2),
+		settings: { ...settings, level: 0.1 },
+	};
+	const writer = await createRecording(
+		settings,
+		1024 * 1024,
+		undefined,
+		destination.target,
+	);
+	await writer.append(first);
+	await writer.append(second, 4);
+	assert.deepEqual(
+		destination.writes().map(({ bytes }) => bytes),
+		[first.raw.byteLength, second.raw.byteLength],
+	);
+	assert.equal(await destination.file().text(), "existing file");
+	const timing = { elapsedSeconds: 1.25, stopReason: "user" };
+	await writer.finish(timing);
+	await writer.saveFile();
+
+	const imported = await disk.importRecording(destination.file());
+	assert.deepEqual(imported, { ...writer.info(), id: imported.id });
+	for (const [i, expected] of [first, second].entries()) {
+		const actual = await readRecord(imported.id, i);
+		assert.deepEqual(actual.settings, expected.settings);
+		assert.deepEqual(
+			new Uint8Array(actual.raw.buffer),
+			new Uint8Array(
+				expected.raw.buffer,
+				expected.raw.byteOffset,
+				expected.raw.byteLength,
+			),
+		);
+	}
+	assert.equal((await listRecordings()).length, 2);
+});
+
+test("a direct recording saves its duration even when no frames arrived", async (t) => {
+	mockStorage(t);
+	const destination = fileDestination();
+	const writer = await createRecording(
+		settings,
+		1024 * 1024,
+		undefined,
+		destination.target,
+	);
+	const timing = {
+		requestedSeconds: 1,
+		elapsedSeconds: 1.01,
+		stopReason: "duration",
+	};
+	await writer.finish(timing);
+	await writer.saveFile();
+	const imported = await disk.importRecording(destination.file());
+	assert.deepEqual(imported, { ...writer.info(), id: imported.id });
+	assert.equal(imported.count, 0);
+	assert.deepEqual(imported.timing, timing);
+});
+
+test("canceling a direct recording discards the file but not committed frames", async (t) => {
+	mockStorage(t);
+	const destination = fileDestination();
+	const writer = await createRecording(
+		settings,
+		1024 * 1024,
+		undefined,
+		destination.target,
+	);
+	await writer.append(directFrame());
+	await writer.abortFile();
+	await writer.abortFile();
+	assert.equal(await destination.file().text(), "existing file");
+	const [recovery] = await listRecordings();
+	assert.equal(recovery.complete, false);
+	assert.equal((await readRecord(recovery.id, 0)).raw.getUint8(0), 51);
+	const archive = await disk.exportRecording(recovery.id);
+	assert.equal((await disk.importRecording(archive)).count, 1);
+});
+
+test("file-write failure leaves the just-committed frame available for recovery", async (t) => {
+	mockStorage(t);
+	const destination = fileDestination();
+	const writer = await createRecording(
+		settings,
+		1024 * 1024,
+		undefined,
+		destination.target,
+	);
+	await writer.append(directFrame());
+	destination.failWrite(
+		new DOMException("Drive is full.", "QuotaExceededError"),
+	);
+	await assert.rejects(writer.append(directFrame(2)), /Drive is full/);
+	await writer.finish({ elapsedSeconds: 2, stopReason: "failure" });
+	const [recovery] = await listRecordings();
+	assert.equal(recovery.count, 2);
+	assert.equal(recovery.complete, false);
+	assert.equal((await readRecord(recovery.id, 1)).sequence, 2);
+	assert.equal(await destination.file().text(), "existing file");
+});
+
+test("file-close failure leaves a completed, exportable browser recording", async (t) => {
+	mockStorage(t);
+	const destination = fileDestination();
+	const writer = await createRecording(
+		settings,
+		1024 * 1024,
+		undefined,
+		destination.target,
+	);
+	await writer.append(directFrame());
+	await writer.finish();
+	destination.failClose(new Error("Drive disconnected."));
+	await assert.rejects(writer.saveFile(), /Drive disconnected/);
+	assert.equal(await destination.file().text(), "existing file");
+	const [recovery] = await listRecordings();
+	assert.equal(recovery.complete, true);
+	const archive = await disk.exportRecording(recovery.id);
+	assert.equal((await disk.importRecording(archive)).count, 1);
+});
+
 test("archives replay all committed raw frames and applied settings without replacing the source", async (t) => {
 	mockStorage(t);
 	const { captured, source } = await archiveSource();

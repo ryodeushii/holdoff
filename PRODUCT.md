@@ -20,6 +20,14 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 
 Keep acquisition, analysis and display code separate. [Experiment setups](README.md#experiment-setups) preserve the acquisition, generator and sweep drafts without arming hardware. [PC817 regression tests](web/tests/pc817.test.mjs) exercise twelve recorded ADC frames. The [automated bench check](docs/hardware.md#automated-pc817-sweep) reproduced the logic and optional-limit verdicts at all twelve frequencies.
 
+### Release checks
+
+- [Live input changes](docs/hardware.md#live-channel-changes-while-armed) were verified with the scope waiting for a trigger. [Normal diagnostics](README.md#acquisition-controls) distinguish the last observed range from the current request.
+- [Recording](README.md#history-and-recording) supports a user-selected portable file alongside the browser recovery copy. Qualify sustained writes on each intended machine, including slow destinations and interruption.
+- Keep exact cursor entry accessible on small screens. Check keyboard navigation through Tools, Timeline and the dock, and verify that changing readings and selection text do not move the trace.
+- [Bench evidence](docs/qualification.md) separates converter mismatch, loopback and cable effects from independent calibration. Do not apply a global lane or delay correction.
+- [Real bus traces](docs/protocol-validation.md) cover UART, SPI, I²C and Classic CAN software decoding. Hantek analog acquisition of those buses remains a separate qualification step.
+
 ### Offline workstation capabilities
 
 [Workstation controls](README.md#workstation-controls) include decoder session replay, whole-recording trends with source navigation, SPI setup and clock evidence, and I²C sample inspection. [Disk recording](README.md#history-and-recording) supports elapsed and raw-byte limits. Missing-pulse and bursty SPI lessons use synthetic inputs alongside the recorded compensation exercise. Simulation and file replay do not substitute for independent bench measurements.

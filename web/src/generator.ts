@@ -44,7 +44,7 @@ function durationText(ms: number) {
 const wholeHz = (hz: number) =>
 	Number.isInteger(hz) && hz >= minHz && hz <= maxHz;
 const outputLabels = {
-	Off: "Output off",
+	Off: "Generator idle in this tab",
 	Starting: "Output starting",
 	Active: "Output active",
 	Stopping: "Output stopping",
@@ -728,7 +728,8 @@ export function generator(
 				const label = outputLabels[next];
 				state.textContent = label;
 				state.dataset.output = toggle.dataset.output = next;
-				indicator.textContent = next === "Active" ? "On" : next;
+				indicator.textContent =
+					next === "Active" ? "On" : next === "Off" ? "Idle" : next;
 				toggle.setAttribute("aria-label", `Generator remote · ${label}`);
 			}
 			live.hidden = next === "Off";

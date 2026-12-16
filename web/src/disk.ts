@@ -61,6 +61,10 @@ function appliedSettings(entry: Recording, item: StoredFrame): Settings {
 const recordings = "recordings";
 const frames = "frames";
 const bothStores = [recordings, frames];
+const directFileOptions = {
+	keepExistingData: false,
+	mode: "exclusive",
+} as const;
 let connection: Promise<IDBDatabase> | undefined;
 
 async function connect(): Promise<IDBDatabase> {
@@ -161,6 +165,7 @@ export async function createRecording(
 	settings: Settings,
 	maxBytes: number,
 	investigation?: Investigation,
+	destination?: FileSystemFileHandle,
 ): Promise<{
 	append(
 		frame: RawRecord,
@@ -168,13 +173,16 @@ export async function createRecording(
 		events?: readonly FrameEvent[],
 	): Promise<void>;
 	finish(timing?: RecordingTiming): Promise<void>;
+	saveFile(): Promise<void>;
+	abortFile(): Promise<void>;
 	info(): RecordingInfo;
 }> {
 	if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)
 		throw new RangeError(
 			"Disk recording size limit must be a positive whole number of bytes.",
 		);
-	const sizeLimit = investigation ? Math.min(maxBytes, maxPayload) : maxBytes;
+	const portable = !!(investigation || destination);
+	const sizeLimit = portable ? Math.min(maxBytes, maxPayload) : maxBytes;
 	const id = crypto.randomUUID();
 	let committed: Recording = {
 		id,
@@ -191,9 +199,23 @@ export async function createRecording(
 			throw new Error("Invalid investigation plan.");
 		committed.investigation = { ...seed, markers: [], gaps: [] };
 	}
-	await transact(recordings, "readwrite", (tx) => {
-		tx.objectStore(recordings).add(committed);
-	});
+	const contents = destination && archiveContents(settings);
+	let writable = destination
+		? await destination.createWritable(directFileOptions)
+		: undefined;
+	async function abortFile() {
+		const stream = writable;
+		writable = undefined;
+		await abortWritable(stream);
+	}
+	try {
+		await transact(recordings, "readwrite", (tx) => {
+			tx.objectStore(recordings).add(committed);
+		});
+	} catch (error) {
+		await abortFile();
+		throw error;
+	}
 
 	let failed = false;
 	async function update(
@@ -222,11 +244,44 @@ export async function createRecording(
 	}
 	return {
 		info: () => structuredClone(recordingInfo(committed)),
+		abortFile,
+		async saveFile() {
+			if (!contents || !writable || !committed.complete)
+				throw new Error("No completed file recording is ready to save.");
+			const stream = writable;
+			writable = undefined;
+			try {
+				const header = contents.encode(committed, committed.bytes);
+				await stream.write({
+					type: "write",
+					position: 0,
+					data: archivePrefix(maxMetadata),
+				});
+				await stream.write(header);
+				// The v1 header ends at the reserved payload offset. JSON allows
+				// trailing spaces, so this needs no raw-data rewrite at stop.
+				const paddingBytes = maxMetadata - header.byteLength;
+				if (paddingBytes) {
+					const spaces = new Uint8Array(Math.min(64 * 1024, paddingBytes)).fill(
+						0x20,
+					);
+					for (let left = paddingBytes; left > 0; left -= spaces.byteLength)
+						await stream.write(
+							left < spaces.byteLength ? spaces.subarray(0, left) : spaces,
+						);
+				}
+				await stream.close();
+			} catch (error) {
+				await abortWritable(stream);
+				throw error;
+			}
+		},
 		async append(
 			{ raw, triggered, time, sequence, settings: applied },
 			failureSample,
 			events,
 		) {
+			let item!: StoredFrame;
 			try {
 				await update(bothStores, (entry, tx) => {
 					if (entry.complete)
@@ -235,7 +290,7 @@ export async function createRecording(
 					const investigation = entry.investigation;
 					if (
 						byteLength > sizeLimit - entry.bytes ||
-						(investigation && entry.count >= maxFrames)
+						(portable && entry.count >= archiveLimitFrames)
 					)
 						throw new Error("Disk recording size limit reached.");
 					if (investigation) {
@@ -269,7 +324,7 @@ export async function createRecording(
 						byteLength === buffer.byteLength
 							? buffer
 							: new Uint8Array(buffer, byteOffset, byteLength).slice().buffer;
-					const item: StoredFrame = { raw: payload, triggered, time, sequence };
+					item = { raw: payload, triggered, time, sequence };
 					if (settings.alternate && applied.alternate) {
 						const { alternate: _alternate, ...edgeSettings } = applied;
 						item.settings = edgeSettings;
@@ -292,14 +347,25 @@ export async function createRecording(
 					entry.count++;
 					entry.bytes += byteLength;
 				});
+				if (contents && writable) {
+					contents.append(committed, item);
+					await writable.write({
+						type: "write",
+						position:
+							prefixBytes + maxMetadata + committed.bytes - item.raw.byteLength,
+						data: item.raw,
+					});
+				}
 			} catch (error) {
 				failed = true;
+				await abortFile();
 				throw error;
 			}
 		},
-		finish(timing) {
+		async finish(timing) {
 			const interrupted = timing?.stopReason === "failure";
-			return update(
+			if (interrupted) await abortFile();
+			await update(
 				recordings,
 				(entry) => {
 					if (timing) entry.timing = timing;
@@ -358,8 +424,9 @@ export async function readRecord(
 
 export const archiveLimitMiB = 128;
 const maxPayload = archiveLimitMiB * MiB;
-const maxMetadata = 8 * MiB;
-const maxFrames = 32768;
+export const archiveLimitMetadataMiB = 8;
+const maxMetadata = archiveLimitMetadataMiB * MiB;
+export const archiveLimitFrames = 32768;
 const maxEvents = 128;
 const maxContextFrames = 128;
 const maxInvestigationText = 4096;
@@ -605,7 +672,7 @@ function checkArchive(
 		typeof value.complete !== "boolean" ||
 		!Array.isArray(value.settings) ||
 		!Array.isArray(value.frames) ||
-		value.frames.length > maxFrames ||
+		value.frames.length > archiveLimitFrames ||
 		value.settings.length < 1 ||
 		value.settings.length > value.frames.length + 1
 	)
@@ -670,13 +737,80 @@ function checkArchive(
 
 function archiveTooLarge(): never {
 	throw new Error(
-		`Recording archive exceeds the ${archiveLimitMiB} MiB raw, ${maxFrames.toLocaleString("en-US")} frame, or 8 MiB metadata limit.`,
+		`Recording archive exceeds the ${archiveLimitMiB} MiB raw, ${archiveLimitFrames.toLocaleString("en-US")} frame, or ${archiveLimitMetadataMiB} MiB metadata limit.`,
 	);
 }
 
+async function abortWritable(
+	writable: FileSystemWritableFileStream | undefined,
+) {
+	try {
+		await writable?.abort();
+	} catch {
+		// A failed stream may already be closed. Keep the original error.
+	}
+}
+
+function archivePrefix(headerBytes: number) {
+	const prefix = new Uint8Array(prefixBytes);
+	prefix.set(archiveMagic);
+	new DataView(prefix.buffer).setUint32(archiveMagic.length, headerBytes, true);
+	return prefix;
+}
+
+type ArchiveContents = {
+	append(entry: Recording, item: StoredFrame): void;
+	encode(entry: Recording, size: number): Uint8Array<ArrayBuffer>;
+};
+
+function archiveContents(initial: Settings): ArchiveContents {
+	const settings = [initial];
+	const frames: ArchiveFrame[] = [];
+	const settingIndexes = new Map([[JSON.stringify(initial), 0]]);
+	return {
+		append(entry: Recording, item: StoredFrame) {
+			const { raw, time, sequence, triggered } = item;
+			const applied = appliedSettings(entry, item);
+			let setting = 0;
+			if (applied !== entry.settings) {
+				const key = JSON.stringify(applied);
+				const existing = settingIndexes.get(key);
+				if (existing === undefined) {
+					setting = settings.push(applied) - 1;
+					settingIndexes.set(key, setting);
+				} else setting = existing;
+			}
+			frames.push({
+				time,
+				sequence,
+				triggered,
+				settings: setting,
+				bytes: raw.byteLength,
+			});
+		},
+		encode(entry: Recording, size: number) {
+			const { started, complete, faults, investigation, timing } = entry;
+			const metadata: Archive = {
+				faults,
+				investigation,
+				timing,
+				started,
+				complete,
+				settings,
+				frames,
+			};
+			checkArchive(metadata, size);
+			const header = new TextEncoder().encode(JSON.stringify(metadata));
+			if (header.byteLength > maxMetadata) archiveTooLarge();
+			return header;
+		},
+	};
+}
+
 export async function exportRecording(id: string): Promise<Blob> {
-	const { metadata, payloads, size } = await transact<{
-		metadata: Archive;
+	const { entry, contents, payloads, size } = await transact<{
+		entry: Recording;
+		contents: ArchiveContents;
 		payloads: ArrayBuffer[];
 		size: number;
 	}>(bothStores, "readonly", (tx, after, result) => {
@@ -686,19 +820,9 @@ export async function exportRecording(id: string): Promise<Blob> {
 			(found: Recording | undefined) => {
 				if (!found) throw new Error("Recording not found.");
 				const entry = found;
-				if (entry.bytes > maxPayload || entry.count > maxFrames)
+				if (entry.bytes > maxPayload || entry.count > archiveLimitFrames)
 					archiveTooLarge();
-				const { started, complete, settings } = entry;
-				const metadata: Archive = {
-					faults: entry.faults,
-					investigation: entry.investigation,
-					timing: entry.timing,
-					started,
-					complete,
-					settings: [settings],
-					frames: [],
-				};
-				const settingIndexes = new Map([[JSON.stringify(settings), 0]]);
+				const contents = archiveContents(entry.settings);
 				const payloads: ArrayBuffer[] = [];
 				let size = 0;
 				function next() {
@@ -706,32 +830,15 @@ export async function exportRecording(id: string): Promise<Blob> {
 					if (index === entry.count) {
 						if (size !== entry.bytes)
 							invalidArchive("stored recording size does not match.");
-						result({ metadata, payloads, size });
+						result({ entry, contents, payloads, size });
 						return;
 					}
 					after(store.get([id, index]), (item: StoredFrame | undefined) => {
 						if (!item) throw new Error("Disk recording frame not found.");
-						const { raw, time, sequence, triggered } = item;
-						size += raw.byteLength;
-						if (size > maxPayload || index >= maxFrames) archiveTooLarge();
-						const applied = appliedSettings(entry, item);
-						let setting = 0;
-						if (applied !== settings) {
-							const key = JSON.stringify(applied);
-							const existing = settingIndexes.get(key);
-							if (existing === undefined) {
-								setting = metadata.settings.push(applied) - 1;
-								settingIndexes.set(key, setting);
-							} else setting = existing;
-						}
-						metadata.frames.push({
-							time,
-							sequence,
-							triggered,
-							settings: setting,
-							bytes: raw.byteLength,
-						});
-						payloads.push(raw);
+						size += item.raw.byteLength;
+						if (size > maxPayload) archiveTooLarge();
+						contents.append(entry, item);
+						payloads.push(item.raw);
 						next();
 					});
 				}
@@ -739,17 +846,8 @@ export async function exportRecording(id: string): Promise<Blob> {
 			},
 		);
 	});
-	checkArchive(metadata, size);
-	const header = new TextEncoder().encode(JSON.stringify(metadata));
-	if (header.byteLength > maxMetadata) archiveTooLarge();
-	const prefix = new Uint8Array(prefixBytes);
-	prefix.set(archiveMagic);
-	new DataView(prefix.buffer).setUint32(
-		archiveMagic.length,
-		header.byteLength,
-		true,
-	);
-	return new Blob([prefix, header, ...payloads], {
+	const header = contents.encode(entry, size);
+	return new Blob([archivePrefix(header.byteLength), header, ...payloads], {
 		type: "application/octet-stream",
 	});
 }

@@ -1,11 +1,11 @@
 const stopOutput =
 	"Stop the generator, including a burst or sweep. If shutdown is not confirmed, unplug USB power before changing cables.";
 const outputState =
-	"Shows the app’s output state, not measured voltage. If the state is unknown, unplug USB power before changing cables.";
+	"Idle means this tab is not driving the generator. It does not confirm zero voltage or rule out output from another tab. If shutdown is unconfirmed, unplug USB power before changing cables.";
 
 const helpById: Record<string, string> = {
 	generator:
-		"Open the floating generator controls without leaving the scope view. Opening or closing them does not start or stop output.",
+		"Open the floating generator controls. This does not start or stop output. Idle describes this tab, not measured voltage.",
 	"generator-indicator": outputState,
 	"generator-place":
 		"Move the controls between the Generator tab and the floating remote without changing output.",

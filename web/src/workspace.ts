@@ -1385,6 +1385,27 @@ trace.onwheel = (e) => {
 };
 overview.onclick = (e) =>
 	move((e.offsetX / overview.clientWidth) * size - span / 2);
+overview.onkeydown = (e) => {
+	if (e.altKey || e.ctrlKey || e.metaKey || drag) return;
+	switch (e.key) {
+		case "Home":
+			move(0);
+			break;
+		case "End":
+			move(size - span);
+			break;
+		case "ArrowLeft":
+			move(first - span / 2);
+			break;
+		case "ArrowRight":
+			move(first + span / 2);
+			break;
+		default:
+			return;
+	}
+	e.preventDefault();
+	e.stopPropagation();
+};
 less.onclick = () => zoom(2);
 more.onclick = () => zoom(0.5);
 node("#fit").onclick = () => zoom(size);

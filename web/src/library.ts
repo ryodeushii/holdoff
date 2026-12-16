@@ -1,5 +1,7 @@
 import "./library.css";
 import {
+	archiveLimitFrames,
+	archiveLimitMetadataMiB,
 	archiveLimitMiB,
 	deleteRecording,
 	exportRecording,
@@ -13,6 +15,13 @@ import { recordingStopLabel } from "./recording-duration.ts";
 import { captureLayout, type Settings } from "./settings.ts";
 
 const key = "open-hantek.retention";
+const filePicker = window as Window & {
+	showSaveFilePicker?: (options: {
+		suggestedName: string;
+		excludeAcceptAllOption: boolean;
+		types: { description: string; accept: Record<string, string[]> }[];
+	}) => Promise<FileSystemFileHandle>;
+};
 function preferences(): Retention {
 	try {
 		const item = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -23,7 +32,11 @@ function preferences(): Retention {
 	return standard;
 }
 export function library(
-	record: (limitBytes: number, requestedSeconds?: number) => void,
+	record: (
+		limitBytes: number,
+		requestedSeconds?: number,
+		destination?: FileSystemFileHandle,
+	) => void,
 	open: (info: RecordingInfo) => void,
 ) {
 	let retention = preferences();
@@ -36,6 +49,42 @@ export function library(
 		duration = node<HTMLInputElement>("#record-duration");
 	const start = node<HTMLButtonElement>("#record-disk");
 	const form = node<HTMLFormElement>("#retention");
+	const destinationTools = document.createElement("div");
+	destinationTools.className = "recording-destination";
+	const destinationLabel = document.createElement("label");
+	destinationLabel.textContent = "Recording destination";
+	const mode = document.createElement("select");
+	mode.id = "record-destination";
+	const nativePicker =
+		window.isSecureContext &&
+		typeof filePicker.showSaveFilePicker === "function";
+	const fileMode = new Option("Local .ohrec file", "file");
+	fileMode.disabled = !nativePicker;
+	mode.append(new Option("This browser", "browser"), fileMode);
+	destinationLabel.append(mode);
+	const chooseDestination = document.createElement("button");
+	chooseDestination.id = "record-choose-file";
+	chooseDestination.type = "button";
+	chooseDestination.textContent = "Choose file…";
+	const destinationStatus = document.createElement("span");
+	destinationStatus.className = "recording-destination-status";
+	destinationStatus.setAttribute("role", "status");
+	const estimate = document.createElement("small");
+	estimate.id = "record-estimate";
+	const originEstimate = document.createElement("small");
+	originEstimate.id = "record-origin-estimate";
+	mode.setAttribute("aria-describedby", `${estimate.id} ${originEstimate.id}`);
+	quota.setAttribute("aria-describedby", estimate.id);
+	destinationTools.append(
+		destinationLabel,
+		chooseDestination,
+		destinationStatus,
+		estimate,
+		originEstimate,
+	);
+	list.before(destinationTools);
+	let destination: FileSystemFileHandle | undefined;
+	let choosingDestination = false;
 	const read = () => ({
 		seconds: seconds.valueAsNumber,
 		memory: memory.valueAsNumber,
@@ -69,12 +118,76 @@ export function library(
 		apply();
 	};
 	node("#reset-history").onclick = () => populate(standard);
+	function rawLimit() {
+		const requested = quota.valueAsNumber * MiB;
+		return mode.value === "file"
+			? Math.min(requested, archiveLimitMiB * MiB, archiveLimitFrames * bytes)
+			: requested;
+	}
+	function recordingControls() {
+		const direct = mode.value === "file";
+		const limit = rawLimit();
+		mode.disabled = choosingDestination;
+		chooseDestination.hidden = !direct;
+		chooseDestination.disabled =
+			choosingDestination || !localAvailable || !canRecord;
+		destinationStatus.textContent = !nativePicker
+			? "Local file recording is unavailable here. You can still export from History."
+			: direct
+				? (destination?.name ?? "Choose a file before starting.")
+				: "";
+		start.disabled =
+			!localAvailable ||
+			!canRecord ||
+			choosingDestination ||
+			(direct && !destination);
+		estimate.textContent = quota.validity.valid
+			? `Up to ${Math.floor(limit / bytes).toLocaleString("en-US")} frames · ${(limit / MiB).toLocaleString("en-US", { maximumFractionDigits: 2 })} MiB raw at these settings.`
+			: "Enter a raw data limit.";
+		if (direct)
+			estimate.textContent += ` File mode caps raw data at ${archiveLimitMiB} MiB or ${archiveLimitFrames.toLocaleString("en-US")} frames and adds ${archiveLimitMetadataMiB} MiB of metadata space. The file is saved on stop; the browser keeps a recovery copy.`;
+	}
+	mode.onchange = recordingControls;
+	quota.oninput = recordingControls;
+	chooseDestination.onclick = async () => {
+		if (!filePicker.showSaveFilePicker || choosingDestination) return;
+		choosingDestination = true;
+		error.textContent = "";
+		recordingControls();
+		try {
+			const selected = await filePicker.showSaveFilePicker({
+				suggestedName: `open-hantek-${Date.now()}.ohrec`,
+				excludeAcceptAllOption: true,
+				types: [
+					{
+						description: "Open Hantek recording",
+						accept: { "application/octet-stream": [".ohrec"] },
+					},
+				],
+			});
+			if (dialog.open) destination = selected;
+		} catch (e) {
+			if (!(e instanceof DOMException && e.name === "AbortError"))
+				error.textContent = `Could not choose a recording file: ${e instanceof Error ? e.message : String(e)}`;
+		} finally {
+			choosingDestination = false;
+			recordingControls();
+		}
+	};
 	start.onclick = () => {
 		if (!quota.reportValidity() || !duration.reportValidity()) return;
+		const direct = mode.value === "file";
+		if (direct && !destination) return;
+		const limit = rawLimit();
+		if (limit < bytes) {
+			error.textContent = "Raise the raw data limit to fit one frame.";
+			return;
+		}
 		if (apply())
 			record(
-				quota.valueAsNumber * MiB,
+				limit,
 				duration.value ? duration.valueAsNumber : undefined,
+				direct ? destination : undefined,
 			);
 	};
 	const archiveTools = document.createElement("div");
@@ -207,13 +320,13 @@ export function library(
 			list.replaceChildren(...entries.map(recordingRow));
 			if (!entries.length) list.textContent = "No local recordings.";
 			localAvailable = true;
-			start.disabled = !canRecord;
+			recordingControls();
 			archiveControls();
 		} catch (e) {
 			if (token !== request || !dialog.open) return;
 			list.replaceChildren();
 			localAvailable = false;
-			start.disabled = true;
+			recordingControls();
 			archiveControls();
 			error.textContent = `Local recording unavailable: ${String(e)}`;
 		}
@@ -230,10 +343,21 @@ export function library(
 		error.textContent = "";
 		if (!archiveBusy) status.textContent = "";
 		list.textContent = "Loading recordings…";
-		start.disabled = true;
+		mode.value = "browser";
+		destination = undefined;
 		localAvailable = false;
+		recordingControls();
 		archiveControls();
 		dialog.showModal();
+		originEstimate.textContent = "Browser storage estimate unavailable.";
+		void navigator.storage?.estimate?.().then(
+			({ quota, usage }) => {
+				if (quota === undefined || usage === undefined) return;
+				const free = Math.floor(Math.max(0, quota - usage) / MiB);
+				originEstimate.textContent = `Browser storage: about ${free.toLocaleString("en-US")} MiB before quota. This estimate is not free space at the chosen file location.`;
+			},
+			() => {},
+		);
 		return refresh();
 	}
 	return {

@@ -44,6 +44,7 @@ import {
 import { type SweepPlan, type SweepPoint, sweep } from "./sweep.ts";
 import { switchLab } from "./switch-lab.ts";
 import { describeMode } from "./trigger.ts";
+import { triggerWait } from "./trigger-wait.ts";
 import {
 	baseline,
 	selectInterval,
@@ -96,7 +97,8 @@ const search = eventSearch(
 	() => captureLayout(settings).bytes,
 );
 const storage = library(
-	(diskLimit, diskSeconds) => void start("run", { diskLimit, diskSeconds }),
+	(diskLimit, diskSeconds, diskDestination) =>
+		void start("run", { diskLimit, diskSeconds, diskDestination }),
 	async (info) => {
 		if (await deck.open(info)) {
 			offline = true;
@@ -203,7 +205,7 @@ const panel = generator(
 			if (controller && (!running || recording || !selected)) return;
 			void outputDrive.start(request).then(() => {
 				if (outputDrive.state === "Off" && !controller)
-					report("Generator output off.", "Stopped");
+					report("Generator idle in this tab. Output not measured.", "Stopped");
 			}, failure);
 		} else if (outputDrive.state === "Off" && !controller) void start(request);
 	},
@@ -449,7 +451,12 @@ undo.onclick = () => {
 function stop() {
 	if (!controller) return;
 	controller.abort();
-	report("Releasing the scope…", "Stopping");
+	report(
+		restart
+			? "Stopping the previous acquisition to apply settings…"
+			: "Stopping acquisition…",
+		"Stopping",
+	);
 	controls();
 }
 type Action = "run" | "single" | "autoset" | "check" | Generator;
@@ -467,11 +474,13 @@ async function start(
 	{
 		diskLimit = 0,
 		diskSeconds,
+		diskDestination,
 		condition,
 		plan,
 	}: {
 		diskLimit?: number;
 		diskSeconds?: number;
+		diskDestination?: FileSystemFileHandle;
 		condition?: Condition;
 		plan?: CapturePlan;
 	} = {},
@@ -486,6 +495,7 @@ async function start(
 	searching = !!condition;
 	let writer: Awaited<ReturnType<typeof createRecording>> | undefined;
 	let savedBytes = 0;
+	let fileStatus = "";
 	let recordingClock: ReturnType<typeof recordingSession> | undefined;
 	let timing: RecordingTiming | undefined;
 	controller = new AbortController();
@@ -614,9 +624,19 @@ async function start(
 			return;
 		}
 		node("#identity").textContent = "Checking board…";
-		const progress = (text: string) => {
-			if (!session.signal.aborted)
-				report(text, text.startsWith("Armed") ? "Armed" : "Connecting");
+		const progress = (text: string, waiting?: Settings) => {
+			if (session.signal.aborted) return;
+			if (!text.startsWith("Armed · ")) return report(text);
+			const mode = recording
+				? "Recording · "
+				: action === "single"
+					? "Single · "
+					: "";
+			if (!waiting)
+				return report(mode + text.slice("Armed · ".length), "Armed");
+			stats.textContent = "";
+			const prior = offline ? undefined : (retained?.frame ?? displayed);
+			report(mode + triggerWait(waiting, prior), "Armed");
 		};
 		const result = await probe(
 			device,
@@ -645,8 +665,13 @@ async function start(
 							}
 						} else {
 							// A timed wait can expire without any trigger. Keep that outcome in History.
-							if (diskSeconds !== undefined)
-								writer = await createRecording(s, diskLimit);
+							if (diskSeconds !== undefined || diskDestination)
+								writer = await createRecording(
+									s,
+									diskLimit,
+									undefined,
+									diskDestination,
+								);
 							if (diskLimit)
 								recordingClock = recordingSession(session, diskSeconds);
 							try {
@@ -672,7 +697,21 @@ async function start(
 					? "Generator disconnected. Unplug USB power before changing cables."
 					: "Scope disconnected. Select it again to resume.",
 			);
-		if (writer) await writer.finish(timing);
+		if (writer) {
+			await writer.finish(timing);
+			if (diskDestination) {
+				report(`Finishing ${diskDestination.name}…`, "Saving");
+				try {
+					await writer.saveFile();
+					fileStatus = ` File: ${diskDestination.name}.`;
+				} catch (error) {
+					failure(
+						`File not saved: ${error instanceof Error ? error.message : String(error)} Browser copy saved in History.`,
+					);
+					return;
+				}
+			}
+		}
 		const identity = `6000 / V1.00 · Offset ${result.offset ? "present" : "missing"} · Gain ${result.gain ? "present" : "missing"} · USB median ${result.median.toFixed(2)} ms / p95 ${result.p95.toFixed(2)} ms`;
 		node("#identity").textContent = identity;
 		if (investigation) {
@@ -703,7 +742,7 @@ async function start(
 			let message = `${summary} · ${outputDrive.active ? "Acquisition stopped · Generator running." : "Scope released."}`;
 			if (output) message += ` Output off · CH${output.loopback} idle.`;
 			if (writer)
-				message += ` Saved ${(savedBytes / MiB).toFixed(2)} MiB locally.`;
+				message += ` Saved ${(savedBytes / MiB).toFixed(2)} MiB in History.${fileStatus}`;
 			if (timing)
 				message += ` ${recordingStopLabel[timing.stopReason]} · ${timing.elapsedSeconds.toFixed(2)} s elapsed.`;
 			if (marked) message += ` ${marked} failing frames marked.`;
@@ -716,6 +755,7 @@ async function start(
 		}
 	} catch (error) {
 		restart = false;
+		await writer?.abortFile();
 		if (writer && timing) {
 			// A failed storage transaction may also prevent writing the stop reason.
 			await writer.finish({ ...timing, stopReason: "failure" }).catch(() => {});
@@ -730,12 +770,13 @@ async function start(
 		)
 			report("No device selected.", "Ready");
 		else if (
+			!writer &&
 			error instanceof DOMException &&
 			error.name === "AbortError" &&
 			session.signal.aborted
 		)
 			report("Cancelled · Acquisition stopped.", "Stopped");
-		else if (recording && frames)
+		else if (recording && (frames || writer))
 			failure(
 				`${error instanceof Error ? error.message : String(error)} Recording interrupted. Check History for committed frames.`,
 			);
@@ -752,7 +793,7 @@ async function start(
 		if (mask?.done && node("#state").dataset.state !== "Error") {
 			baseline.disarm();
 			report(
-				`${frames} frames · ${marked} marked · Last failure at sample ${lastFailure} · ${mask?.after ?? 0} after · ${writer ? "Saved locally · " : ""}Acquisition stopped${outputDrive.active ? " · Generator still running" : ""}`,
+				`${frames} frames · ${marked} marked · Last failure at sample ${lastFailure} · ${mask?.after ?? 0} after · ${writer ? "Saved locally · " : ""}Acquisition stopped${outputDrive.active ? " · Generator still running" : ""}${fileStatus}`,
 				"Stopped",
 			);
 		} else if (hit && condition) {

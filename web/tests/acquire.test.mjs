@@ -480,6 +480,23 @@ test("waiting for a Normal trigger keeps the first arm pending until Stop", asyn
 	assert.equal(f.frames.length, 0);
 });
 
+test("a stalled second Normal arm reports its actual alternate input only once", async () => {
+	let polls = 0;
+	const f = fixture({
+		state: () => (f.frames.length ? 0 : 3),
+		onFrame() {},
+		onRead(cmd, controller) {
+			if (cmd === 6 && f.frames.length && ++polls === 65) controller.abort();
+		},
+	});
+	const waits = [];
+	await f.run(alternating, undefined, (_, waiting) => {
+		if (waiting) waits.push([waiting.source, waiting.level, waiting.falling]);
+	});
+	assert.deepEqual(waits, [[2, -0.2, true]]);
+	assert.equal(f.frames.length, 1);
+	assert.deepEqual(f.commands.at(-1), stop);
+});
 test("Stop during a USB read drains the response without delivering a frame", async () => {
 	const f = fixture({
 		onRead: (cmd, controller) => {

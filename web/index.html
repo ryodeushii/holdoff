@@ -22,7 +22,7 @@
   <div class="actions">
     <button id="open">Open</button><input id="file" type="file" hidden accept=".csv,.json">
     <button id="save" disabled>Save</button>
-    <button id="generator" aria-label="Generator remote · Output off" aria-controls="generator-panel" aria-expanded="false" data-output="Off"><span aria-hidden="true">Gen <span id="generator-indicator">Off</span></span></button>
+    <button id="generator" aria-label="Generator remote · Generator idle in this tab" aria-controls="generator-panel" aria-expanded="false" data-output="Off"><span aria-hidden="true">Gen <span id="generator-indicator">Idle</span></span></button>
     <button id="device">Device</button>
   </div>
 </header>
@@ -33,9 +33,9 @@
     <button id="setup">Inputs &amp; trigger</button><button id="autoset" disabled title="Take one capture and preview suggested ranges, timebase and trigger. Your settings stay unchanged until you apply.">Autoset…</button><button id="undo" disabled>Undo</button>
     <button id="experiment" type="button" aria-haspopup="dialog">Experiment</button>
     <button id="library">History</button>
-    <button id="event-toggle" data-pane="events" aria-pressed="false">Events</button>
+    <button id="event-toggle" data-pane="events" aria-controls="events" aria-pressed="false">Events</button>
     <button id="workspace" aria-haspopup="dialog">Workspace</button>
-    <button id="commands" title="Find a command (Ctrl+K)" aria-label="Find a command">Tools <kbd>⌃K</kbd></button>
+    <button id="commands" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">Tools <kbd aria-hidden="true">⌃K</kbd></button>
     <div class="next-acquisition">
       <div id="channels"></div><button id="trigger" title="Edit timebase and trigger for acquisition"></button>
     </div>
@@ -43,11 +43,11 @@
   <div class="notice"><span id="state" class="tag">Ready</span><span id="status" role="status">Choose Run to connect, or open a recording.</span><span id="stats"></span></div>
   <section id="dock" aria-label="Scope tools" hidden>
     <div class="dock-tabs">
-      <button data-pane="events">Events</button>
-      <button data-pane="lab">Measurements</button>
-      <button data-pane="processing">Display</button>
-      <button data-pane="expressions">Math</button>
-      <button data-pane="notes">Notes</button>
+      <button data-pane="events" aria-controls="events" aria-pressed="false">Events</button>
+      <button data-pane="lab" aria-controls="lab" aria-pressed="false">Measurements</button>
+      <button data-pane="processing" aria-controls="processing" aria-pressed="false">Display</button>
+      <button data-pane="expressions" aria-controls="expressions" aria-pressed="false">Math</button>
+      <button data-pane="notes" aria-controls="notes" aria-pressed="false">Notes</button>
       <button id="switch-lab" aria-haspopup="dialog">SwitchLab</button>
       <button id="dock-close" aria-label="Close tools">Close</button>
     </div>
@@ -105,7 +105,7 @@
       </div>
     </div>
     <div class="generator-output">
-      <span id="generator-state" role="status" data-output="Off">Output off</span>
+      <span id="generator-state" role="status" data-output="Off">Generator idle in this tab</span>
       <button type="button" id="generator-stop" disabled>Stop output</button>
     </div>
     <form id="generator-form">
@@ -180,10 +180,15 @@
     </form>
     <div id="sweep-panel"></div>
   </section>
-  <section id="welcome">
-    <div><h1>Connect your 6204BD</h1><p>Use a V1.00 / E005 board with other scope software closed. Run configures the inputs and resets acquisition. It does not start the generator.</p>
-      <p>Default: CH3 and CH4, rising edge on CH4. Connect the ×1 probe to the compensation output or choose Auto in Inputs &amp; trigger.</p>
-      <button id="check">Check connection</button><button id="learn">Measure a recorded pulse</button><button id="demo">Synthetic demo</button>
+  <section id="welcome" aria-labelledby="welcome-title">
+    <h1 id="welcome-title">Connect your 6204BD</h1>
+    <p>Use a V1.00 / E005 board and close other scope software. Run starts acquisition, not generator output.</p>
+    <p>Connect the ×1 probe to the compensation output for the default CH4 rising-edge trigger, or choose Auto in Inputs &amp; trigger.</p>
+    <button id="check">Check connection</button>
+    <h2>Explore without hardware</h2>
+    <p>Choose an example below, or use Open for a saved capture.</p>
+    <div class="actions welcome-examples">
+      <button id="learn">Measure a recorded pulse</button><button id="demo">Synthetic demo</button>
       <button id="learn-missing">Find a missing pulse</button><button id="learn-spi">Decode a synthetic SPI burst</button>
       <button id="switch-welcome" aria-haspopup="dialog">SwitchLab</button>
     </div>
@@ -210,8 +215,9 @@
       <select id="voltage" aria-label="Voltage cursors"><option value="">ΔV off</option></select>
       <div class="zoom"><button id="less" aria-label="Zoom out">−</button><output id="scale"></output><button id="more" aria-label="Zoom in">+</button></div>
       <button id="fit">Fit</button>
+      <button id="edit-time">Set time</button>
       <button id="panes" aria-pressed="true" title="Show or hide measurements">Readings</button>
-      <button id="trace-options" aria-expanded="false" aria-label="More waveform controls" aria-controls="reset reference load-base recorded-base voltage panes edit-time crosshair snap snap-channel lock">More</button>
+      <button id="trace-options" aria-expanded="false" aria-label="More waveform controls" aria-controls="reset reference load-base recorded-base voltage panes crosshair snap snap-channel lock">More</button>
     </section>
     <div id="base-error" role="alert" hidden></div>
     <section id="baseline" aria-label="Recorded reference" hidden>
@@ -237,12 +243,11 @@
       <button id="difference" aria-pressed="false">Measured − ideal</button>
       <output id="errors"></output>
     </section>
-    <section class="overview"><span>Record</span><canvas id="overview" aria-label="Full record, click to navigate"></canvas></section>
+    <section class="overview"><span>Record</span><canvas id="overview" tabindex="0" aria-label="Full record overview" aria-keyshortcuts="ArrowLeft ArrowRight Home End"></canvas></section>
     <div class="tools">
       <div role="group" aria-label="Drag waveform"><button id="select" aria-pressed="true">Select</button><button id="pan" aria-pressed="false">Pan</button><button id="position-y" aria-pressed="false">Move Y</button></div>
       <select id="move-channel" aria-label="Trace to move vertically" hidden></select>
       <output id="region">Drag a range or move the time cursor</output>
-      <button id="edit-time">Set time</button>
       <button id="crosshair" aria-pressed="false" title="Track a trace at the time cursor">Track</button>
       <button id="zoom-region" disabled>Zoom A–B</button>
       <select id="snap" aria-label="Cursor snapping"><option value="">Free cursor</option><option value="rise">Rising edge</option><option value="fall">Falling edge</option><option value="zero">Zero crossing</option><option value="peak">Peak</option></select>
@@ -300,9 +305,15 @@
   <footer><span><span class="shortcuts">Space Run / Stop · S Single · A Autoset · Shift-drag Pan · </span>Hover, Tab or hold for help</span><span id="info">Local processing · No uploads</span></footer>
 </main>
 <dialog id="layouts" aria-label="Workspace"></dialog>
-<dialog id="palette" aria-label="Find a command">
-  <input id="command-search" type="search" aria-label="Search commands" placeholder="Find a command…" autocomplete="off">
+<dialog id="palette" aria-labelledby="command-title">
+  <div class="command-heading">
+    <h2 id="command-title">Find a command</h2>
+    <button type="button" data-close>Close</button>
+  </div>
+  <input id="command-search" type="search" aria-label="Search commands" aria-describedby="command-hint" placeholder="Search by tool or action…" autocomplete="off" autofocus>
+  <p id="command-hint">Use ↑ and ↓ to choose a command, then Enter to open it.</p>
   <div id="command-results"></div>
+  <p id="command-status" role="status"></p>
 </dialog>
 <dialog id="time-entry" aria-labelledby="gate-title">
   <form id="gate-form">
@@ -384,25 +395,25 @@
     <p>Run retains raw records until either limit is reached. Pins keep up to 32 individual frames in this tab, even across runs. Times are USB completion times, not trigger times. Gaps between captures are unknown.</p>
     <div class="actions"><button type="button" id="reset-history">Defaults</button><button type="submit" class="primary">Apply for next run</button></div>
   </form>
-  <hr><h3>Record to this browser</h3>
+  <hr><h3>Record captures</h3>
   <p>Stop at the first time or size limit. Elapsed time includes setup and trigger waits. Only complete records are saved; gaps can occur. Clearing site data removes recordings.</p>
   <div class="timing">
-    <label>Raw disk limit (MiB)<input type="number" id="quota" min="1" max="16384" step="1" value="512" required></label>
+    <label>Raw data limit (MiB)<input type="number" id="quota" min="1" max="16384" step="1" value="512" required></label>
     <label>Duration (seconds)<input type="number" id="record-duration" min="1" max="86400" step="1" placeholder="Until stopped"></label>
   </div>
   <div id="recordings"></div>
   <p id="library-error" role="alert"></p>
   <div class="actions"><button data-close>Close</button><button id="record-disk" class="primary">Start recording</button></div>
 </dialog>
-<dialog id="hardware">
-  <h2>6204BD · V1.00 / E005</h2><p id="identity">Check the board and calibration markers without starting capture.</p>
+<dialog id="hardware" aria-labelledby="hardware-title">
+  <h2 id="hardware-title">6204BD · V1.00 / E005</h2><p id="identity">Check the board and calibration markers without starting capture.</p>
   <button id="verify">Check connection</button><button id="forget">Release device</button>
   <p id="offline-status" role="status" hidden></p>
   <button type="button" id="install-app" hidden>Install app</button>
   <div class="actions"><button data-close>Close</button></div>
 </dialog>
-<dialog id="exports">
-  <h2>Save displayed frame</h2>
+<dialog id="exports" aria-labelledby="exports-title">
+  <h2 id="exports-title">Save displayed frame</h2>
   <p id="save-info"></p>
   <label id="include-baseline" hidden><input type="checkbox" id="include-recording"> Include the comparison reference and settings in the session</label>
   <div class="actions">

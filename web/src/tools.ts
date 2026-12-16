@@ -8,6 +8,9 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 	const palette = node<HTMLDialogElement>("#palette");
 	const search = node<HTMLInputElement>("#command-search");
 	const results = node("#command-results");
+	const commandStatus = node("#command-status");
+	const commands = node<HTMLButtonElement>("#commands");
+	const record = node("#record");
 	const tabs = Array.from(
 		document.querySelectorAll<HTMLButtonElement>("[data-pane]"),
 	);
@@ -31,14 +34,20 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 					? undefined
 					: tab.dataset.pane,
 			);
-	dock
-		.querySelector<HTMLButtonElement>("#dock-close")
-		?.addEventListener("click", () => activate());
+	node("#dock-close").onclick = () => {
+		const events = node<HTMLButtonElement>("#event-toggle");
+		const returnTo =
+			events.getAttribute("aria-pressed") === "true" ? events : commands;
+		activate();
+		returnTo.focus();
+	};
 	const options = node<HTMLButtonElement>("#trace-options");
 	options.onclick = () => {
-		const open = node("#record").classList.toggle("show-options");
+		const open = record.classList.toggle("show-options");
 		options.setAttribute("aria-expanded", String(open));
-		options.textContent = open ? "Less" : "More";
+		const label = open ? "Less" : "More";
+		options.textContent = label;
+		options.setAttribute("aria-label", `${label} waveform controls`);
 	};
 	const actions = [
 		["Events · Find edges, pulses, faults or sequences", "[data-pane=events]"],
@@ -81,65 +90,79 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 		["Measure a recorded pulse · Probe, period and clipping lesson", "#learn"],
 		["Find a missing pulse · Offline timing lesson", "#learn-missing"],
 		["Decode a synthetic SPI burst · Offline bus lesson", "#learn-spi"],
-		["Explore synthetic demo", "#demo"],
+		["Synthetic demo · Open a generated capture", "#demo"],
 	].map(([label, selector, detail]) => {
 		const target = document.querySelector<HTMLButtonElement>(
 			`${selector.startsWith("[data-mode") ? "nav " : selector.startsWith("[data-pane") ? "#dock " : ""}${selector}`,
 		);
 		if (!target) throw new Error(selector);
-		return { label, target, detail };
+		return {
+			label,
+			target,
+			detail,
+			requiresCapture: record.contains(target),
+		};
 	});
 	function filter() {
 		results.replaceChildren();
 		const terms = search.value.toLowerCase().trim().split(/\s+/);
-		for (const { label, target, detail } of actions) {
+		let available = false;
+		for (const { label, target, detail, requiresCapture } of actions) {
 			if (!terms.every((term) => label.toLowerCase().includes(term))) continue;
 			const item = document.createElement("button");
 			item.textContent = label;
-			item.disabled =
-				target.disabled ||
-				!!target.closest("#record[hidden]") ||
-				(!!target.closest("#welcome[hidden]") &&
-					!target.id.startsWith("learn"));
+			item.disabled = target.disabled || (requiresCapture && !!record.hidden);
+			available ||= !item.disabled;
 			item.onclick = () => {
 				palette.close();
+				if (
+					(requiresCapture || target.id === "demo") &&
+					document.body.dataset.mode === "generator"
+				)
+					node<HTMLButtonElement>("nav [data-mode=bench]").click();
 				target.click();
 				if (detail) {
 					const panel = node<HTMLDetailsElement>(detail);
 					panel.open = true;
 					panel.querySelector("summary")?.focus();
 					panel.scrollIntoView({ block: "center" });
+				} else if (target.dataset.pane) {
+					target.focus();
 				}
 			};
 			results.append(item);
 		}
-		if (!results.childElementCount)
-			results.textContent = "No matching command.";
+		commandStatus.textContent = !results.childElementCount
+			? "No matching command."
+			: available
+				? ""
+				: "Matching commands are not available right now.";
 	}
 	const open = () => {
 		search.value = "";
 		filter();
 		palette.showModal();
-		search.focus();
 	};
-	document.querySelector("#commands")?.addEventListener("click", open);
+	commands.addEventListener("click", open);
 	search.oninput = filter;
 	palette.onkeydown = (e) => {
+		if (e.key === "Enter" && e.target === search) {
+			e.preventDefault();
+			results.querySelector<HTMLButtonElement>("button:enabled")?.click();
+			return;
+		}
+		if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+		e.preventDefault();
 		const items = Array.from(
 			results.querySelectorAll<HTMLButtonElement>("button:enabled"),
 		);
 		const active = document.activeElement;
 		const index =
 			active instanceof HTMLButtonElement ? items.indexOf(active) : -1;
-		if (e.key === "Enter" && e.target === search) {
-			e.preventDefault();
-			items[0]?.click();
-		}
-		if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-			e.preventDefault();
-			const next = index + (e.key === "ArrowDown" ? 1 : -1);
-			(items[next] ?? search).focus();
-		}
+		const down = e.key === "ArrowDown";
+		const next =
+			index === -1 ? (down ? 0 : items.length - 1) : index + (down ? 1 : -1);
+		(items[next] ?? search).focus();
 	};
 	window.addEventListener("keydown", (e) => {
 		if (

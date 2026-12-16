@@ -217,14 +217,26 @@ function delay(ms: number): Promise<void> {
 	return promise;
 }
 
+type Progress = (message: string, waiting?: Settings) => void;
+
 async function frame(
 	device: USBDevice,
 	signal: AbortSignal,
 	{ bytes, readback }: CaptureLayout,
-	auto: boolean,
+	settings: Settings,
 	deadline: number,
+	report: Progress,
 	edge?: string,
 ) {
+	const { auto } = settings;
+	// Don't mistake slow timebases for missing triggers. Notify once per
+	// sustained wait, including a stalled re-arm after a stream of live frames.
+	let remindAt =
+		deadline === Infinity
+			? performance.now() +
+				1000 +
+				(settings.samples * intervalUs(settings)) / 1000
+			: Infinity;
 	let triggered: boolean;
 	for (;;) {
 		if (signal.aborted) return;
@@ -236,7 +248,12 @@ async function frame(
 				throw new Error("Hardware did not mark this Normal frame triggered.");
 			break;
 		}
-		if (performance.now() >= deadline) {
+		const now = performance.now();
+		if (now >= remindAt) {
+			report("Armed · Waiting for a trigger…", settings);
+			remindAt = Infinity;
+		}
+		if (now >= deadline) {
 			throw new Error(
 				(auto
 					? "Auto capture timed out."
@@ -349,7 +366,7 @@ export async function acquire(
 	gain: DataView,
 	signal: AbortSignal,
 	onFrame: OnFrame,
-	report: (message: string) => void,
+	report: Progress,
 	settings: Settings,
 	beforeArm?: () => Promise<void>,
 ): Promise<void> {
@@ -428,8 +445,9 @@ export async function acquire(
 					device,
 					signal,
 					layout,
-					auto,
+					applied ?? settings,
 					deadline,
+					report,
 					applied ? edge : undefined,
 				);
 				if (capture && !signal.aborted)

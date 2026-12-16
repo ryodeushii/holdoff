@@ -55,7 +55,21 @@ Both channel pairs captured 4096 samples per channel at 800 ns/sample. With risi
 | CH1 / CH2 | 1000.3 Hz, 1.029 Vpp | 1000 Hz, 2.133 Vpp, 50% duty |
 | CH3 / CH4 | 1000.3 Hz, 1.021 Vpp | 1000 Hz, 2.112 Vpp, 50% duty |
 
+## Interleaving across signal levels
+
+The [qualification report](qualification.md) includes 18 additional CH3 captures on V1.00/E005. Each has 16,384 samples, ×1 DC at 0.2 V/div. With the existing approximately 1 kHz input, we used Single, Normal rising at −0.3, 0 and +0.3 V, three repeats at 1 GS/s and three at 500 MS/s per level. At 500 MS/s, the odd-minus-even mean changed sign between the negative and positive trigger settings. A single fixed offset would worsen at least one of these ranges.
+
+The local sessions and manifest are under `captures/ch3-interleave/` (excluded from Git). This check measures differences between sample positions. It does not establish absolute trigger voltage, aperture skew or generator output accuracy.
+
+## Live channel changes while armed
+
+In headed Chromium on V1.00/E005, a CH3 signal near 1 kHz measured −0.521 to +0.514 V at 0.2 V/div. With 4,096 samples per input at 200 µs/div, changing from two-input Auto to CH3 Normal rising at 0.7 V left the scope armed. Four successive CH4 enable/disable changes alternated the measurement columns between CH3+CH4 and CH3 alone. The final Stop reported zero new frames and released the scope. No generator commands were issued. This checks display and re-arm behavior, not trigger accuracy.
+
+In the production build, Normal and Single at 0.7 V both identified 0.5062 V as the previous CH3 maximum. Stop released the device with no new samples. The previous trace remained labeled as an untriggered Auto capture.
+
 ## Browser recording checks
+
+A headed Chromium run on CH3, 4,096 samples, Normal rising at 0 V, stopped after 2.01 s with 59 complete frames and no reported display skips. The exported archive reopened in History. In a separate integration check, the file writer streamed all 59 records through a Chromium origin-private file handle. The 8,630,284-byte archive reimported with identical ADC bytes, USB timestamps and sequence numbers. Aborting a replacement preserved the original file and one committed recovery frame. This tests browser file streams, not a user-selected filesystem path or removable-drive failure.
 
 On V1.00/E005 in headed Chromium, CH3 idle and CH4 compensation, Normal rising at 0.5 V, 4,096 samples per input at 1.25 MS/s:
 

@@ -54,8 +54,6 @@ const tips: Record<string, string> = {
 		"Jump to a frame marked by a saved event or failed check instead of entering its number.",
 	"note-text":
 		"Attach a label to the cursor or the selected time span. Save a session to keep your notes with the recording.",
-	"command-search":
-		"Search by tool or action name. Use the arrow keys to select a result and press Enter to open it.",
 	"plot-style":
 		"Choose a dark plot for screens or a light background for printing. The workspace colors stay unchanged.",
 	open: "Load a saved JSON session or CSV waveform in this tab. To keep the current trace alongside it, use Open as reference.",
@@ -76,7 +74,7 @@ const tips: Record<string, string> = {
 	workspace:
 		"Choose a reusable arrangement of tools, channel names, colors and favorite readings. This does not change the hardware setup.",
 	commands:
-		"Find tools, measurements and lessons by name. Press Ctrl+K, type a few letters and press Enter.",
+		"Find tools, measurements and lessons by name. Open with Ctrl+K or ⌘K.",
 	trigger:
 		"Review or change the next acquisition. The displayed frame may have been captured with different settings.",
 	stats:
@@ -155,7 +153,14 @@ const tips: Record<string, string> = {
 	fit: "Show the entire captured time range again. This does not change the acquisition timebase.",
 	panes: "Show or hide the measurement table to make room for the waveform.",
 	"trace-options":
-		"Reveal additional cursor, reference and waveform controls on smaller screens.",
+		"Show or hide secondary waveform controls, including references, snapping and readings.",
+	"dock-close": "Close the tool pane to make more room for the waveform.",
+	trace:
+		"Tap to place the cursor, or drag to select a range. Wheel to zoom, Shift-drag to pan, or use Left and Right to step the cursor.",
+	overview:
+		"Choose a location in the full record to pan there. When zoomed, Left and Right pan; Home and End go to the ends.",
+	region:
+		"A and B bound the selection. Δt is its duration; 1/Δt is the reciprocal, not a measured frequency. Use Set time for exact values.",
 	select:
 		"Tap to place the time cursor or drag between two times to measure a region. A is included and B is excluded.",
 	pan: "Drag horizontally to move through a zoomed record. You can also hold Shift while dragging.",
@@ -230,11 +235,15 @@ const tips: Record<string, string> = {
 	memory:
 		"Raw sample budget for rolling history in this tab. It does not include every byte used by the browser.",
 	quota:
-		"Maximum raw data for this disk recording, in MiB. Available browser storage may run out sooner.",
+		"Maximum raw sample data for this recording, in MiB. Available storage may run out sooner.",
 	"record-duration":
 		"Stop after this many seconds, including setup and trigger waits. Leave blank for no timer. The size limit still applies.",
+	"record-destination":
+		"Keep the capture in this browser, or write a portable file as well. Either choice keeps the capture in History.",
+	"record-choose-file":
+		"Open the save picker to choose an .ohrec file before starting the capture.",
 	"record-disk":
-		"Start acquiring complete frames into this browser’s storage. Export an archive to keep them outside this browser.",
+		"Start recording complete frames into local History. If a portable file is selected, it is ready after the recording closes.",
 	"reset-history":
 		"Restore the default rolling history limits. Existing recordings are not deleted.",
 	"include-recording":

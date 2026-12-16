@@ -92,7 +92,7 @@ export function experimentControls(
 			requireIdle();
 			restore(loadExperiment(text));
 			status.textContent =
-				"Setup loaded. Output is off and wiring confirmation was cleared.";
+				"Setup loaded. No output commands sent. Wiring confirmation cleared.";
 		} catch (error) {
 			if (!cancelled && dialog.open) showError(error);
 		} finally {

@@ -93,8 +93,7 @@ export function decodeUart(
 		previous = bit;
 		if (!falling) continue;
 		if (i + stopOffset >= end) break;
-		if (level(rx, i + Math.floor(samplesPerBit / 2), threshold) !== 0)
-			continue;
+		if (level(rx, i + Math.floor(samplesPerBit / 2), threshold) !== 0) continue;
 		// Once the stop center is observed, a capture can end during the stop
 		// bit. Keep the decoded byte and clip its nominal span to the samples.
 		const frameEnd = Math.min(end, i + frameLength);
