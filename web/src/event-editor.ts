@@ -23,7 +23,15 @@ export function eventEditor(
 	const comparison = field<HTMLSelectElement>("width-comparison");
 	const channel = field<HTMLSelectElement>("channel");
 	const otherChannel = field<HTMLSelectElement>("other-channel");
+	const thirdChannel = field<HTMLSelectElement>("third-channel");
+	const guardChannel = field<HTMLSelectElement>("guard-channel");
+	const sequenceLength = field<HTMLSelectElement>("sequence-length");
+	const guardState = field<HTMLSelectElement>("guard-state");
 	const channelLabel = field<HTMLSpanElement>("channel-label");
+	const sequenceLabels = Array.from(
+		root.querySelectorAll<HTMLElement>("[data-sequence-label]"),
+		(label) => ({ label, regular: label.textContent }),
+	);
 	const protocol = field<HTMLSelectElement>("protocol");
 	const uartMatch = field<HTMLSelectElement>("protocol-uart-match");
 	const i2cMatch = field<HTMLSelectElement>("protocol-i2c-match");
@@ -40,7 +48,10 @@ export function eventEditor(
 	protocolSecond.value = "2";
 	const groups = Array.from(
 		root.querySelectorAll<HTMLElement>("[data-event-for]"),
-		(label) => ({ label, modes: label.dataset.eventFor?.split(" ") ?? [] }),
+		(element) => ({
+			element,
+			modes: element.dataset.eventFor?.split(" ") ?? [],
+		}),
 	);
 
 	function refresh() {
@@ -51,6 +62,13 @@ export function eventEditor(
 		if (mode === "pulse")
 			detail = comparison.value === "range" ? "width-range" : "single-width";
 		const visible = [mode];
+		if (mode === "sequence" && sequenceLength.value === "3")
+			visible.push("third-edge");
+		if (
+			(mode === "edge" || mode === "logic" || mode === "sequence") &&
+			guardState.value
+		)
+			visible.push("level-guard");
 		if (mode === "settling") visible.push(estimate.value);
 		if (mode === "protocol") {
 			detail = protocol.value;
@@ -68,10 +86,19 @@ export function eventEditor(
 			}
 		}
 		visible.push(detail);
-		for (const { label, modes } of groups)
-			label.hidden = !modes.some((item) => visible.includes(item));
+		for (const { element, modes } of groups)
+			element.hidden = !modes.some((item) => visible.includes(item));
 		channelLabel.textContent =
-			mode === "logic" || mode === "sequence" ? "First input" : "Input";
+			mode === "sequence"
+				? "A input"
+				: mode === "logic"
+					? "First input"
+					: "Input";
+		for (const { label, regular } of sequenceLabels)
+			label.textContent =
+				mode === "sequence"
+					? (label.dataset.sequenceLabel ?? regular)
+					: regular;
 		firstRole.textContent =
 			detail === "can"
 				? "CAN input"
@@ -98,11 +125,25 @@ export function eventEditor(
 			? Number.parseInt(match[1], 16)
 			: NaN;
 	}
-	function edge(input: Channel, second = false) {
+	function edge(input: Channel, prefix: "" | "other-" | "third-" = "") {
 		return {
 			channel: input,
-			level: number(second ? "other-level" : "level"),
-			slope: choice<"rising" | "falling">(second ? "other-edge" : "edge"),
+			level: number(`${prefix}level`),
+			slope: choice<"rising" | "falling">(`${prefix}edge`),
+		};
+	}
+
+	function matchOptions() {
+		const state = guardState.value as "high" | "low" | "";
+		return {
+			holdoffUs: number("holdoff-us"),
+			guard: state
+				? {
+						channel: Number(guardChannel.value) as Channel,
+						level: number("guard-level"),
+						state,
+					}
+				: undefined,
 		};
 	}
 
@@ -144,7 +185,7 @@ export function eventEditor(
 		}
 		switch (mode) {
 			case "edge":
-				return { kind: mode, ...edge(input) };
+				return { kind: mode, ...edge(input), ...matchOptions() };
 			case "jitter":
 				return { kind: mode, ...edge(input), maxUs: number("max-jitter-us") };
 			case "period":
@@ -178,7 +219,8 @@ export function eventEditor(
 						kind: mode,
 						operator: "or",
 						first,
-						second: edge(secondInput, true),
+						second: edge(secondInput, "other-"),
+						...matchOptions(),
 					};
 				return {
 					kind: mode,
@@ -189,15 +231,25 @@ export function eventEditor(
 						level: number("other-level"),
 						state: choice("other-state"),
 					},
+					...matchOptions(),
 				};
 			}
 			case "sequence":
 				return {
 					kind: mode,
 					first: edge(input),
-					second: edge(secondInput, true),
+					second: edge(secondInput, "other-"),
 					minUs: number("min-us"),
 					maxUs: number("max-us"),
+					third:
+						sequenceLength.value === "3"
+							? {
+									...edge(Number(thirdChannel.value) as Channel, "third-"),
+									minUs: number("third-min-us"),
+									maxUs: number("third-max-us"),
+								}
+							: undefined,
+					...matchOptions(),
 				};
 			case "window":
 				return {
@@ -302,6 +354,7 @@ export function eventEditor(
 		}
 	}
 
+	const sampledInputs = [channel, otherChannel, thirdChannel, guardChannel];
 	let mask = 0;
 	function setChannels(channels: number[]) {
 		let available = 0;
@@ -311,29 +364,36 @@ export function eventEditor(
 		mask = available;
 		const first = channel.value;
 		const second = otherChannel.options.length > 1 ? otherChannel.value : "";
-		channel.replaceChildren();
-		otherChannel.replaceChildren();
-		for (let id = 1; id <= 4; id++) {
-			if (!(mask & (1 << id))) continue;
-			channel.add(new Option(`CH${id}`, String(id)));
-			otherChannel.add(new Option(`CH${id}`, String(id)));
+		const third = thirdChannel.options.length > 1 ? thirdChannel.value : "";
+		for (const select of sampledInputs) {
+			const previous = select.value;
+			select.replaceChildren();
+			select.disabled = !mask;
+			if (!mask) {
+				select.add(new Option("No inputs", ""));
+				continue;
+			}
+			for (const id of physicalChannels)
+				if (mask & (1 << id)) select.add(new Option(`CH${id}`, String(id)));
+			if (mask & (1 << Number(previous))) select.value = previous;
 		}
-		channel.disabled = otherChannel.disabled = !mask;
-		if (!mask) {
-			channel.add(new Option("No inputs", ""));
-			otherChannel.add(new Option("No inputs", ""));
-			return;
-		}
-		if (mask & (1 << Number(first))) channel.value = first;
 		if (
-			mask & (1 << Number(second)) &&
-			(channel.value === first || channel.value !== second)
+			!(mask & (1 << Number(second))) ||
+			(channel.value !== first && channel.value === second)
 		)
-			otherChannel.value = second;
-		else
 			for (const option of otherChannel.options) {
 				if (option.value === channel.value) continue;
 				otherChannel.value = option.value;
+				break;
+			}
+		if (!(mask & (1 << Number(third))))
+			for (const option of thirdChannel.options) {
+				if (
+					option.value === channel.value ||
+					option.value === otherChannel.value
+				)
+					continue;
+				thirdChannel.value = option.value;
 				break;
 			}
 	}
@@ -344,6 +404,8 @@ export function eventEditor(
 			event.target === kind ||
 			event.target === estimate ||
 			event.target === logic ||
+			event.target === sequenceLength ||
+			event.target === guardState ||
 			event.target === comparison ||
 			event.target === protocol ||
 			event.target === uartMatch ||

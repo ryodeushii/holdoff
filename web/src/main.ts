@@ -99,6 +99,7 @@ const search = eventSearch(
 	(condition, plan) => void start("run", { condition, plan }),
 	() => captureLayout(settings).bytes,
 	() => intervalUs(settings),
+	() => settings.samples,
 );
 const updateTests = inspectionPanel(
 	node('#lab [data-lab="audit"]'),

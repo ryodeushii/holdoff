@@ -7,6 +7,7 @@ import {
 	describeCondition,
 	type Match,
 	matches,
+	sequenceSamplingIssue,
 	validateCondition,
 } from "./events.ts";
 import { MiB } from "./history.ts";
@@ -16,11 +17,17 @@ import type { Frame } from "./record.ts";
 import { transientPanel } from "./transient-panel.ts";
 import { selectInterval } from "./workspace.ts";
 
+function samplingIssue(c: Condition, us: number, samples: number) {
+	if (c.kind === "sequence") return sequenceSamplingIssue(c, us, samples);
+	if (c.kind === "protocol") return protocolSamplingIssue(c, us);
+}
+
 export function eventSearch(
 	deck: ReturnType<typeof playback>,
 	arm: (condition: Condition, plan?: CapturePlan) => void,
 	frameBytes: () => number,
 	liveSampleUs: () => number,
+	liveSamples: () => number,
 ) {
 	const query = node("#event-query"),
 		result = node("#event-result");
@@ -99,16 +106,18 @@ export function eventSearch(
 				description.textContent +=
 					" · Stable window exceeds this capture. Increase depth or shorten the window.";
 			if (frame && !busy) {
-				// Protocol wiring can differ between retained captures.
-				if (protocol) previous.disabled = next.disabled = false;
+				// Retained frames can have different wiring or timing.
+				if (protocol || condition.kind === "sequence")
+					previous.disabled = next.disabled = false;
 				try {
 					validateCondition(condition, frame.channels);
 					previous.disabled = next.disabled = false;
-					const issue =
-						condition.kind === "protocol" &&
-						protocolSamplingIssue(condition, frame.us);
-					if (issue)
-						description.textContent += ` · This capture is too slow. ${issue}`;
+					const issue = samplingIssue(
+						condition,
+						frame.us,
+						frame.values[0].length,
+					);
+					if (issue) description.textContent += ` · This capture: ${issue}`;
 				} catch {
 					description.textContent += " · Inputs missing from this capture.";
 				}
@@ -116,13 +125,9 @@ export function eventSearch(
 			if (available && !busy) {
 				try {
 					validateCondition(condition, live);
-					const issue =
-						condition.kind === "protocol" &&
-						condition.protocol === "can" &&
-						protocolSamplingIssue(condition, liveSampleUs());
+					const issue = samplingIssue(condition, liveSampleUs(), liveSamples());
 					run.disabled = !!issue;
-					if (issue)
-						description.textContent += ` · Live sample rate is too low. ${issue} Capture faster or choose a lower bit rate.`;
+					if (issue) description.textContent += ` · Cannot arm: ${issue}`;
 				} catch {
 					description.textContent += " · Enable these inputs to arm.";
 				}
@@ -146,7 +151,7 @@ export function eventSearch(
 		last = match;
 		const time = (index: number) => Number((source.us * index).toPrecision(7));
 		const delay =
-			c.kind === "sequence"
+			c.kind === "sequence" && !c.third
 				? ` · A→B ${time(match.end - 1 - match.start)} µs`
 				: "";
 		const location =
@@ -173,12 +178,7 @@ export function eventSearch(
 		try {
 			const found = await deck.find(
 				(candidate, first) => {
-					if (
-						c.kind === "protocol" &&
-						c.protocol === "can" &&
-						candidate.channels.includes(c.input) &&
-						protocolSamplingIssue(c, candidate.us)
-					) {
+					if (samplingIssue(c, candidate.us, candidate.values[0].length)) {
 						undersampled++;
 						return undefined;
 					}
@@ -206,7 +206,7 @@ export function eventSearch(
 					? "No match in eligible captures."
 					: "No match in retained samples.";
 			if (undersampled)
-				result.textContent += ` · Skipped ${undersampled} ${undersampled === 1 ? "capture" : "captures"} with too few samples per CAN bit.`;
+				result.textContent += ` · Skipped ${undersampled} ${undersampled === 1 ? "capture" : "captures"} with incompatible sampling or record length.`;
 		} catch (error) {
 			if (id === request)
 				result.textContent =

@@ -20,19 +20,37 @@ type Level = Threshold & { state: "high" | "low" };
 type Polarity = "positive" | "negative";
 type Band = { channel: Channel; low: number; high: number };
 type TimeRange = { minUs: number; maxUs: number };
+type MatchOptions = { holdoffUs?: number; guard?: Level };
+type Sequence = {
+	kind: "sequence";
+	first: Edge;
+	second: Edge;
+	third?: Edge & TimeRange;
+} & TimeRange &
+	MatchOptions;
 type Width =
 	| { comparison: "above" | "below"; us: number }
 	| ({ comparison: "range" } & TimeRange);
 
 export type Condition =
 	| TransientSpec
-	| ({ kind: "edge" } & Edge)
+	| ({ kind: "edge" } & Edge & MatchOptions)
 	| ({ kind: "pulse"; polarity: Polarity; width: Width } & Threshold)
 	| ({ kind: "period" } & Edge & TimeRange)
 	| ({ kind: "jitter"; maxUs: number } & Edge)
-	| { kind: "logic"; operator: "and"; first: Edge; second: Level }
-	| { kind: "logic"; operator: "or"; first: Edge; second: Edge }
-	| ({ kind: "sequence"; first: Edge; second: Edge } & TimeRange)
+	| ({
+			kind: "logic";
+			operator: "and";
+			first: Edge;
+			second: Level;
+	  } & MatchOptions)
+	| ({
+			kind: "logic";
+			operator: "or";
+			first: Edge;
+			second: Edge;
+	  } & MatchOptions)
+	| Sequence
 	| ({ kind: "window"; direction: "entry" | "exit" } & Band)
 	| ({ kind: "runt"; polarity: Polarity } & Band)
 	| ({ kind: "timeout"; durationUs: number } & Level)
@@ -118,7 +136,13 @@ export function validateCondition(
 		case "sequence":
 			threshold(c.first, "the first threshold");
 			threshold(c.second, "the second threshold");
-			bounds(c, "delay");
+			bounds(c, c.third ? "A→B delay" : "delay");
+			if (c.third) {
+				threshold(c.third, "the third threshold");
+				if (c.third.slope !== "rising" && c.third.slope !== "falling")
+					throw new Error("Set the third edge to rising or falling.");
+				bounds(c.third, "B→C delay");
+			}
 			break;
 		case "window":
 		case "runt":
@@ -133,6 +157,13 @@ export function validateCondition(
 			time(c.durationUs, "hold time");
 			break;
 	}
+	if ("holdoffUs" in c && c.holdoffUs !== undefined)
+		time(c.holdoffUs, "holdoff", true);
+	if ("guard" in c && c.guard) {
+		threshold(c.guard, "the guard threshold");
+		if (c.guard.state !== "high" && c.guard.state !== "low")
+			throw new Error("Set the guard to high or low.");
+	}
 }
 
 function edgeText(input: Edge) {
@@ -144,6 +175,16 @@ function stateText(input: Level) {
 	return `CH${input.channel} ${relation} ${input.level} V`;
 }
 
+function withMatchOptions(
+	description: string,
+	{ guard, holdoffUs }: MatchOptions,
+) {
+	if (guard) description += `; require ${stateText(guard)} at the final edge`;
+	if (holdoffUs)
+		description += `; holdoff ${holdoffUs} µs from match to next start`;
+	return description;
+}
+
 export function describeCondition(c: Condition): string {
 	switch (c.kind) {
 		case "bounce":
@@ -152,7 +193,7 @@ export function describeCondition(c: Condition): string {
 		case "protocol":
 			return describeProtocol(c);
 		case "edge":
-			return edgeText(c);
+			return withMatchOptions(edgeText(c), c);
 		case "pulse": {
 			const { width } = c;
 			const duration =
@@ -166,9 +207,17 @@ export function describeCondition(c: Condition): string {
 		case "period":
 			return `${edgeText(c)}, period outside ${c.minUs}–${c.maxUs} µs (inclusive limits)`;
 		case "logic":
-			return `${edgeText(c.first)} ${c.operator === "and" ? `while ${stateText(c.second)}` : `or ${edgeText(c.second)}`}`;
+			return withMatchOptions(
+				`${edgeText(c.first)} ${c.operator === "and" ? `while ${stateText(c.second)}` : `or ${edgeText(c.second)}`}`,
+				c,
+			);
 		case "sequence":
-			return `${edgeText(c.second)} after ${edgeText(c.first)}, delay ${c.minUs}–${c.maxUs} µs inclusive`;
+			return withMatchOptions(
+				c.third
+					? `${edgeText(c.first)}, then ${edgeText(c.second)} (A→B ${c.minUs}–${c.maxUs} µs), then ${edgeText(c.third)} (B→C ${c.third.minUs}–${c.third.maxUs} µs), inclusive limits`
+					: `${edgeText(c.second)} after ${edgeText(c.first)}, delay ${c.minUs}–${c.maxUs} µs inclusive`,
+				c,
+			);
 		case "window":
 			return `CH${c.channel} ${c.direction === "entry" ? "enters" : "leaves"} the ${c.low}–${c.high} V window`;
 		case "runt":
@@ -210,12 +259,41 @@ function sampleCount(duration: number, us: number) {
 		: count;
 }
 
+function minimumDelaySamples(range: TimeRange, us: number) {
+	return Math.max(1, Math.ceil(sampleCount(range.minUs, us)));
+}
+
+function maximumDelaySamples(range: TimeRange, us: number) {
+	return Math.floor(sampleCount(range.maxUs, us));
+}
+
+/** Explain when a record cannot resolve the sequence's delays, even without gaps. */
+export function sequenceSamplingIssue(
+	c: Sequence,
+	us: number,
+	length: number,
+): string | undefined {
+	const minAB = minimumDelaySamples(c, us);
+	if (minAB > maximumDelaySamples(c, us))
+		return `No sample delay fits the ${c.third ? "A→B delay window" : "delay window"} at ${us} µs per sample.`;
+	let required = minAB + 2; // The first edge needs a preceding sample.
+	if (c.third) {
+		const minBC = minimumDelaySamples(c.third, us);
+		if (minBC > maximumDelaySamples(c.third, us))
+			return `No sample delay fits the B→C delay window at ${us} µs per sample.`;
+		required += minBC;
+	}
+	if (length < required)
+		return `Record is too short for the sequence: need at least ${required} samples, have ${length}.`;
+}
+
 /**
  * Find matches in one record.
  *
  * A period interpolates crossing times and includes both sample brackets.
- * A sequence includes both edge samples. A pulse or runt excludes its return
- * sample. A timeout ends after the first sample that confirms the hold.
+ * A sequence includes the first and final edge samples. A pulse or runt
+ * excludes its return sample. A timeout ends after the first sample that
+ * confirms the hold.
  */
 export function matches(
 	frame: Pick<Frame, "channels" | "values" | "us">,
@@ -233,12 +311,16 @@ export function matches(
 	const firstChannel = "first" in c ? c.first.channel : c.channel;
 	const values = frame.values[frame.channels.indexOf(firstChannel)];
 	if (!values) return result;
+	const guard = "guard" in c ? c.guard : undefined;
+	const guardValues =
+		guard && frame.values[frame.channels.indexOf(guard.channel)];
+	if (guard && !guardValues) return result;
+	const holdoff =
+		"holdoffUs" in c && c.holdoffUs
+			? Math.max(1, Math.ceil(sampleCount(c.holdoffUs, us)))
+			: 0;
 
 	switch (c.kind) {
-		case "edge":
-			for (let i = 1; i < values.length && result.length < limit; i++)
-				if (crossed(values, i, c)) result.push({ start: i, end: i + 1 });
-			break;
 		case "jitter":
 		case "period": {
 			let previous = values[0];
@@ -298,44 +380,109 @@ export function matches(
 			}
 			break;
 		}
+		case "edge":
 		case "logic": {
-			const other = frame.values[frame.channels.indexOf(c.second.channel)];
-			if (!other) break;
-			const end =
-				c.operator === "and"
-					? Math.min(values.length, other.length)
-					: Math.max(values.length, other.length);
+			const first = c.kind === "edge" ? c : c.first;
+			const other =
+				c.kind === "logic"
+					? frame.values[frame.channels.indexOf(c.second.channel)]
+					: undefined;
+			if (c.kind === "logic" && !other) break;
+			const length =
+				other && c.kind === "logic"
+					? c.operator === "and"
+						? Math.min(values.length, other.length)
+						: Math.max(values.length, other.length)
+					: values.length;
+			const end = Math.min(length, guardValues?.length ?? length);
+			let nextStart = 0;
 			for (let i = 1; i < end && result.length < limit; i++) {
-				const edge = crossed(values, i, c.first);
+				if (i < nextStart) {
+					if (
+						Number.isFinite(values[i]) &&
+						(!other || Number.isFinite(other[i])) &&
+						(!guardValues || Number.isFinite(guardValues[i]))
+					)
+						continue;
+					nextStart = 0;
+				}
+				if (guard && guardValues && !holds(guardValues[i], guard)) continue;
+				const edge = crossed(values, i, first);
 				const hit =
-					c.operator === "and"
-						? edge && holds(other[i], c.second)
-						: edge || crossed(other, i, c.second);
-				if (hit) result.push({ start: i, end: i + 1 });
+					c.kind === "edge" || !other
+						? edge
+						: c.operator === "and"
+							? edge && holds(other[i], c.second)
+							: edge || crossed(other, i, c.second);
+				if (hit) {
+					result.push({ start: i, end: i + 1 });
+					nextStart = i + holdoff;
+				}
 			}
 			break;
 		}
 		case "sequence": {
-			const other = frame.values[frame.channels.indexOf(c.second.channel)];
-			if (!other) break;
-			const end = Math.min(values.length, other.length);
-			const min = Math.max(1, Math.ceil(sampleCount(c.minUs, us)));
-			const max = Math.floor(sampleCount(c.maxUs, us));
+			const second = frame.values[frame.channels.indexOf(c.second.channel)];
+			if (!second) break;
+			const third =
+				c.third && frame.values[frame.channels.indexOf(c.third.channel)];
+			if (c.third && !third) break;
+			const finalValues = third ?? second;
+			const finalEdge = c.third ?? c.second;
+			const end = Math.min(
+				values.length,
+				second.length,
+				finalValues.length,
+				guardValues?.length ?? Infinity,
+			);
+			const minAB = minimumDelaySamples(c, us);
+			const maxAB = maximumDelaySamples(c, us);
+			const minBC = c.third ? minimumDelaySamples(c.third, us) : 0;
+			const maxBC = c.third ? maximumDelaySamples(c.third, us) : 0;
+			if (minAB > maxAB || minBC > maxBC) break;
+
 			let nextFirst = 1;
+			let nextSecond = 1;
 			for (let i = 0; i < end && result.length < limit; i++) {
-				if (!Number.isFinite(values[i]) || !Number.isFinite(other[i])) {
-					nextFirst = i + 2;
+				if (
+					!Number.isFinite(values[i]) ||
+					!Number.isFinite(second[i]) ||
+					(third && !Number.isFinite(third[i])) ||
+					(guardValues && !Number.isFinite(guardValues[i]))
+				) {
+					nextFirst = nextSecond = i + 2;
 					continue;
 				}
-				if (!crossed(other, i, c.second)) continue;
-				// Keep too-recent candidates for later second edges.
-				nextFirst = Math.max(nextFirst, i - max);
-				while (nextFirst <= i - min) {
-					const start = nextFirst++;
-					if (crossed(values, start, c.first)) {
-						result.push({ start, end: i + 1 });
-						break;
-					}
+				if (!crossed(finalValues, i, finalEdge)) continue;
+				if (guard && guardValues && !holds(guardValues[i], guard)) continue;
+
+				// Search A only after B fits the final edge's window. An
+				// expired B never consumes an A that a later B could use.
+				for (
+					let middle = Math.max(nextSecond, i - maxBC);
+					middle <= i - minBC;
+					middle++
+				) {
+					nextSecond = middle + 1;
+					if (third && !crossed(second, middle, c.second)) continue;
+					const latestStart = middle - minAB;
+					let start = Math.max(nextFirst, middle - maxAB);
+					while (start <= latestStart && !crossed(values, start, c.first))
+						start++;
+					nextFirst = start;
+					// A too-recent start remains available for a later B.
+					if (start > latestStart) continue;
+					nextFirst = holdoff ? i + holdoff : start + 1;
+					if (third) {
+						const ab = Number(((middle - start) * us).toPrecision(15));
+						const bc = Number(((i - middle) * us).toPrecision(15));
+						result.push({
+							start,
+							end: i + 1,
+							detail: `A→B ${ab} µs; B→C ${bc} µs`,
+						});
+					} else result.push({ start, end: i + 1 });
+					break;
 				}
 			}
 			break;

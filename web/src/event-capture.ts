@@ -43,7 +43,7 @@ export function captureBudget(plan: CapturePlan, bytes: number) {
 function marker(hit: Match, us: number, c: Condition): Evidence {
 	const { start, end, detail, transient } = hit;
 	const measured =
-		c.kind === "sequence"
+		c.kind === "sequence" && !c.third
 			? `A→B ${(end - start - 1) * us} µs`
 			: c.kind === "pulse" || c.kind === "runt"
 				? `Width ${(end - start) * us} µs`

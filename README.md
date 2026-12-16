@@ -172,6 +172,10 @@ Open **Measurements → Signal quality** to check the selected interval or visib
 
 **Events** searches captured samples. Choose a condition, then use Previous or Next to search history, or run until a software match. Live search uses Auto or untriggered Roll. It can miss events between acquisitions. A sequence must fit within one record; missing data never counts toward a timeout.
 
+**Timed sequence** looks for A → B or A → B → C. Set a delay range for each consecutive pair. Both limits are inclusive, but each edge must occur on a later sample. For example, to find a pulse followed by a retry, choose rising, falling, rising on one input. A → B measures the pulse width and B → C measures the quiet interval. The result selects the entire chain.
+
+**Edge**, **Logic** and **Timed sequence** can also require a high or low level at the final edge. Holdoff sets the minimum time from a completed match to the next eligible start. Zero disables it. Gaps and record boundaries reset the search; holdoff does not delay USB acquisition or change the device trigger.
+
 **Period outside limits** finds early or late cycles. Choose the input, edge direction and voltage threshold, then enter the shortest and longest acceptable periods in µs. A period exactly on either limit is acceptable. The result reports the interpolated time between consecutive crossings. The highlighted samples bracket both crossings, so the selected interval can be slightly longer. Gaps and record boundaries reset the search.
 
 **Cycle-to-cycle jitter** compares the periods between three consecutive crossings in the selected direction. It matches when the absolute difference exceeds the limit, not when it equals the limit. The result includes both measured periods. For a missed pulse, use **Period outside limits** if the next edge arrives, or **Timeout** if the signal stays high or low. None of these checks spans a gap or record boundary.

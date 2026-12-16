@@ -113,10 +113,27 @@ const byId: Record<string, string> = {
 		"Compare the time spent on the active side of the threshold with this value in µs. Both pulse edges must be captured.",
 	"event-min-width-us": "Shortest pulse to match, in µs, including equality.",
 	"event-max-width-us": "Longest pulse to match, in µs, including equality.",
+	"event-sequence-length":
+		"Match A followed by B, or require C after B as well. Choose a separate delay range for each pair.",
 	"event-min-us":
-		"Shortest allowed delay from the first edge to the second, in µs. The second edge must be later, even when the minimum is zero.",
+		"Shortest allowed delay from A to B, in µs, including equality. B must still be later than A when the minimum is zero.",
 	"event-max-us":
-		"Longest allowed delay from the first edge to the second, in µs. Both edges must be in the same capture without missing samples between them.",
+		"Longest allowed delay from A to B, in µs, including equality. Missing samples interrupt the sequence.",
+	"event-third-channel": "Choose the captured input for edge C.",
+	"event-third-edge": "Choose the threshold crossing direction for edge C.",
+	"event-third-level": "Threshold voltage for edge C, independent of A and B.",
+	"event-third-min-us":
+		"Shortest allowed delay from B to C, in µs, including equality. C must still be later than B when the minimum is zero.",
+	"event-third-max-us":
+		"Longest allowed delay from B to C, in µs, including equality. Missing samples interrupt the sequence.",
+	"event-holdoff-us":
+		"Minimum time from the final sample of an accepted match to the start of the next. A start exactly at this limit is allowed. Gaps and capture boundaries reset holdoff. Set zero to turn it off.",
+	"event-guard-state":
+		"Optionally require a voltage level at the sample that completes the match. A timed sequence checks B for two edges or C for three edges.",
+	"event-guard-channel":
+		"Choose the captured input to check at the final edge.",
+	"event-guard-level":
+		"Voltage threshold for the guard input. High means at or above this voltage; Low means below it.",
 	"event-window-direction":
 		"Match the first sample inside the voltage window on entry, or the first outside sample on exit. Both voltage limits are inside the window.",
 	"event-low":

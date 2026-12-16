@@ -785,6 +785,53 @@ test("investigation archives preserve coincident markers, applied sample bounds,
 	);
 });
 
+test("a guarded chain records both delays and suppresses starts inside holdoff", async (t) => {
+	mockStorage(t);
+	const raw = new Uint8Array(captureLayout(settings).bytes);
+	for (const start of [10, 20, 30]) {
+		raw.fill(228, start, start + 2);
+		raw.fill(228, start + 5, start + 6);
+	}
+	const record = { ...frame, raw: new DataView(raw.buffer) };
+	const us = intervalUs(settings);
+	const rising = { channel: 1, slope: "rising", level: 0 };
+	const condition = {
+		kind: "sequence",
+		first: rising,
+		second: { ...rising, slope: "falling" },
+		minUs: 2 * us,
+		maxUs: 2 * us,
+		third: { ...rising, minUs: 3 * us, maxUs: 3 * us },
+		guard: { channel: 1, level: 0, state: "high" },
+		holdoffUs: 15 * us,
+	};
+	const capture = captureEvents(settings, condition, {
+		count: 2,
+		before: 0,
+		after: 0,
+	});
+	await capture.observe(record, {
+		channels: [1],
+		values: decode(record.raw, settings, true),
+		us,
+	});
+	assert.equal(capture.done, true);
+	const saved = await capture.finish();
+	const restored = await disk.importRecording(
+		await disk.exportRecording(saved.id),
+	);
+	const { settings: criteria, markers } = restored.investigation;
+	assert.deepEqual(JSON.parse(criteria), condition);
+	assert.deepEqual(
+		markers.map(({ start, end }) => [start, end]),
+		[
+			[10, 16],
+			[30, 36],
+		],
+	);
+	assert.match(markers[0].detail, /A→B .*B→C /);
+});
+
 test("CAN event archives preserve the fault criteria and matched waveform evidence", async (t) => {
 	mockStorage(t);
 	const waveform = canFixture([

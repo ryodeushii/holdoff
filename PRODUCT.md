@@ -39,6 +39,9 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 
 ### Release checks
 
+- [Classic CAN](README.md#classic-can-traffic) uses CRC-checked rate detection, grouped traffic and sampled bit inspection. Chrome replay covered indexed byte and CRC matches; physical bus capture remains unqualified.
+- [Software events](web/src/events.ts) support two- and three-edge chains. Guard levels, holdoff and measured delays apply to samples within a record, not the hardware trigger.
+
 - [Live input changes](docs/hardware.md#live-channel-changes-while-armed) were verified with the scope waiting for a trigger. [Normal diagnostics](README.md#acquisition-controls) distinguish the last observed range from the current request.
 - [Four-input native recording](docs/hardware.md#four-input-native-recording) reached 128 MiB of raw data and matched the browser recovery copy. Test slow destinations, storage pressure and interruption separately.
 - Keep exact cursor entry accessible on small screens. Check keyboard navigation through Tools, Timeline and the dock, and verify that changing readings and selection text do not move the trace.
@@ -119,7 +122,7 @@ One input triggers a capture of all enabled channels on a shared time axis. Keep
 1. **Alternate triggering.** Give two unrelated signals independent trigger sources, levels and slopes. Label which source triggered each record. Never measure relative phase or delay between separately triggered records.
 2. **Pulse width and video.** Add pulse polarity, width and comparison controls, then video sync selection. [Hantek lists both modes and alternate triggering](https://www.hantek.com/products/detail/10164). Verify which conditions the 6204BD evaluates on the device before labeling them hardware triggers.
 3. **Logic conditions.** Combine channel thresholds and edges with AND or OR. For example, find a CH1 rising edge while CH2 is high, or a rising edge on either input. Show the threshold and polarity for each input.
-4. **Sequences.** Arm on event A and match event B within a configurable time window. For example, find a CH2 rising edge within 100 µs after a CH1 rising edge. Mark both events and show the measured interval. Test reversed order, timeout and exact window boundaries.
+4. **Sequences.** Match two or three ordered edges with independent inclusive delay windows. Allow an extra level condition at completion and a holdoff before the next start. Preserve the measured intervals and selected samples in replay and event recordings. Test reversed order, expired candidates, exact boundaries and gaps.
 5. **Signal faults.** Events supports window, runt, timeout and periods outside an allowed range on live and recorded samples. [CH4 checks](docs/hardware.md#period-fault-and-statistics-checks) cover period search, live stopping and frame statistics. Use independent timing equipment before interpreting measured jitter as source jitter.
 
 Show a plain-language summary of the active condition and distinguish **hardware trigger**, **live software match** and **history search**. Start with software matching for logic and sequences unless device support is verified. Software can miss events between acquisitions. Never match across a gap or treat missing samples as evidence that a timeout elapsed.

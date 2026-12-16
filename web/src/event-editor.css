@@ -87,7 +87,7 @@
 	line-height: 1.25;
 }
 
-.event-editor label:first-child {
+.event-editor > label:first-child {
 	flex-basis: 210px;
 	max-width: 240px;
 }
@@ -116,6 +116,17 @@
 
 .event-editor select:disabled {
 	color: var(--muted);
+}
+
+.event-editor-options:not([hidden]) {
+	display: flex;
+	flex: 1 1 100%;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px;
+	min-width: 0;
+	border-top: 1px solid var(--edge);
+	padding-top: 8px;
 }
 
 .event-editor-hint {
