@@ -208,6 +208,13 @@ const tips: Record<string, string> = {
 		"Match record starts, nominal triggers or corresponding edges before comparing values.",
 	"base-shift":
 		"Fine-tune alignment in microseconds. Positive values move the reference later.",
+	"base-envelope":
+		"Generate a band from the reference. Insert points to loosen or tighten one part of the trace. Applying changes disarms automatic stopping.",
+	"envelope-flat":
+		"Discard the custom envelope and return to the symmetric tolerance in Compare.",
+	"envelope-apply":
+		"Use these margins instead of flat tolerance, including when you freeze a test.",
+	"envelope-cancel": "Close without changing the current comparison.",
 	"base-limit":
 		"Allowed difference above or below the reference in volts. A sample outside this band can fail the frame.",
 	"base-stop":

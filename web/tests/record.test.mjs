@@ -156,6 +156,10 @@ test("independent comparisons preserve raw samples and timing without nesting se
 		alignment: "fall",
 		shiftUs: -5,
 		tolerance: 0.02,
+		envelope: [
+			{ us: 0, below: 0.1, above: 0.5 },
+			{ us: 64, below: 0.3, above: 0.01 },
+		],
 		count: 3,
 		post: 2,
 	};
@@ -172,6 +176,8 @@ test("independent comparisons preserve raw samples and timing without nesting se
 		{ mode: "bad" },
 		{ alignment: "bad" },
 		{ tolerance: -1 },
+		{ envelope: [...comparison.envelope].reverse() },
+		{ envelope: [...comparison.envelope, { us: 1e6, below: 0, above: 0 }] },
 		{ frame: { ...JSON.parse(text).view.comparison.frame, view } },
 	]) {
 		const bad = JSON.parse(text);

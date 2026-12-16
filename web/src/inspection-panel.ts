@@ -5,6 +5,8 @@ import { MiB } from "./history.ts";
 import {
 	type Inspection,
 	inspectionLog,
+	type MeasurementLimit,
+	maxExtraLimits,
 	maxInspectionBytes,
 	parseInspection,
 	serializeInspection,
@@ -20,28 +22,17 @@ export type LiveInspection = {
 };
 
 function describeTest({ spec, comparison, settings }: Inspection) {
-	const {
-		channel,
-		startUs,
-		endUs,
-		lower,
-		upper,
-		mask,
-		reference,
-		metric: [, name, unit],
-	} = spec;
-	const parts = [`CH${channel} · ${startUs}–${endUs} µs`];
+	const { channel, startUs, endUs, lower, upper, mask } = spec;
+	const parts = [`Gate: ${startUs}–${endUs} µs (end excluded)`];
 	if (lower !== undefined || upper !== undefined)
-		parts.push(
-			`${name} ${lower ?? "−∞"} to ${upper ?? "∞"} ${unit}${reference ? ` vs CH${reference}` : ""}`,
-		);
+		parts.push(`Primary limit: ${describeLimit(spec)}`);
 	if (mask)
 		parts.push(
-			`Forbidden: ${mask.startUs}–${mask.endUs} µs, ${mask.minV} to ${mask.maxV} V`,
+			`Forbidden on CH${channel}: ${mask.startUs}–${mask.endUs} µs, ${mask.minV} to ${mask.maxV} V`,
 		);
 	if (comparison)
 		parts.push(
-			`CH${comparison.input} vs saved CH${comparison.reference} ±${comparison.tolerance} V · ${comparison.alignment} · shift ${comparison.shiftUs} µs`,
+			`CH${comparison.input} vs saved CH${comparison.reference} ${comparison.envelope ? `(${comparison.envelope.length}-point envelope)` : `±${comparison.tolerance} V`} · ${comparison.alignment} · shift ${comparison.shiftUs} µs`,
 		);
 	if (settings)
 		parts.push(
@@ -50,10 +41,21 @@ function describeTest({ spec, comparison, settings }: Inspection) {
 	return parts.join(" · ");
 }
 
+function describeLimit({
+	channel,
+	reference,
+	metric: [key, title, unit],
+	lower,
+	upper,
+}: MeasurementLimit) {
+	const paired = key === "phase" || key === "delay";
+	return `CH${channel} ${title}${paired ? ` vs CH${reference}` : ""}: ${lower ?? "−∞"} to ${upper ?? "∞"} ${unit}`;
+}
+
 export function inspectionPanel(
 	root: HTMLElement,
 	deck: ReturnType<typeof playback>,
-	draft: () => Inspection,
+	draft: (options?: { limitsOnly?: boolean }) => Inspection,
 	baseline: () => SavedComparison | undefined,
 	run: (
 		inspection: LiveInspection,
@@ -64,11 +66,14 @@ export function inspectionPanel(
 	const panel = document.createElement("div");
 	panel.className = "inspection";
 	panel.innerHTML = `<strong>Reusable test</strong>
- <p class="lab-note">Freeze the input, gate and checks above. Loading a test leaves hardware settings unchanged.</p>
- <div class="lab-toolbar"><label><input type="checkbox" data-lab="test-compare"> Include Compare tolerance</label>
+ <p class="lab-note">Freeze test replaces the saved test with the current gate and primary checks. Loading a test leaves hardware settings unchanged.</p>
+ <div class="lab-toolbar"><label><input type="checkbox" data-lab="test-compare"> Include Compare check</label>
  <button data-lab="test-freeze">Freeze test</button><button data-lab="test-load">Load test</button><input type="file" accept=".json,application/json" hidden>
  <button data-lab="test-save">Save test</button><button data-lab="test-restore">Use recorded test</button></div>
  <p class="lab-note" data-lab="test-rule"></p>
+ <div class="lab-toolbar"><button type="button" data-lab="test-add-limit" aria-describedby="test-limit-hint">Add current limits</button></div>
+ <p class="lab-note" id="test-limit-hint">After freezing or loading a test, change the input, metric and limits above, then add them. The primary checks and up to ${maxExtraLimits} extra limits all use the frozen gate.</p>
+ <ul data-lab="test-extra-limits" aria-label="Extra measurement limits" hidden></ul>
  <div class="lab-toolbar"><button data-lab="test-replay">Test history</button>
  <label>Max frames <input type="number" min="1" value="100" required data-lab="test-count"></label>
  <label>Max seconds <input type="number" min="1" max="86400" value="60" required data-lab="test-duration"></label>
@@ -87,7 +92,8 @@ export function inspectionPanel(
 		replay = button("replay"),
 		live = button("run"),
 		first = button("first"),
-		results = button("results");
+		results = button("results"),
+		addLimit = button("add-limit");
 	const count = node<HTMLInputElement>("count"),
 		duration = node<HTMLInputElement>("duration"),
 		include = node<HTMLInputElement>("compare"),
@@ -95,7 +101,8 @@ export function inspectionPanel(
 	const status = node("status"),
 		summary = node("summary"),
 		budget = node("budget"),
-		rule = node("rule");
+		rule = node("rule"),
+		extraLimits = node("extra-limits");
 	let test: Inspection | undefined,
 		text = "",
 		log: ReturnType<typeof inspectionLog> | undefined;
@@ -112,6 +119,10 @@ export function inspectionPanel(
 		restore.hidden = !deck.recording?.hasInspection;
 		restore.disabled = locked;
 		save.disabled = !test || locked;
+		addLimit.disabled =
+			locked || !test || (test.extraLimits?.length ?? 0) >= maxExtraLimits;
+		for (const remove of extraLimits.querySelectorAll("button"))
+			remove.disabled = locked;
 		replay.disabled = !scanning && (locked || !test);
 		replay.textContent = scanning ? "Cancel scan" : "Test history";
 		live.disabled = locked || !available || !test;
@@ -140,14 +151,43 @@ export function inspectionPanel(
 		budget.textContent = `Live uses current settings. History saves up to ${Number(count.max).toLocaleString("en-US")} frames at this depth. Gaps between captures are unknown.`;
 		refresh();
 	}
-	function install(json: string) {
-		const parsed = parseInspection(json);
+	function install(json: string, parsed = parseInspection(json)) {
 		test = parsed;
 		text = json;
 		log = undefined;
 		revision = undefined;
 		rule.textContent = describeTest(parsed);
+		extraLimits.replaceChildren();
+		const limits = parsed.extraLimits ?? [];
+		extraLimits.hidden = !limits.length;
+		for (const [index, limit] of limits.entries()) {
+			const row = document.createElement("li");
+			row.className = "lab-note";
+			const label = describeLimit(limit);
+			const remove = document.createElement("button");
+			remove.type = "button";
+			remove.dataset.lab = "test-remove-limit";
+			remove.textContent = "Remove";
+			remove.setAttribute("aria-label", `Remove limit: ${label}`);
+			remove.onclick = async () => {
+				await action(() => {
+					const remaining = limits.filter((_, i) => index !== i);
+					const next = {
+						...parsed,
+						extraLimits: remaining.length ? remaining : undefined,
+					};
+					install(serializeInspection(next), next);
+				});
+				if (!remove.isConnected) {
+					const buttons = extraLimits.querySelectorAll("button");
+					(buttons[Math.min(index, buttons.length - 1)] ?? addLimit).focus();
+				}
+			};
+			row.append(`${label} `, remove);
+			extraLimits.append(row);
+		}
 		summary.textContent = "";
+		summary.dataset.result = "";
 		status.textContent = "Test ready. Choose Test history or Run live test.";
 	}
 	async function action(work: () => void | Promise<void>) {
@@ -182,7 +222,7 @@ export function inspectionPanel(
 			const comparison = include.checked ? baseline() : undefined;
 			if (include.checked && !comparison)
 				throw Error(
-					"Open Compare with a recorded reference and valid tolerance first.",
+					"Open Compare with a recorded reference and valid tolerance or envelope first.",
 				);
 			const { spec, settings } = draft();
 			if (
@@ -193,6 +233,21 @@ export function inspectionPanel(
 			)
 				throw Error("Enter a limit, enable a mask or include a comparison.");
 			install(serializeInspection({ spec, settings, comparison }));
+		});
+	addLimit.onclick = () =>
+		action(() => {
+			if (!test) return;
+			const { channel, reference, metric, lower, upper } = draft({
+				limitsOnly: true,
+			}).spec;
+			if (lower === undefined && upper === undefined)
+				throw Error("Enter a minimum, maximum or both before adding limits.");
+			const limit = { channel, reference, metric, lower, upper };
+			const next = {
+				...test,
+				extraLimits: [...(test.extraLimits ?? []), limit],
+			};
+			install(serializeInspection(next), next);
 		});
 	load.onclick = () => file.click();
 	file.onchange = () => {

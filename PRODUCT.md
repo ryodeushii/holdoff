@@ -41,6 +41,7 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 
 - [Classic CAN](README.md#classic-can-traffic) uses CRC-checked rate detection, grouped traffic and sampled bit inspection. Chrome replay covered indexed byte and CRC matches; physical bus capture remains unqualified.
 - [Software events](web/src/events.ts) support two- and three-edge chains. Guard levels, holdoff and measured delays apply to samples within a record, not the hardware trigger.
+- [Reference envelopes](README.md#automated-passfail-tests) use up to 64 points to vary upper and lower margins around a recorded trace. Sessions and frozen tests preserve the margins. An observed violation outranks incomplete coverage.
 
 - [Live input changes](docs/hardware.md#live-channel-changes-while-armed) were verified with the scope waiting for a trigger. [Normal diagnostics](README.md#acquisition-controls) distinguish the last observed range from the current request.
 - [Four-input native recording](docs/hardware.md#four-input-native-recording) reached 128 MiB of raw data and matched the browser recovery copy. Test slow destinations, storage pressure and interruption separately.

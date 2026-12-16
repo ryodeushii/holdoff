@@ -1420,6 +1420,37 @@ dialog {
 	border: 1px solid #49453e;
 	border-radius: 12px;
 }
+#envelope-editor {
+	width: min(96vw, 640px);
+	padding: clamp(10px, 3vw, 24px);
+}
+.envelope-scroll {
+	overflow: auto;
+	max-height: 45dvh;
+}
+#envelope-editor table {
+	width: 100%;
+	font-size: 12px;
+	text-align: left;
+}
+#envelope-editor th {
+	position: sticky;
+	top: 0;
+	background: var(--panel);
+	padding: 6px 0;
+}
+#envelope-editor td:last-child {
+	display: flex;
+	gap: 4px;
+	flex-wrap: wrap;
+}
+.envelope-scroll button {
+	padding: 8px;
+}
+.envelope-scroll input {
+	min-width: 6ch;
+	padding: 8px 3px;
+}
 dialog::backdrop {
 	background: #080807b0;
 }

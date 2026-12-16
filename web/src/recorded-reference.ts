@@ -4,6 +4,7 @@ import {
 	compareSignals,
 } from "./compare-data.ts";
 import { node } from "./dom.ts";
+import { envelopeEditor } from "./envelope-editor.ts";
 import { FailureQuota, failureLimit } from "./failure-quota.ts";
 import {
 	type Frame,
@@ -67,6 +68,7 @@ export function recordedReference(
 		post = node<HTMLSelectElement>("#base-post"),
 		progress = node("#base-progress"),
 		find = node<HTMLButtonElement>("#base-find");
+	const envelope = envelopeEditor(limit, invalidate);
 	let saved: Frame | undefined,
 		cached: Frame | undefined,
 		result: Comparison | undefined,
@@ -136,6 +138,10 @@ export function recordedReference(
 				? "trigger"
 				: "start");
 		shift.value = String(restore?.shiftUs ?? 0);
+		envelope.restore(
+			(frame.values[0].length - 1) * frame.us,
+			restore?.envelope,
+		);
 		view.value = restore?.mode ?? "overlay";
 		if (restore) {
 			limit.value = String(restore.tolerance);
@@ -166,6 +172,7 @@ export function recordedReference(
 			alignment: alignment.value as Alignment,
 			shiftUs: shift.valueAsNumber,
 			tolerance: limit.valueAsNumber,
+			envelope: envelope.points,
 			count: Number(quota.value),
 			post: Number(post.value),
 		};
@@ -213,6 +220,7 @@ export function recordedReference(
 			alignment: alignment.value as Alignment,
 			shiftUs: shift.valueAsNumber,
 			tolerance: limit.valueAsNumber,
+			envelope: envelope.points,
 		});
 		return result;
 	}
@@ -402,18 +410,23 @@ function paint(
 	}
 	const step = width / span;
 	ctx.fillStyle = "#77dcb833";
-	if (delta)
-		ctx.fillRect(left, y(r.tolerance), width, y(-r.tolerance) - y(r.tolerance));
-	else {
+	if (
+		delta &&
+		r.flatTolerance !== undefined &&
+		r.compared === r.measured.length
+	) {
+		ctx.fillRect(
+			left,
+			y(r.flatTolerance),
+			width,
+			y(-r.flatTolerance) - y(r.flatTolerance),
+		);
+	} else {
 		for (let i = first; i < first + span; i++) {
-			const ref = r.aligned[i];
-			if (Number.isFinite(ref))
-				ctx.fillRect(
-					x(i),
-					y(ref + r.tolerance),
-					step,
-					y(ref - r.tolerance) - y(ref + r.tolerance),
-				);
+			if (!Number.isFinite(r.aligned[i])) continue;
+			const ref = delta ? 0 : r.aligned[i];
+			const upper = y(ref + r.aboveAt(i));
+			ctx.fillRect(x(i), upper, step, y(ref - r.belowAt(i)) - upper);
 		}
 	}
 	const path = (a: Float64Array) =>
@@ -432,7 +445,7 @@ function paint(
 	ctx.fillStyle = "#ff887b";
 	if (r.failures)
 		for (let i = first; i < first + span; i++)
-			if (Math.abs(r.delta[i]) > r.tolerance) {
+			if (r.delta[i] > r.aboveAt(i) || r.delta[i] < -r.belowAt(i)) {
 				ctx.fillRect(x(i), top, Math.max(1, step), 4);
 				ctx.fillRect(x(i) - 1, y(delta ? r.delta[i] : r.measured[i]) - 1, 2, 2);
 			}

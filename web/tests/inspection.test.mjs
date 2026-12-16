@@ -240,6 +240,178 @@ test("test files validate the full contract and preserve reference gaps", () => 
 	);
 });
 
+test("an asymmetric envelope round trips and uses aligned time inside the frozen gate", () => {
+	const envelope = [
+		{ us: 0, below: 0.125, above: 0.75 },
+		{ us: 4, below: 0.625, above: 0.25 },
+	];
+	const reference = sample([0, 0, 0, 0, 0]);
+	const check = {
+		spec: { ...gate, startUs: 1, endUs: 5 },
+		comparison: comparison(reference, { envelope, shiftUs: 1, tolerance: 0 }),
+	};
+	const text = serializeInspection(check);
+	const restored = parseInspection(text);
+	assert.deepEqual(restored.comparison.envelope, envelope);
+	assert.equal(serializeInspection(restored), text);
+
+	const log = inspectionLog(restored);
+	const passing = sample([50, 0.75, -0.25, 0.5, 0.375, 50]);
+	assert.equal(log.visit(passing).state, "pass");
+	assert.equal(
+		log.visit(sample([50, NaN, -0.25, 0.5, 0.375, 50])).state,
+		"incomplete",
+	);
+	const failing = sample([50, NaN, -0.3125, 0.625, 0.375, 50]);
+	assert.equal(
+		compareSignals(failing, reference, check.comparison).firstFailure,
+		2,
+	);
+	assert.deepEqual(log.visit(failing), {
+		state: "fail",
+		reason: "Outside reference envelope",
+		sample: 2,
+	});
+	assert.match(log.csv(), /"envelope","Below at 0 µs",0\.125,"V"/);
+	assert.match(log.csv(), /"envelope","Above at 4 µs",0\.25,"V"/);
+	assert.match(log.csv(), /"fail","Signed reference delta",-0\.3125,"V"/);
+	assert.doesNotMatch(log.csv(), /"maximum","Reference delta"/);
+});
+
+test("inspection rejects malformed reference envelopes on export and import", () => {
+	const check = {
+		spec: gate,
+		comparison: comparison(sample([0, 0, 0])),
+	};
+	const p = { us: 0, below: 0, above: 0 };
+	const q = { ...p, us: 2 };
+	for (const envelope of [
+		null,
+		[p],
+		[q, p],
+		[q, q],
+		[p, { ...q, us: 2.001 }],
+		[p, { ...q, above: -1 }],
+		[p, { ...q, below: "0" }],
+	]) {
+		const invalid = { ...check, comparison: { ...check.comparison, envelope } };
+		assert.throws(() => serializeInspection(invalid), /reference envelope/i);
+		const data = JSON.parse(serializeInspection(check));
+		data.comparison.envelope = envelope;
+		assert.throws(
+			() => parseInspection(JSON.stringify(data)),
+			/reference envelope/i,
+		);
+	}
+});
+
+test("frozen extra limits share the half-open gate and keep independent coverage", () => {
+	const square = Array.from({ length: 60 }, (_, i) => (i % 20 < 10 ? 0 : 2));
+	const capture = sample(square, 1, 0.1);
+	const frame = {
+		...capture,
+		channels: [1, 4],
+		values: [Float64Array.from(square), capture.values[0]],
+		ranges: [1, 1],
+	};
+	const amplitude = {
+		channel: 1,
+		metric: ["amplitude", "Amplitude", "V"],
+		upper: 2,
+	};
+	const period = { channel: 4, metric: gate.metric, lower: 2 };
+	const check = {
+		spec: { ...gate, endUs: 5, lower: 2, upper: 2 },
+		extraLimits: [amplitude, period],
+	};
+	const text = serializeInspection(check);
+	const restored = parseInspection(text);
+	assert.deepEqual(restored.extraLimits, [amplitude, period]);
+	assert.equal(serializeInspection(restored), text);
+
+	const log = inspectionLog(restored);
+	assert.equal(
+		log.visit({
+			...frame,
+			values: [frame.values[0].with(50, NaN), frame.values[1]],
+		}).state,
+		"pass",
+	);
+	assert.equal(log.visit(capture).state, "incomplete");
+	const unresolved = Float64Array.from({ length: 60 }, () => NaN);
+	const largeSwing = Float64Array.from(square, (value) => value * 2);
+	assert.deepEqual(log.visit({ ...frame, values: [largeSwing, unresolved] }), {
+		state: "fail",
+		reason: "CH1 Amplitude: Outside limits",
+	});
+	assert.match(log.csv(), /"maximum","CH1 Amplitude",2,"V"/);
+	assert.match(log.csv(), /"fail","CH1 Amplitude",4,"V"/);
+
+	// An unresolved extra limit does not short-circuit a later observed failure.
+	const extraOnly = inspectionLog({
+		spec: gate,
+		extraLimits: [
+			{ ...amplitude, channel: 2 },
+			{ ...period, upper: 1, lower: undefined },
+		],
+	});
+	assert.equal(extraOnly.visit(frame).reason, "CH4 Period: Outside limits");
+});
+
+test("a sampled mask or envelope failure takes precedence over extra measurement limits", () => {
+	const square = Array.from({ length: 60 }, (_, i) => (i % 20 < 10 ? 0 : 2));
+	const frame = sample(square, 1, 0.1);
+	const spec = {
+		...gate,
+		mask: { startUs: 0.94, endUs: 0.96, minV: 0.9, maxV: 1.1 },
+	};
+	const envelope = [
+		{ us: 0, below: 0.25, above: 0.25 },
+		{ us: 5.9, below: 0.25, above: 0.25 },
+	];
+	const extraLimits = [{ channel: 4, metric: gate.metric, lower: 3 }];
+	for (const [changedAt, first] of [
+		[2, 2],
+		[9, 9],
+		[15, 9],
+	]) {
+		const ref = sample(square, 1, 0.1);
+		ref.values[0][changedAt] += 1;
+		const log = inspectionLog({
+			spec,
+			extraLimits,
+			comparison: comparison(ref, { envelope }),
+		});
+		const verdict = log.visit(frame);
+		assert.equal(verdict.sample, first);
+		assert.match(
+			verdict.reason,
+			changedAt < 9 ? /reference envelope/ : /Mask contact/,
+		);
+	}
+});
+
+test("extra limits reject malformed bounds, targets, and per-limit gates", () => {
+	const check = { spec: { ...gate, lower: 1 } };
+	const text = serializeInspection(check);
+	const limit = { channel: 4, metric: gate.metric, lower: 2 };
+	for (const extraLimits of [
+		null,
+		[null],
+		[{ ...limit, lower: undefined }],
+		[{ ...limit, upper: 1 }],
+		[{ ...limit, startUs: 0 }],
+		[{ ...limit, channel: 5 }],
+		[{ ...limit, metric: ["phase", "Phase", "°"], reference: 4 }],
+		Array(17).fill(limit),
+	]) {
+		assert.throws(() => serializeInspection({ ...check, extraLimits }));
+		assert.throws(() =>
+			parseInspection(JSON.stringify({ ...JSON.parse(text), extraLimits })),
+		);
+	}
+});
+
 test("the log stops at the audit limit without changing earlier results", () => {
 	const log = inspectionLog({ spec: { ...gate, lower: 1 } });
 	assert.match(log.summary(), /^INCOMPLETE · 0 checked/);

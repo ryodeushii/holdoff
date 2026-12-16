@@ -229,6 +229,7 @@
         <label>Align <select id="base-align"><option value="start">Start</option><option value="trigger">Nominal T</option><option value="rise">Rising edge</option><option value="fall">Falling edge</option></select></label>
         <label title="Positive shifts move the reference later">Shift <input type="number" step="any" id="base-shift" value="0" required> µs</label>
         <label>Tolerance ± <input type="number" min="0" step="any" id="base-limit" value="0.1" required> V</label>
+        <button id="base-envelope" aria-haspopup="dialog">Edit envelope</button>
         <label title="Counts failing frames, not individual samples. Does not stop generator output."><input type="checkbox" id="base-stop"> Stop after</label>
         <label><select id="base-count" aria-label="Failing frames before stop"></select> failing frames</label>
         <label>+ <select id="base-post" aria-label="Additional frames after failure quota"></select> after</label>
@@ -237,6 +238,18 @@
       </div>
       <div class="base-controls"><output id="base-state"></output><output id="base-values"></output><button id="base-find">First failure</button></div>
     </section>
+    <dialog id="envelope-editor" aria-labelledby="envelope-heading">
+      <h2 id="envelope-heading">Reference envelope</h2>
+      <p>Set the allowed voltage below and above the recorded trace. Margins change linearly between points and stay constant beyond them. Times follow the reference when aligned.</p>
+      <div class="envelope-scroll">
+        <table aria-label="Allowed deviation from reference">
+          <thead><tr><th>Time (µs)</th><th>Below (V)</th><th>Above (V)</th><th>Points</th></tr></thead>
+          <tbody id="envelope-points"></tbody>
+        </table>
+      </div>
+      <p role="status" id="envelope-status"></p>
+      <div class="actions"><button id="envelope-flat">Use flat tolerance</button><button id="envelope-cancel">Cancel</button><button id="envelope-apply" class="primary">Apply envelope</button></div>
+    </dialog>
     <section id="comparison" aria-label="Generator comparison" hidden>
       <span id="request"></span>
       <button id="ideal" aria-pressed="false">Ideal</button>

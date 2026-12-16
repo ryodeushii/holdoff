@@ -13,7 +13,7 @@ type AuditHistory = {
 export function auditPanel(
 	root: HTMLElement,
 	context: (
-		checkLimits: boolean,
+		validateMask: boolean,
 	) => Omit<AuditSpec, "metric" | "lower" | "upper">,
 	download: (csv: string) => void,
 ) {
@@ -62,7 +62,13 @@ export function auditPanel(
 		min.value = max.value = "";
 		reset();
 	};
-	function draft(checkLimits = true): AuditSpec {
+	function draft({
+		checkLimits = true,
+		validateMask = checkLimits,
+	}: {
+		checkLimits?: boolean;
+		validateMask?: boolean;
+	} = {}): AuditSpec {
 		if (
 			checkLimits &&
 			(!min.validity.valid ||
@@ -71,7 +77,7 @@ export function auditPanel(
 		)
 			throw Error("Use numeric limits with minimum ≤ maximum.");
 		return {
-			...context(checkLimits),
+			...context(validateMask),
 			metric: metrics[metric.selectedIndex],
 			lower: checkLimits && min.value ? min.valueAsNumber : undefined,
 			upper: checkLimits && max.value ? max.valueAsNumber : undefined,
@@ -90,7 +96,7 @@ export function auditPanel(
 		const revision = deck.historySource();
 		source = revision;
 		try {
-			const spec = draft(checkLimits);
+			const spec = draft({ checkLimits });
 			if (checkLimits && !min.value && !max.value && !spec.mask)
 				throw Error("Enter at least one limit or enable a valid mask.");
 			const report = checkLimits ? auditReport(spec) : undefined;

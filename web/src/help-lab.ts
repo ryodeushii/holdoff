@@ -261,7 +261,11 @@ const labFields: Record<string, string> = {
 	"test-freeze":
 		"Copy this input, gate, metric limits and enabled mask. Freeze again after editing. This does not start a test.",
 	"test-compare":
-		"Include the recorded reference, channels, alignment, time shift and voltage tolerance currently visible in Compare. Only the frozen gate is tested.",
+		"Include the recorded reference, alignment, time shift and envelope or flat tolerance from Compare. Only the frozen gate is tested.",
+	"test-add-limit":
+		"Add the current metric and limits to the frozen gate without changing the existing checks. This clears earlier results.",
+	"test-remove-limit":
+		"Remove this additional check and clear earlier results. The primary checks stay frozen.",
 	"test-load":
 		"Read a local test definition without applying its acquisition settings or starting the scope.",
 	"test-save":

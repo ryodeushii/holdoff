@@ -3,19 +3,27 @@ import {
 	type AlignComparison,
 	type ComparisonSettings,
 	prepareComparison,
+	validEnvelope,
 } from "./compare-data.ts";
 import { captureContext, csvField, metrics } from "./lab-data.ts";
 import type { Frame } from "./record.ts";
 import { maxSamples, type Settings, validate } from "./settings.ts";
 
+export type MeasurementLimit = Pick<
+	AuditSpec,
+	"channel" | "reference" | "metric" | "lower" | "upper"
+>;
+
 export type Inspection = {
 	spec: AuditSpec;
+	extraLimits?: MeasurementLimit[];
 	comparison?: ComparisonSettings & { frame: Frame };
 	settings?: Settings;
 };
 
 const format = "open-hantek/inspection-1";
 export const maxInspectionBytes = 2 * 1024 * 1024;
+export const maxExtraLimits = 16;
 
 function fields(value: unknown, allowed: readonly string[]) {
 	return (
@@ -29,46 +37,83 @@ function fields(value: unknown, allowed: readonly string[]) {
 const input = (ch: number) => Number.isInteger(ch) && ch >= 1 && ch <= 4;
 const bounded = (n: unknown): n is number =>
 	typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 1e9;
-const specFields = [
-	"channel",
-	"reference",
-	"startUs",
-	"endUs",
-	"metric",
-	"lower",
-	"upper",
-	"mask",
-];
+const limitFields = ["channel", "reference", "metric", "lower", "upper"];
+const specFields = [...limitFields, "startUs", "endUs", "mask"];
 const comparisonFields = [
 	"input",
 	"reference",
 	"alignment",
 	"shiftUs",
 	"tolerance",
+	"envelope",
 	"frame",
 ];
 
-function checkDefinition({ spec, comparison, settings }: Inspection) {
+function validLimit({
+	channel,
+	reference,
+	lower,
+	upper,
+	metric,
+}: MeasurementLimit) {
+	return (
+		input(channel) &&
+		(reference === undefined || input(reference)) &&
+		(lower === undefined || Number.isFinite(lower)) &&
+		(upper === undefined || Number.isFinite(upper)) &&
+		(lower === undefined || upper === undefined || lower <= upper) &&
+		Array.isArray(metric) &&
+		metric.length === 3 &&
+		metrics.some((known) => known.every((part, i) => part === metric[i]))
+	);
+}
+
+function checkLimitReference({
+	channel,
+	reference,
+	metric: [key],
+	lower,
+	upper,
+}: MeasurementLimit) {
+	if (
+		(lower !== undefined || upper !== undefined) &&
+		(key === "phase" || key === "delay") &&
+		(reference === undefined || reference === channel)
+	)
+		throw Error("Choose a different reference channel for the metric limits.");
+}
+
+function checkDefinition({
+	spec,
+	extraLimits,
+	comparison,
+	settings,
+}: Inspection) {
 	if (
 		!fields(spec, specFields) ||
-		!input(spec.channel) ||
-		(spec.reference !== undefined && !input(spec.reference)) ||
+		!validLimit(spec) ||
 		!Number.isFinite(spec.startUs) ||
 		!Number.isFinite(spec.endUs) ||
 		spec.startUs < 0 ||
-		spec.endUs <= spec.startUs ||
-		(spec.lower !== undefined && !Number.isFinite(spec.lower)) ||
-		(spec.upper !== undefined && !Number.isFinite(spec.upper)) ||
-		(spec.lower !== undefined &&
-			spec.upper !== undefined &&
-			spec.lower > spec.upper) ||
-		!Array.isArray(spec.metric) ||
-		spec.metric.length !== 3 ||
-		!metrics.some((metric) =>
-			metric.every((part, i) => part === spec.metric[i]),
-		)
+		spec.endUs <= spec.startUs
 	)
 		throw Error("Invalid inspection gate, metric or limits.");
+	checkLimitReference(spec);
+	if (extraLimits !== undefined) {
+		if (!Array.isArray(extraLimits) || extraLimits.length > maxExtraLimits)
+			throw Error(`Use up to ${maxExtraLimits} extra measurement limits.`);
+		for (const limit of extraLimits) {
+			if (
+				!fields(limit, limitFields) ||
+				!validLimit(limit) ||
+				(limit.lower === undefined && limit.upper === undefined)
+			)
+				throw Error(
+					"Each extra measurement limit needs a valid metric and at least one bound.",
+				);
+			checkLimitReference(limit);
+		}
+	}
 	const { mask, lower, upper } = spec;
 	if (
 		mask !== undefined &&
@@ -94,14 +139,25 @@ function checkDefinition({ spec, comparison, settings }: Inspection) {
 			!comparison.frame.channels.includes(comparison.reference))
 	)
 		throw Error("Invalid inspection comparison or reference channel.");
-	if (lower === undefined && upper === undefined && !mask && !comparison)
-		throw Error("Choose at least one inspection check.");
+	if (comparison?.envelope !== undefined) {
+		const { channels, values, us } = comparison.frame;
+		const reference = values?.[channels.indexOf(comparison.reference)];
+		if (
+			!validEnvelope(
+				comparison.envelope,
+				reference ? (reference.length - 1) * us : NaN,
+			)
+		)
+			throw Error("Invalid inspection reference envelope.");
+	}
 	if (
-		(lower !== undefined || upper !== undefined) &&
-		["phase", "delay"].includes(spec.metric[0]) &&
-		(spec.reference === undefined || spec.reference === spec.channel)
+		lower === undefined &&
+		upper === undefined &&
+		!mask &&
+		!comparison &&
+		!extraLimits?.length
 	)
-		throw Error("Choose a different reference channel for the metric limits.");
+		throw Error("Choose at least one inspection check.");
 	if (settings !== undefined) checkSettings(settings);
 }
 
@@ -209,12 +265,12 @@ function checkSize(text: string) {
 /** Export the test and its calibrated reference samples, without raw bytes or view state. */
 export function serializeInspection(test: Inspection): string {
 	checkDefinition(test);
-	const { spec, comparison, settings } = test;
+	const { spec, extraLimits, comparison, settings } = test;
 	let saved:
 		| (ComparisonSettings & { frame: ReferenceHeader & { values: number[][] } })
 		| undefined;
 	if (comparison) {
-		const { input, reference, alignment, shiftUs, tolerance, frame } =
+		const { input, reference, alignment, shiftUs, tolerance, envelope, frame } =
 			comparison;
 		const { name, us, triggered, trigger, channels, ranges, values } = frame;
 		checkReference(frame, values);
@@ -224,6 +280,7 @@ export function serializeInspection(test: Inspection): string {
 			alignment,
 			shiftUs,
 			tolerance,
+			envelope,
 			frame: {
 				name,
 				us,
@@ -235,7 +292,13 @@ export function serializeInspection(test: Inspection): string {
 			},
 		};
 	}
-	const text = JSON.stringify({ format, spec, comparison: saved, settings });
+	const text = JSON.stringify({
+		format,
+		spec,
+		extraLimits,
+		comparison: saved,
+		settings,
+	});
 	checkSize(text);
 	return text;
 }
@@ -256,11 +319,17 @@ export function parseInspection(text: string): Inspection {
 		throw Error("Invalid inspection JSON.");
 	}
 	if (
-		!fields(data, ["format", "spec", "comparison", "settings"]) ||
+		!fields(data, [
+			"format",
+			"spec",
+			"extraLimits",
+			"comparison",
+			"settings",
+		]) ||
 		data.format !== format
 	)
 		throw Error("Choose an Open Hantek inspection file.");
-	const { spec, settings, comparison } = data;
+	const { spec, extraLimits, settings, comparison } = data;
 	let restored: Inspection["comparison"];
 	if (comparison !== undefined) {
 		if (
@@ -288,7 +357,7 @@ export function parseInspection(text: string): Inspection {
 			},
 		};
 	}
-	const result = { spec, settings, comparison: restored };
+	const result = { spec, extraLimits, settings, comparison: restored };
 	checkDefinition(result);
 	return result;
 }
@@ -348,21 +417,24 @@ function comparisonCheck(
 	const aligned = align(frame);
 	if (aligned.error !== undefined)
 		return { state: "incomplete", reason: aligned.error };
+	const field = options.envelope ? "Signed reference delta" : "Reference delta";
+	const band = options.envelope ? "envelope" : "tolerance";
 	let count = 0;
 	let peak = 0;
 	const end = Math.min(gate.end, before ?? gate.end);
 	for (let i = gate.start; i < end; i++) {
-		const value = Math.abs(gate.values[i] - aligned.valueAt(i));
-		if (!Number.isFinite(value)) continue;
-		if (value > options.tolerance)
+		const delta = gate.values[i] - aligned.valueAt(i);
+		if (!Number.isFinite(delta)) continue;
+		const value = options.envelope ? delta : Math.abs(delta);
+		if (delta < -aligned.belowAt(i) || delta > aligned.aboveAt(i))
 			return {
 				state: "fail",
-				reason: "Outside reference tolerance",
+				reason: `Outside reference ${band}`,
 				sample: i,
-				evidence: { field: "Reference delta", value, unit: "V" },
+				evidence: { field, value, unit: "V" },
 			};
 		count++;
-		peak = Math.max(peak, value);
+		if (Math.abs(value) > Math.abs(peak)) peak = value;
 	}
 	if (gate.partial || count < gate.end - gate.start)
 		return {
@@ -371,15 +443,24 @@ function comparisonCheck(
 		};
 	return {
 		state: "pass",
-		reason: "Within reference tolerance",
-		evidence: { field: "Reference delta", value: peak, unit: "V", count },
+		reason: `Within reference ${band}`,
+		evidence: { field, value: peak, unit: "V", count },
 	};
+}
+
+function limitName({
+	channel,
+	reference,
+	metric: [key, title],
+}: MeasurementLimit) {
+	const paired = key === "phase" || key === "delay";
+	return `CH${channel} ${title}${paired ? ` vs CH${reference}` : ""}`;
 }
 
 /** Evaluate each raw frame in recording order. An observed violation outranks missing coverage. */
 export function inspectionLog(test: Inspection) {
 	checkDefinition(test);
-	const { spec, comparison, settings } = test;
+	const { spec, extraLimits, comparison, settings } = test;
 	const {
 		channel,
 		reference,
@@ -391,23 +472,55 @@ export function inspectionLog(test: Inspection) {
 		upper,
 	} = spec;
 	const audit = mask || lower !== undefined || upper !== undefined;
-	let evaluate = (frame: Frame) => auditCheck(frame, spec);
-	if (comparison) {
-		const align = prepareComparison(comparison.frame, comparison);
-		evaluate = (frame) => {
-			if (!audit) return comparisonCheck(frame, spec, comparison, align);
-			const measured = auditCheck(frame, spec);
+	const align = comparison && prepareComparison(comparison.frame, comparison);
+	const limits = (extraLimits ?? []).map((limit) => ({
+		spec: { ...limit, startUs, endUs },
+		field: limitName(limit),
+	}));
+	function evaluate(frame: Frame): Check {
+		let result = audit ? auditCheck(frame, spec) : undefined;
+		if (comparison && align) {
+			// A comparison failure only supersedes a mask hit at a later sample.
 			const compared = comparisonCheck(
 				frame,
 				spec,
 				comparison,
 				align,
-				measured.sample,
+				result?.sample,
 			);
 			if (compared.state === "fail") return compared;
-			if (measured.state !== "pass") return measured;
-			return compared.state === "incomplete" ? compared : measured;
-		};
+			if (
+				!result ||
+				(result.state === "pass" && compared.state === "incomplete")
+			)
+				result = compared;
+		}
+		let field: string | undefined;
+		let i = 0;
+		if (!result) {
+			// A test without primary checks must have an extra limit.
+			result = auditCheck(frame, limits[0].spec);
+			field = limits[0].field;
+			i = 1;
+		}
+		for (; result.state !== "fail" && i < limits.length; i++) {
+			const limit = limits[i];
+			const measured = auditCheck(frame, limit.spec);
+			if (
+				measured.state === "fail" ||
+				(result.state === "pass" && measured.state === "incomplete")
+			) {
+				result = measured;
+				field = limit.field;
+			}
+		}
+		return field === undefined
+			? result
+			: {
+					...result,
+					reason: `${field}: ${result.reason}`,
+					evidence: result.evidence && { ...result.evidence, field },
+				};
 	}
 	const rows: Row[] = [
 		["context", "Input", `CH${channel}`],
@@ -432,14 +545,27 @@ export function inspectionLog(test: Inspection) {
 			rows.push(["forbidden", field, value]);
 	if (lower !== undefined) rows.push(["minimum", title, lower, unit]);
 	if (upper !== undefined) rows.push(["maximum", title, upper, unit]);
+	for (const { spec, field } of limits) {
+		const [, , unit] = spec.metric;
+		if (spec.lower !== undefined)
+			rows.push(["minimum", field, spec.lower, unit]);
+		if (spec.upper !== undefined)
+			rows.push(["maximum", field, spec.upper, unit]);
+	}
 	if (comparison) {
 		rows.push(
 			["context", "Compare input", `CH${comparison.input}`],
 			["context", "Compare reference", `CH${comparison.reference}`],
 			["context", "Compare alignment", comparison.alignment],
 			["context", "Compare shift", comparison.shiftUs, "µs"],
-			["maximum", "Reference delta", comparison.tolerance, "V"],
 		);
+		if (comparison.envelope) {
+			for (const { us, below, above } of comparison.envelope)
+				rows.push(
+					["envelope", `Below at ${us} µs`, below, "V"],
+					["envelope", `Above at ${us} µs`, above, "V"],
+				);
+		} else rows.push(["maximum", "Reference delta", comparison.tolerance, "V"]);
 	}
 	const counts = { pass: 0, fail: 0, incomplete: 0 };
 	let count = 0;

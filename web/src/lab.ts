@@ -348,9 +348,9 @@ export function lab(
 	let verdict: MaskResult | undefined;
 	const audit = auditPanel(
 		node("audit"),
-		(checkLimits) => {
+		(validateMask) => {
 			if (!view) throw Error("Open a capture to set the gate.");
-			if (checkLimits && maskOn.checked && !mask)
+			if (validateMask && maskOn.checked && !mask)
 				throw Error("Correct the rectangular mask or disable it.");
 			return {
 				channel: view.channel,
@@ -745,8 +745,8 @@ export function lab(
 	return {
 		bindAudit: audit.bind,
 		gates,
-		testDraft: () => ({
-			spec: audit.draft(),
+		testDraft: ({ limitsOnly = false } = {}) => ({
+			spec: audit.draft({ validateMask: !limitsOnly }),
 			settings: view?.frame.acquisition?.settings,
 		}),
 		update(frame: Frame, start: number, end: number) {

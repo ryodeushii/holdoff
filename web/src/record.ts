@@ -1,6 +1,6 @@
 import { type Annotation, validNotes } from "./annotations.ts";
 import { durationMs, type Generator } from "./burst.ts";
-import type { ComparisonSettings } from "./compare-data.ts";
+import { type ComparisonSettings, validEnvelope } from "./compare-data.ts";
 import { type DecoderView, validDecoder } from "./decoder-view.ts";
 import type { MeasurementGate } from "./gate-data.ts";
 import {
@@ -232,6 +232,8 @@ function session(text: string, name: string) {
 		)
 			throw Error("Invalid saved comparison.");
 		const source = unpack(c.frame, c.frame.name);
+		if (!validEnvelope(c.envelope, (source.values[0].length - 1) * source.us))
+			throw Error("Invalid saved comparison envelope.");
 		if (
 			!frame.channels.includes(c.input) ||
 			!source.channels.includes(c.reference)
