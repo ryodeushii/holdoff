@@ -1,27 +1,10 @@
 import "./analysis.css";
-import {
-	type Decoded,
-	decodeI2c,
-	decodeRecordCsv,
-	decodeSpi,
-	decodeUart,
-	matchesDecoded,
-	overlapsRegion,
-} from "./decode.ts";
-import { type DecoderView, decoderFields } from "./decoder-view.ts";
-import {
-	type BitInspection,
-	decodeCan,
-	decodeLin,
-	decodeManchester,
-	decodeOneWire,
-	decodePwm,
-	inspectI2c,
-	inspectSpi,
-	inspectUart,
-	spiClockEvidence,
-	spiRoleGuidance,
-} from "./protocol.ts";
+import { decodedCsv, overlapsRegion } from "./decode.ts";
+import { decodeChannel } from "./decode-channel.ts";
+import { type TimelineRow, timeline, timelineCsv } from "./decode-timeline.ts";
+import { decoderPair } from "./decoder-pair.ts";
+import type { DecoderConfig, DecoderView } from "./decoder-view.ts";
+import { spiClockEvidence, spiRoleGuidance } from "./protocol.ts";
 import { spectrogram } from "./spectrogram.ts";
 import {
 	type FftWindow,
@@ -38,7 +21,7 @@ import {
 } from "./spectrum-report.ts";
 import { waterfall, waterfallSizes } from "./waterfall.ts";
 
-const MAX_ROWS = 512;
+const MAX_ROWS = 128;
 const FFT_LEFT = 43;
 const FFT_RIGHT = 12;
 const FFT_TOP = 14;
@@ -200,7 +183,7 @@ export function createAnalysis(
 			<div class="signal-fields" data-fields="bus" hidden></div>
 			<div class="signal-fields" data-fields="search" hidden>
 				<label class="signal-field">Find events<input type="search" placeholder="ID, data…" /></label>
-				<button type="button" class="signal-action">Export all CSV</button>
+				<button type="button" class="signal-action">All rows CSV</button>
 				<output class="signal-export-status"></output>
 			</div>
 		</div>
@@ -243,14 +226,23 @@ export function createAnalysis(
  				</table>
  			</div>
  		</details>
+		<div class="decoder-nav" hidden>
+			<button class="signal-action" type="button" data-prev-event>Previous</button>
+			<button class="signal-action" type="button" data-next-event>Next</button>
+			<button class="signal-action" type="button" data-locate-event>Find selection</button>
+			<span></span>
+			<button class="signal-action" type="button" data-prev-page>Earlier</button>
+			<button class="signal-action" type="button" data-next-page>Later</button>
+		</div>
 		<div class="signal-events" hidden>
-			<div class="signal-results-heading" aria-hidden="true"><span>Record time</span><span>Event</span><span>Value</span></div>
+			<div class="signal-results-heading" aria-hidden="true"><span>Record time</span><span>Decoder</span><span>Event</span><span>Value</span></div>
 			<div class="signal-results" role="group" aria-label="Decoded events; choose an event to select it in the waveform"></div>
 		</div>
 		<p class="signal-inspection-hint" hidden></p>
 		<section class="signal-inspection signal-bits" aria-label="Bit inspection" hidden>
 			<div class="signal-inspection-heading">
 				<h3 tabindex="-1"></h3>
+				<button type="button" class="signal-back">Back to event</button>
 				<button type="button" class="signal-byte-range">Select byte range</button>
 			</div>
 			<p class="signal-inspection-summary"></p>
@@ -381,7 +373,7 @@ export function createAnalysis(
 	const filter = element<HTMLInputElement>('[type="search"]');
 	const csv = element<HTMLButtonElement>('[data-fields="search"] button');
 	const exportStatus = element<HTMLOutputElement>(".signal-export-status");
-	let decodeEvents: ((start: number, end: number) => Decoded[]) | undefined;
+	let names = { A: "", B: "" };
 	let selection: { start: number; end: number } | undefined;
 	let units: string[] = [];
 	function downloadCsv(text: string, name: string) {
@@ -392,7 +384,7 @@ export function createAnalysis(
 		setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 	}
 	function updateExportScope() {
-		const label = selection ? "Export selection CSV" : "Export all CSV";
+		const label = selection ? "Range CSV" : "All rows CSV";
 		if (!csv.title || csv.textContent !== label) {
 			csv.textContent = label;
 			csv.title = selection
@@ -402,21 +394,20 @@ export function createAnalysis(
 		if (exportStatus.value) exportStatus.value = "";
 	}
 	csv.onclick = () => {
-		if (!frame || !decodeEvents) return;
-		const text = decodeRecordCsv(
-			decodeEvents,
-			frame.data[0].length,
-			frame.us,
-			selection,
-			filter.value.trim(),
-		);
+		if (!frame || !rows.length) return;
+		const text = names.B
+			? timelineCsv(rows, frame.us, names, selection)
+			: decodedCsv(rows, frame.us, selection);
 		exportStatus.value = text
 			? ""
 			: selection
 				? "No matching events in the selection."
 				: "No matching events in the record.";
 		if (text)
-			downloadCsv(text, selection ? `${mode.value}-selection` : mode.value);
+			downloadCsv(
+				text,
+				`${names.B ? "timeline" : mode.value}${selection ? "-selection" : ""}`,
+			);
 	};
 	const uart = channel(uartFields, "RX", 0);
 	const baud = numeric("115200");
@@ -491,19 +482,10 @@ export function createAnalysis(
 		checksum,
 	};
 	let pending: DecoderView | undefined;
+	const pair = decoderPair(toolbar, mode, controls, filter, resetTimeline);
 	function decoder(visible: boolean): DecoderView | undefined {
 		if (pending) return { ...pending, visible };
-		if (!labels || !Object.hasOwn(decoderFields, mode.value)) return;
-		const kind = mode.value as DecoderView["mode"];
-		const settings: Record<string, string> = {};
-		for (const key of Object.keys(decoderFields[kind])) {
-			const control = controls[key];
-			settings[key] =
-				control instanceof HTMLInputElement && control.value !== ""
-					? String(control.valueAsNumber)
-					: control.value;
-		}
-		return { mode: kind, settings, filter: filter.value, visible };
+		return labels ? pair.snapshot(visible) : undefined;
 	}
 
 	const summary = element(".signal-summary");
@@ -535,29 +517,34 @@ export function createAnalysis(
 	const inspectionHead = element(".signal-bits thead tr");
 	const inspectionBody = element(".signal-bits tbody");
 	const byteRange = element<HTMLButtonElement>(".signal-byte-range");
-	const roleInput = {
-		RX: uart,
-		SCLK: sclk,
-		MOSI: mosi,
-		MISO: miso,
-		CS: cs,
-		SCL: scl,
-		SDA: sda,
+	element(".signal-back").onclick = () => {
+		const button = results.children[inspected - offset] as HTMLButtonElement;
+		button.focus();
+		button.scrollIntoView({ block: "center" });
 	};
+	const nav = element(".decoder-nav");
+	const [prevEvent, nextEvent, locate, prevPage, nextPage] =
+		nav.querySelectorAll("button");
+	const pageLabel = element(".decoder-nav span");
 	const spiGuide = element<HTMLDetailsElement>(".spi-guide");
 	const spiRoles = element(".spi-roles");
 	const spiClock = element(".spi-clock");
 	spiGuide.ontoggle = () => {
 		if (spiGuide.open && mode.value === "spi") render();
 	};
-	let inspect: ((row: Decoded) => BitInspection | undefined) | undefined;
-	let inspected: { start: number; mode: string } | undefined;
+	type Channel = {
+		config: DecoderConfig;
+		output: ReturnType<typeof decodeChannel>;
+	};
+	let primary: Channel | undefined, secondary: Channel | undefined;
+	let inspected = -1,
+		offset = 0;
 	let chart: Spectrum | undefined;
 	let fftGate: SpectrumGate | undefined;
 	let fftSignal: Float64Array | undefined;
 	let color = "--c3";
 	let frame: Frame | undefined;
-	let rows: Decoded[] = [];
+	let rows: TimelineRow[] = [];
 	let labels: string[] | undefined;
 
 	const repaint = () => {
@@ -702,11 +689,12 @@ export function createAnalysis(
 	function highlight() {
 		for (let i = 0; i < results.children.length; i++) {
 			const button = results.children[i];
-			const active = overlapsRegion(rows[i], selection);
+			const active = overlapsRegion(rows[offset + i], selection);
 			if (button.classList.contains("selected") !== active)
 				button.classList.toggle("selected", active);
-			markCurrent(button, !!inspect && rows[i].start === inspected?.start);
+			markCurrent(button, offset + i === inspected);
 		}
+		locate.disabled = !selection;
 		if (inspectionPanel.hidden) return;
 		for (const button of inspectionBody.querySelectorAll<HTMLButtonElement>(
 			"button[data-sample]",
@@ -718,18 +706,23 @@ export function createAnalysis(
 			);
 		}
 	}
-	function renderInspection(row?: Decoded) {
-		const detail = row && inspect?.(row);
+	function renderInspection(row?: TimelineRow) {
+		const channel = row?.slot === "B" ? secondary : primary;
+		const detail = row && channel?.output.inspect?.(row);
 		inspectionPanel.hidden = !detail;
-		inspectionHint.hidden = !inspect || !!detail || events.hidden;
-		if (!detail || !row || !frame) return;
+		inspectionHint.hidden =
+			!inspectionHint.textContent || !!detail || events.hidden;
+		if (!detail || !row || !frame || !channel) return;
 		const { us, labels } = frame;
-		inspectionTitle.textContent = `${row.kind} · ${row.detail}`;
+		const protocol = names[row.slot];
+		inspectionTitle.textContent = `${row.slot} · ${protocol}${row.kind === protocol ? "" : ` · ${row.kind}`} · ${row.detail}`;
 		byteRange.title = `Select ${time(row.start * us)} to ${time(row.end * us)} in the waveform`;
 		byteRange.onclick = () => select(row.start, row.end);
 		const { threshold, samplesPerBit, edge, roles, bits } = detail;
 		const channels = roles.map((role) => {
-			const index = labels.indexOf(roleInput[role].value);
+			const index = labels.indexOf(
+				channel.config.settings[role === "RX" ? "uart" : role.toLowerCase()],
+			);
 			return {
 				name: `${role} (${labels[index]})`,
 				unit: units[index] ?? "V",
@@ -780,35 +773,25 @@ export function createAnalysis(
 			}),
 		);
 	}
-	function renderRows(
-		decode: (start: number, end: number) => Decoded[],
-		{ start, end, us }: Frame,
-		info: string,
-		inspection?: (row: Decoded) => BitInspection | undefined,
-	) {
-		decodeEvents = decode;
-		inspect = inspection;
-		const decoded = decode(start, end);
-		const query = filter.value.trim();
-		rows = query
-			? decoded.filter((row) => matchesDecoded(row, us, query))
-			: decoded;
-		const count = Math.min(rows.length, MAX_ROWS);
-		csv.disabled = false;
-		status(
-			`${info} · ${rows.length > MAX_ROWS ? `Showing ${MAX_ROWS} of ${rows.length}` : `${count} ${count === 1 ? "event" : "events"}`} in view`,
-			count ? "" : "No complete events found in the visible range.",
-		);
-		events.hidden = !count;
+	function renderRows() {
+		if (!frame) return;
+		const { us } = frame;
+		const count = Math.min(rows.length - offset, MAX_ROWS);
+		nav.hidden = events.hidden = !count;
+		pageLabel.textContent = `${offset + 1}–${offset + count} of ${rows.length}`;
+		prevPage.hidden = nextPage.hidden = rows.length <= MAX_ROWS;
+		prevPage.disabled = !offset;
+		nextPage.disabled = offset + count >= rows.length;
 		while (results.children.length > count) results.lastElementChild?.remove();
 		for (let i = 0; i < count; ++i) {
-			const { start, end, kind, detail } = rows[i];
+			const { start, end, kind, detail, slot } = rows[offset + i];
 			let button = results.children.item(i) as HTMLButtonElement | null;
 			if (!button) {
 				button = document.createElement("button");
 				button.type = "button";
 				button.dataset.event = String(i);
 				button.append(
+					document.createElement("span"),
 					document.createElement("span"),
 					document.createElement("span"),
 					document.createElement("span"),
@@ -820,26 +803,67 @@ export function createAnalysis(
 			if (button.title !== hint) button.title = hint;
 			if (button.children[0].textContent !== stamp)
 				button.children[0].textContent = stamp;
-			if (button.children[1].textContent !== kind)
-				button.children[1].textContent = kind;
-			if (button.children[2].textContent !== detail)
-				button.children[2].textContent = detail;
+			const decoderName = `${slot} · ${names[slot]}`;
+			if (button.dataset.slot !== slot) button.dataset.slot = slot;
+			if (button.children[1].textContent !== decoderName)
+				button.children[1].textContent = decoderName;
+			if (button.children[2].textContent !== kind)
+				button.children[2].textContent = kind;
+			if (button.children[3].textContent !== detail)
+				button.children[3].textContent = detail;
 		}
-		renderInspection(
-			inspect && inspected
-				? rows.find(({ start }) => start === inspected?.start)
-				: undefined,
-		);
+		renderInspection(rows[inspected]);
 		highlight();
+	}
+
+	function openEvent(index: number, focus: boolean) {
+		const row = rows[index];
+		if (!row) return;
+		inspected = index;
+		offset = Math.floor(index / MAX_ROWS) * MAX_ROWS;
+		renderRows();
+		select(row.start, row.end);
+		const button = results.children[index - offset] as HTMLButtonElement;
+		button.scrollIntoView({ block: "nearest" });
+		if (focus && !inspectionPanel.hidden) inspectionTitle.focus();
+	}
+	function changePage(step: number) {
+		offset += MAX_ROWS * step;
+		inspected = -1;
+		renderRows();
+		events.scrollTop = 0;
+	}
+	prevPage.onclick = () => changePage(-1);
+	nextPage.onclick = () => changePage(1);
+	prevEvent.onclick = () =>
+		openEvent(inspected <= 0 ? rows.length - 1 : inspected - 1, false);
+	nextEvent.onclick = () => openEvent((inspected + 1) % rows.length, false);
+	locate.onclick = () => {
+		const index =
+			inspected >= 0 && overlapsRegion(rows[inspected], selection)
+				? inspected
+				: rows.findIndex((row) => overlapsRegion(row, selection));
+		if (index < 0) {
+			exportStatus.value = "No matching event overlaps this selection.";
+			return;
+		}
+		openEvent(index, true);
+	};
+	function resetTimeline() {
+		inspected = -1;
+		offset = 0;
+		events.scrollTop = 0;
+		render();
 	}
 
 	function render() {
 		const kind = mode.value;
 		const waterfallMode = kind === "waterfall";
 		const spectral = kind === "fft" || waterfallMode;
-		if (inspected && kind !== inspected.mode) inspected = undefined;
+		if (!frame) return;
+		const setup = pair.update(spectral);
 		spiGuide.hidden = kind !== "spi";
-		inspect = undefined;
+		nav.hidden = true;
 		inspectionPanel.hidden = true;
 		inspectionHint.hidden = true;
 		fftFields.hidden = !spectral;
@@ -848,7 +872,6 @@ export function createAnalysis(
 			group.hidden = group.dataset.fields !== kind;
 		searchFields.hidden = spectral;
 		bus.hidden = spectral || ["uart", "i2c", "spi"].includes(kind);
-		decodeEvents = undefined;
 		csv.disabled = true;
 		updateExportScope();
 		for (const [input, modes] of visibility) {
@@ -856,7 +879,6 @@ export function createAnalysis(
 				input.parentElement.hidden = !modes.includes(kind);
 		}
 		spiCs.disabled = !cs.value;
-		if (!frame) return;
 		const { data, labels, us, start, end } = frame;
 		summary.classList.toggle("signal-fft-summary", kind === "fft");
 		if (kind !== "fft") {
@@ -875,6 +897,8 @@ export function createAnalysis(
 			return index < 0 ? undefined : data[index];
 		};
 		if (spectral) {
+			primary = secondary = undefined;
+			rows = [];
 			events.hidden = true;
 			const signal = samples(source);
 			const window = taper.value as FftWindow;
@@ -979,219 +1003,75 @@ export function createAnalysis(
 			return;
 		}
 
-		function unavailable(info: string, message: string) {
-			events.hidden = true;
-			status(info, message);
+		if (!setup) return;
+		if (kind === "spi" && spiGuide.open) {
+			const clock = samples(sclk),
+				chip = samples(cs),
+				level = spiThreshold.valueAsNumber;
+			spiRoles.textContent = spiRoleGuidance({
+				sclk: sclk.value,
+				mosi: mosi.value,
+				miso: miso.value,
+				cs: cs.value,
+			}).join(" ");
+			const evidence =
+				clock && (!cs.value || chip) && clock !== chip && Number.isFinite(level)
+					? spiClockEvidence(clock, start, end, level, us, {
+							cs: chip,
+							csActiveHigh: spiCs.value === "high",
+							mode: Number(spiMode.value),
+						})
+					: undefined;
+			spiClock.textContent = evidence
+				? `Visible SCLK · ≈${hz(evidence.hz)} · ${evidence.edge} edges · ${evidence.intervals} intervals of ${evidence.minSamples}–${evidence.maxSamples} samples (${number(evidence.samplesPerBit)} samples/bit) · ${evidence.omittedIntervals} omitted (pauses or other rates). ${evidence.sparse ? "Sparse sampling: capture faster before trusting this estimate." : "Estimate only. No settings changed."}`
+				: "No recurring clock interval resolved. Check SCLK, CS, threshold and visible range.";
 		}
-		if (!Number.isFinite(us) || us <= 0) {
-			unavailable(
-				"Software decode",
-				"The capture has no valid sample interval.",
-			);
-		} else if (!bus.hidden) {
-			const signal = samples(wire),
-				level = threshold.valueAsNumber,
-				period = 1e6 / rate.valueAsNumber / us;
-			const info = mode.selectedOptions[0].text;
-			if (!signal || !Number.isFinite(level))
-				return unavailable(
-					info,
-					"Choose a captured signal and enter a threshold.",
-				);
-			if (kind === "pwm")
-				return renderRows(
-					(start, end) =>
-						decodePwm(signal, start, end, level, us, polarity.value === "high"),
-					frame,
-					"PWM · complete periods",
-				);
-			if (kind === "onewire") {
-				if (us > 1)
-					return unavailable(info, "Standard speed requires at least 1 MS/s.");
-				return renderRows(
-					(start, end) => decodeOneWire(signal, start, end, level, us),
-					frame,
-					"1-Wire · standard speed · reset required",
-				);
-			}
-			if (!Number.isFinite(period) || period < 8)
-				return unavailable(
-					info,
-					"Enter a positive bit rate with at least eight samples per bit.",
-				);
-			if (kind === "lin")
-				return renderRows(
-					(start, end) =>
-						decodeLin(
-							signal,
-							start,
-							end,
-							level,
-							period,
-							Number(bytes.value),
-							checksum.value === "classic" ? "classic" : "enhanced",
-						),
-					frame,
-					"LIN · configured frame length",
-				);
-			if (kind === "can")
-				return renderRows(
-					(start, end) =>
-						decodeCan(
-							signal,
-							start,
-							end,
-							level,
-							period,
-							dominant.value === "high",
-						),
-					frame,
-					"Classic CAN · single input · no CAN FD",
-				);
-			return renderRows(
-				(start, end) =>
-					decodeManchester(
-						signal,
-						start,
-						end,
-						level,
-						period,
-						direction.value === "rise",
-						alignment.value === "mid",
-					),
-				frame,
-				"Manchester · mid-bit transitions",
-			);
-		} else if (mode.value === "uart") {
-			const info = "UART · 8N1, non-inverted";
-			const rx = samples(uart);
-			const level = uartThreshold.valueAsNumber;
-			const period = 1e6 / baud.valueAsNumber / us;
+		const { first, second, filter: fields, valid } = setup;
+		names = setup.labels;
+		function decode(config: DecoderConfig, cached?: Channel): Channel {
 			if (
-				!rx ||
-				!Number.isFinite(level) ||
-				!baud.validity.valid ||
-				!Number.isFinite(period)
-			) {
-				unavailable(
-					info,
-					"Choose a captured RX signal and enter a positive baud rate and a threshold.",
-				);
-			} else if (period < 4) {
-				unavailable(
-					info,
-					"UART needs at least four samples per bit. Capture at a higher sample rate or choose a lower baud rate.",
-				);
-			} else {
-				inspectionHint.textContent =
-					"Choose a UART byte to inspect its start, data and stop samples.";
-				renderRows(
-					(start, end) => decodeUart(rx, start, end, level, period),
-					frame,
-					info,
-					(row) => inspectUart(rx, row, level, period),
-				);
-			}
-		} else if (mode.value === "i2c") {
-			const info = "I²C · START, address, data and ACK/NACK";
-			const clock = samples(scl);
-			const line = samples(sda);
-			const level = i2cThreshold.valueAsNumber;
-			if (!clock || !line || clock === line || !Number.isFinite(level)) {
-				unavailable(
-					info,
-					"Choose different captured traces for SCL and SDA and enter a threshold.",
-				);
-			} else {
-				inspectionHint.textContent =
-					"Choose an I²C address or data byte to inspect all nine SCL edges, including ACK/NACK.";
-				renderRows(
-					(start, end) => decodeI2c(clock, line, start, end, level),
-					frame,
-					info,
-					(row) => inspectI2c(clock, line, row, level),
-				);
-			}
-		} else {
-			const clock = samples(sclk);
-			const tx = samples(mosi);
-			const rx = samples(miso);
-			const chip = samples(cs);
-			const level = spiThreshold.valueAsNumber;
-			const signals = [clock, tx, rx, chip].filter(Boolean);
-			const info = `SPI · 8-bit${chip ? "" : " · No CS: align at first clock edge after each gap"}`;
-			if (spiGuide.open) {
-				spiRoles.textContent = spiRoleGuidance({
-					sclk: sclk.value,
-					mosi: mosi.value,
-					miso: miso.value,
-					cs: cs.value,
-				}).join(" ");
-				const evidence =
-					clock &&
-					(!cs.value || chip) &&
-					clock !== chip &&
-					Number.isFinite(level)
-						? spiClockEvidence(clock, start, end, level, us, {
-								cs: chip,
-								csActiveHigh: spiCs.value === "high",
-								mode: Number(spiMode.value),
-							})
-						: undefined;
-				spiClock.textContent = evidence
-					? `Visible SCLK · ≈${hz(evidence.hz)} · ${evidence.edge} edges · ${evidence.intervals} intervals of ${evidence.minSamples}–${evidence.maxSamples} samples (${number(evidence.samplesPerBit)} samples/bit) · ${evidence.omittedIntervals} omitted (pauses or other rates). ${evidence.sparse ? "Sparse sampling: capture faster before trusting this estimate." : "Estimate only. No settings changed."}`
-					: "No recurring clock interval resolved. Check SCLK, CS, threshold and visible range.";
-			}
-			if ((mosi.value && !tx) || (miso.value && !rx) || (cs.value && !chip)) {
-				unavailable(
-					info,
-					"Choose captured signals or turn off unneeded SPI lines.",
-				);
-			} else if (
-				!clock ||
-				(!tx && !rx) ||
-				new Set(signals).size !== signals.length ||
-				!Number.isFinite(level)
-			) {
-				unavailable(
-					info,
-					"Choose captured traces for SCLK and at least one data line, then enter a threshold.",
-				);
-			} else {
-				const settings = {
-					mosi: tx,
-					miso: rx,
-					cs: chip,
-					csActiveHigh: spiCs.value === "high",
-					mode: Number(spiMode.value),
-					lsb: spiOrder.value === "lsb",
-				};
-				inspectionHint.textContent = chip
-					? "Choose an SPI byte to inspect its clock edges and data samples."
-					: "Choose an SPI byte to inspect its samples. Assign CS if captured to establish byte alignment.";
-				renderRows(
-					(start, end) => decodeSpi(clock, start, end, level, settings),
-					frame,
-					info,
-					(row) => inspectSpi(clock, row, level, settings),
-				);
-			}
+				cached &&
+				cached.config.mode === config.mode &&
+				Object.keys(config.settings).every(
+					(key) => cached.config.settings[key] === config.settings[key],
+				)
+			)
+				return cached;
+			return { config, output: decodeChannel(config, { data, labels, us }) };
 		}
+		primary = decode(first, primary);
+		secondary = second ? decode(second, secondary) : undefined;
+		const left = primary.output,
+			right = secondary?.output;
+		rows = valid
+			? timeline(left.rows, right?.rows ?? [], us, filter.value, fields)
+			: [];
+		csv.disabled = !rows.length;
+		const description = right
+			? `A · ${left.error ?? left.info} | B · ${right.error ?? right.info}`
+			: (left.error ?? left.info);
+		status(
+			`${description} · Full record`,
+			!valid
+				? "Enter an I²C address from 0 to 1023, decimal or 0x hex."
+				: rows.length
+					? ""
+					: "No matching events in this record.",
+		);
+		inspectionHint.textContent = right
+			? left.inspect || right.inspect
+				? "Choose a UART, I²C or SPI byte to inspect the sampled bits."
+				: ""
+			: (left.hint ?? "");
+		renderRows();
 	}
 
-	toolbar.addEventListener("input", render);
+	toolbar.addEventListener("input", resetTimeline);
 	results.addEventListener("click", (event) => {
 		if (!(event.target instanceof Element)) return;
 		const button =
 			event.target.closest<HTMLButtonElement>("button[data-event]");
-		const row = rows[Number(button?.dataset.event)];
-		if (!row) return;
-		if (inspect) {
-			inspected = { start: row.start, mode: mode.value };
-			renderInspection(row);
-			if (!inspectionPanel.hidden) inspectionTitle.focus();
-		}
-		select(row.start, row.end);
+		if (button) openEvent(offset + Number(button.dataset.event), true);
 	});
 	inspectionBody.addEventListener("click", (event) => {
 		if (!(event.target instanceof Element)) return;
@@ -1207,7 +1087,9 @@ export function createAnalysis(
 		decoder,
 		restore(saved?: DecoderView) {
 			pending = saved;
-			inspected = undefined;
+			events.scrollTop = 0;
+			inspected = -1;
+			offset = 0;
 		},
 		update(
 			data: Float64Array[],
@@ -1227,17 +1109,21 @@ export function createAnalysis(
 				frame?.us === us &&
 				frame.data.length === data.length &&
 				frame.data.every((buffer, i) => buffer === data[i]);
-			if (!sameSamples) inspected = undefined;
+			if (!sameSamples) {
+				inspected = -1;
+				offset = 0;
+				primary = secondary = undefined;
+			}
 			if (
 				pending ||
 				!labels ||
 				labels.length !== channelLabels.length ||
 				labels.some((label, i) => label !== channelLabels[i])
 			) {
+				primary = secondary = undefined;
 				const restored = new Map<HTMLElement, string>();
 				if (pending) {
-					mode.value = pending.mode;
-					filter.value = pending.filter;
+					pair.restore(pending);
 					for (const [name, value] of Object.entries(pending.settings)) {
 						const field = controls[name];
 						restored.set(field, value);

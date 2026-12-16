@@ -119,11 +119,36 @@
 	display: block;
 }
 
+.decoder-nav {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	align-items: center;
+	color: var(--muted);
+	font: 11px var(--mono);
+}
+.decoder-nav span {
+	padding: 0 6px;
+	font-variant-numeric: tabular-nums;
+}
+.decoder-slots .signal-action[aria-pressed="true"] {
+	border-color: var(--c4);
+	color: var(--c4);
+}
+.decoder-filters input[aria-invalid="true"] {
+	border-color: var(--danger, #ff968a);
+}
+.signal-results button[data-slot="A"] > :nth-child(2) {
+	color: var(--c3);
+}
+.signal-results button[data-slot="B"] > :nth-child(2) {
+	color: var(--c4);
+}
 .signal-events {
 	overflow: auto;
 	scrollbar-gutter: stable;
 	flex: 1 1 0;
-	min-height: 72px;
+	min-height: 120px;
 	border: 1px solid var(--edge);
 	border-radius: 4px;
 	background: var(--base);
@@ -143,12 +168,31 @@
 .signal-results button {
 	display: grid;
 	align-items: baseline;
-	grid-template-columns: minmax(9ch, 14ch) minmax(10ch, 15ch) minmax(0, 1fr);
+	grid-template-columns: minmax(9ch, 14ch) minmax(10ch, 16ch) minmax(10ch, 15ch) minmax(
+			0,
+			1fr
+		);
+	overflow-wrap: anywhere;
 	gap: 8px;
 	padding: 5px 9px;
 	text-align: left;
 	font: 11px / 1.4 var(--mono);
 	font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 650px) {
+	.signal-results-heading,
+	.signal-results button {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+		gap: 3px 8px;
+	}
+	.signal-results-heading {
+		display: none;
+	}
+	.signal-analysis .signal-action,
+	.signal-analysis .signal-field :is(select, input) {
+		min-height: 36px;
+	}
 }
 
 .signal-results-heading {
@@ -162,6 +206,7 @@
 
 .signal-results button {
 	width: 100%;
+	scroll-margin-top: 30px;
 	border: 0;
 	border-bottom: 1px solid var(--edge);
 	border-radius: 0;
@@ -375,4 +420,29 @@
 	color: var(--muted);
 	font-size: 13px;
 	text-align: center;
+}
+
+[data-fields="uart"] input[min="1"],
+[data-fields="bus"] input,
+[data-fields="search"] input {
+	width: 14ch;
+}
+[data-fields="search"] .signal-action {
+	min-width: 15ch;
+}
+.signal-analysis:has(.decoder-slots:not([hidden])) {
+	gap: 5px;
+}
+.signal-toolbar :is([data-fields="search"], .decoder-filters):not([hidden]) {
+	display: contents;
+}
+.signal-toolbar:has(.decoder-slots:not([hidden])) {
+	column-gap: 6px;
+}
+.decoder-filters input[name="address"] {
+	width: 8ch;
+}
+.signal-analysis:has(.decoder-slots:not([hidden])) .signal-summary {
+	height: auto;
+	max-height: 3lh;
 }

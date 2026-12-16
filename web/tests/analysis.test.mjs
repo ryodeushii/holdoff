@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-	decodeI2c,
-	decodeRecordCsv,
-	decodeSpi,
-	decodeUart,
-} from "../src/decode.ts";
+import { decodedCsv, decodeI2c, decodeSpi, decodeUart } from "../src/decode.ts";
 import { inspectSpi, inspectUart } from "../src/protocol.ts";
 import { spectrum } from "../src/spectrum.ts";
 
@@ -92,7 +87,7 @@ test("decoded CSV keeps original times and flags only boundaries that cut a UART
 	}
 	const decode = (start, end) => decodeUart(rx, start, end, 0.5, period);
 	const csv = (region, query) =>
-		decodeRecordCsv(decode, rx.length, 2, region, query);
+		decodedCsv(decode(0, rx.length), 2, region, query);
 	const details = (text) => text.split("\r\n").slice(1, -1);
 
 	assert.deepEqual(details(csv({ start: 50, end: 100 })), [
@@ -131,7 +126,7 @@ test("offscreen I²C export uses earlier START context but does not recover byte
 	const selected = { start: 129, end: 138 };
 	assert.deepEqual(decode(0, 64), []);
 	assert.deepEqual(decode(selected.start, selected.end), []);
-	const csv = () => decodeRecordCsv(decode, clock.length, 0.5, selected);
+	const csv = () => decodedCsv(decode(0, clock.length), 0.5, selected);
 	assert.match(csv(), /\r\n61,69\.5,"Data","0x37 · ACK",true,true\r\n$/);
 	// The hole is outside the selection, but inside the data byte.
 	line[126] = NaN;
@@ -226,6 +221,7 @@ test("I²C reads address direction, ACK/NACK, repeated START, and STOP", () => {
 		end: 21,
 		kind: "Address",
 		detail: "0x50 W · ACK",
+		i2c: { address: 0x50, direction: "write", response: "ack" },
 	});
 	assert.deepEqual(decodeI2c(scl, sda, 6, 21, 0.5), []);
 	sda[7] = NaN;

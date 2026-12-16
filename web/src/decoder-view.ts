@@ -1,3 +1,5 @@
+import { type TimelineFilter, validFilter } from "./decode-timeline.ts";
+
 // Values mirror the editable controls. Preserve blank numeric drafts and missing
 // channel names rather than silently substituting another trace on replay.
 const channel = /^(CH[1-4]|M[23]?)$/;
@@ -29,21 +31,40 @@ export const decoderFields = {
 	},
 	onewire: input,
 };
-export type DecoderView = {
+export type DecoderConfig = {
 	mode: keyof typeof decoderFields;
-	filter: string;
 	settings: Record<string, string>;
+};
+export type DecoderView = DecoderConfig & {
+	filter: string;
 	visible?: boolean;
+	second?: DecoderConfig;
+	timeline?: TimelineFilter;
 };
 export function validDecoder(value: DecoderView) {
+	return (
+		validConfig(value) &&
+		typeof value.filter === "string" &&
+		value.filter.length <= 4096 &&
+		!/[\r\n]/.test(value.filter) &&
+		(value.visible === undefined || typeof value.visible === "boolean") &&
+		(value.second === undefined ||
+			(validConfig(value.second) && Object.keys(value.second).length === 2)) &&
+		(value.timeline === undefined ||
+			(validFilter(value.timeline) &&
+				(value.timeline.source !== "B" || !!value.second) &&
+				(value.mode === "i2c" ||
+					value.second?.mode === "i2c" ||
+					(!value.timeline.address &&
+						value.timeline.direction === "all" &&
+						value.timeline.response === "all"))))
+	);
+}
+function validConfig(value: DecoderConfig) {
 	if (
 		!value ||
 		typeof value.mode !== "string" ||
-		!Object.hasOwn(decoderFields, value.mode) ||
-		typeof value.filter !== "string" ||
-		value.filter.length > 4096 ||
-		/[\r\n]/.test(value.filter) ||
-		(value.visible !== undefined && typeof value.visible !== "boolean")
+		!Object.hasOwn(decoderFields, value.mode)
 	)
 		return false;
 	const { settings } = value;

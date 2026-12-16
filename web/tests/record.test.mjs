@@ -104,6 +104,40 @@ test("decoder replay keeps roles by label, including math, missing inputs and di
 	])
 		assert.throws(() => roundTrip({ ...decoder, ...patch }), /decoder/);
 });
+test("two decoder slots and typed searches survive sessions without nesting decoders", () => {
+	const second = {
+		mode: "i2c",
+		settings: { scl: "CH3", sda: "CH4", i2cThreshold: "1.25" },
+	};
+	const timeline = {
+		source: "B",
+		address: "0x50",
+		direction: "write",
+		response: "data-nack",
+	};
+	const decoder = {
+		mode: "uart",
+		settings: { uart: "CH3", baud: "9600", uartThreshold: "1" },
+		filter: "0x",
+		second,
+		timeline,
+	};
+	const reopen = (patch) =>
+		load(
+			serialize(demo(), { ...view, decoder: { ...decoder, ...patch } }),
+			"buses.json",
+		);
+	assert.deepEqual(reopen({}).view.decoder, decoder);
+	for (const patch of [
+		{ second: null },
+		{ second: undefined },
+		{ second: { ...second, second } },
+		{ second: { ...second, settings: { ...second.settings, sda: "CH6" } } },
+		{ timeline: { ...timeline, response: "bad" } },
+		{ timeline: { ...timeline, source: "C" } },
+	])
+		assert.throws(() => reopen(patch), /decoder/);
+});
 test("independent comparisons preserve raw samples and timing without nesting sessions", () => {
 	const frame = demo(),
 		source = demo();

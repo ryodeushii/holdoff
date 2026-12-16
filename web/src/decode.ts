@@ -1,11 +1,19 @@
 export type I2cFault = "address-nack" | "data-nack";
 
+export interface I2cByte {
+	/** An unshifted address, unknown until the full address is observed. */
+	address: number | undefined;
+	direction: "read" | "write";
+	response: "ack" | I2cFault | "read-end";
+}
+
 export interface Decoded {
 	start: number;
 	end: number;
 	kind: string;
 	detail: string;
 	fault?: I2cFault | "break";
+	i2c?: I2cByte;
 }
 
 export function matchesDecoded(row: Decoded, us: number, query: string) {
@@ -50,18 +58,6 @@ export function decodedCsv(
 	if (lines.length === 1) return;
 	lines.push("");
 	return lines.join("\r\n");
-}
-
-export function decodeRecordCsv(
-	decode: (start: number, end: number) => Decoded[],
-	length: number,
-	us: number,
-	region?: { start: number; end: number },
-	query?: string,
-) {
-	// Keep the record's framing and original indices. The range restricts
-	// which decoded rows are exported, not the samples available to decode them.
-	return decodedCsv(decode(0, length), us, region, query);
 }
 
 const hex = (value: number) =>
@@ -192,6 +188,13 @@ export function i2cByteSamples(
 		return indices;
 }
 
+const i2cResponseLabels: Record<I2cByte["response"], string> = {
+	ack: "ACK",
+	"address-nack": "Address NACK",
+	"data-nack": "Data NACK",
+	"read-end": "NACK (read end)",
+};
+
 export function decodeI2c(
 	scl: Float64Array,
 	sda: Float64Array,
@@ -207,6 +210,9 @@ export function decodeI2c(
 	let active = false;
 	let phase: "address" | "address-low" | "read" | "write" | "await-boundary" =
 		"address";
+	let address: number | undefined;
+	let tenBitHigh = 0;
+	let tenBitAddress: number | undefined;
 	let bits = 0;
 	let value = 0;
 	let byteStart = 0;
@@ -224,6 +230,10 @@ export function decodeI2c(
 					kind: active ? "Repeated START" : "START",
 					detail: "",
 				});
+				// Only the next header of an uninterrupted transfer can reuse
+				// an acknowledged 10-bit address.
+				if (!active || phase === "address") tenBitAddress = undefined;
+				address = undefined;
 				active = true;
 				phase = "address";
 				bits = 0;
@@ -243,39 +253,56 @@ export function decodeI2c(
 			} else if (bits === 8) {
 				let kind = "Data";
 				let detail = hex(value);
-				let response = "ACK";
-				let fault: I2cFault | undefined;
+				let direction: I2cByte["direction"] =
+					phase === "read" ? "read" : "write";
+				let response: I2cByte["response"] = "ack";
 				if (phase === "address") {
 					const reading = Boolean(value & 1);
 					const tenBit = (value & 0xf8) === 0xf0;
+					direction = reading ? "read" : "write";
 					kind = tenBit ? "10-bit header" : "Address";
 					detail = `${tenBit ? hex(value) : hex(value >> 1)} ${reading ? "R" : "W"}`;
+					if (tenBit) {
+						tenBitHigh = (value & 0x06) << 7;
+						if (
+							reading &&
+							tenBitAddress !== undefined &&
+							(tenBitAddress & 0x300) === tenBitHigh
+						) {
+							address = tenBitAddress;
+						}
+					} else {
+						address = value >> 1;
+					}
+					tenBitAddress = tenBit && reading && !data ? address : undefined;
 					phase = reading ? "read" : tenBit ? "address-low" : "write";
 				} else if (phase === "address-low") {
 					kind = "Address low byte";
+					address = tenBitHigh | value;
+					if (!data) tenBitAddress = address;
 					phase = "write";
 				}
 				if (data) {
 					if (kind !== "Data") {
-						response = "Address NACK";
-						fault = "address-nack";
+						response = "address-nack";
 						phase = "await-boundary";
 					} else if (phase === "read") {
 						// The controller NACKs the last byte it reads.
-						response = "NACK (read end)";
+						response = "read-end";
 						phase = "await-boundary";
 					} else {
-						response = "Data NACK";
-						fault = "data-nack";
+						response = "data-nack";
 					}
 				}
 				const row: Decoded = {
 					start: byteStart,
 					end: i + 1,
 					kind,
-					detail: `${detail} · ${response}`,
+					detail: `${detail} · ${i2cResponseLabels[response]}`,
+					i2c: { address, direction, response },
 				};
-				if (fault) row.fault = fault;
+				if (response === "address-nack" || response === "data-nack")
+					row.fault = response;
 				rows.push(row);
 				bits = 0;
 				value = 0;

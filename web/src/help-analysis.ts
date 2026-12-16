@@ -61,11 +61,11 @@ const modes: Record<string, string> = {
 	fft: "Measure frequency content after removing DC. The FFT uses the waveform selection if present, otherwise the visible range.",
 	waterfall:
 		"See how frequency content changes over the visible range. Time runs left to right, and brighter colors show larger amplitudes.",
-	pwm: "Measure frequency and duty cycle from complete pulses in the visible range. Set which logic level counts as active.",
+	pwm: "Measure frequency and duty cycle from complete pulses in this record. Set which logic level counts as active.",
 	manchester:
 		"Recover bits from mid-bit transitions. Set the bit rate and choose whether a rising or falling transition represents 1.",
 	onewire:
-		"Decode standard-speed 1-Wire traffic from a reset pulse. Include the reset in the view and capture at 1 MS/s or faster.",
+		"Decode standard-speed 1-Wire traffic from a reset pulse. Include the reset in the record and capture at 1 MS/s or faster.",
 	lin: "Decode LIN headers and responses. Match the bit rate, response length and checksum to the bus.",
 	can: "Decode Classic CAN from one trace. Set the bit rate and dominant level to match the captured signal; CAN FD is not supported.",
 	uart: "Decode a non-inverted UART signal with eight data bits, no parity and one stop bit (8N1).",
@@ -114,6 +114,32 @@ const analysisFields: Record<string, readonly string[]> = {
 };
 
 const analysisTargets: Record<string, string> = {
+	".decoder-slots [data-slot=A]":
+		"Edit decoder A. Both decoders use the same record, with independent channels, thresholds and protocol settings.",
+	".decoder-slots [data-slot=B]":
+		"Add decoder B by copying A, or edit the existing second decoder. Choose its protocol under Analysis.",
+	"[data-remove-decoder]":
+		"Remove decoder B from this timeline. Decoder A and the captured samples are unchanged.",
+	".decoder-filters [name=source]":
+		"Show only A, only B or both in the timeline and CSV. This does not change which decoder you edit.",
+	".decoder-filters [name=address]":
+		"Filter I²C byte rows by exact device address. Enter a decimal number or a hex value such as 0x50.",
+	".decoder-filters [name=direction]":
+		"Show byte rows from I²C read or write transfers. Other protocols have no I²C direction.",
+	".decoder-filters [name=response]":
+		"Filter by the ninth I²C bit. A write data NACK is distinct from the controller ending a read with NACK.",
+	".decoder-filters button":
+		"Clear text and field filters without changing either decoder.",
+	"[data-prev-event]":
+		"Select the previous matching event in record order, wrapping from first to last.",
+	"[data-next-event]":
+		"Select the next matching event, including events outside the current zoom.",
+	"[data-locate-event]":
+		"Select the first matching event that overlaps the selected waveform interval.",
+	"[data-prev-page]":
+		"Show the previous page of matching events without changing the waveform.",
+	"[data-next-page]":
+		"Show the next page of matching events without changing the waveform.",
 	"[data-fields='search'] input":
 		"Filter decoded events by text such as an ID, byte value or NACK. Every space-separated term must match; capitalization does not matter.",
 	"[data-fields='search'] button":
@@ -150,6 +176,8 @@ const analysisTargets: Record<string, string> = {
 		"Shows the threshold and bit timing used for this byte. UART reads near bit centers; I²C and SPI use clock edges.",
 	".signal-bits button[data-sample]":
 		"Select the exact sample in the waveform that the decoder used for this bit decision.",
+	".signal-back":
+		"Return to the inspected event in the timeline without changing the selected sample.",
 	".signal-byte-range":
 		"Select the whole byte again after inspecting a single sample.",
 };
@@ -199,7 +227,7 @@ export function analysisHelp(e: HTMLElement): string | undefined {
 	}
 	if (Object.hasOwn(byId, e.id)) return byId[e.id];
 	if (e.matches("nav button[data-mode='analysis']"))
-		return "Measure signal frequencies or decode digital traffic from a capture. Decoders work on the visible waveform and can export matching events from the full record.";
+		return "Measure frequencies or decode up to two buses on the same record. Zoom preserves framing. A selection narrows CSV export to overlapping events.";
 	if (e.matches("#dock button[data-pane='processing']"))
 		return "Adjust trace layout, scaling, filtering and capture trails without overwriting the recording.";
 	if (e.matches("#dock button[data-pane='expressions']"))
