@@ -63,6 +63,13 @@ type FilterOptions = {
 	lowerHz: number | null;
 	upperHz: number | null;
 };
+export type DisplaySettings = FilterOptions & {
+	mode: Mode;
+	depth: number;
+	persistence: number;
+	overlay: boolean;
+	channels: Record<ChannelId, ChannelOptions>;
+};
 type FilterSample = (sample: number) => number;
 
 function object(value: unknown): Record<string, unknown> {
@@ -123,7 +130,7 @@ function restoreFilterType(value: unknown, legacyEnabled: unknown): FilterType {
 	}
 }
 
-function restoreSettings(value: unknown) {
+function restoreSettings(value: unknown): DisplaySettings {
 	const saved = object(value);
 	const options = object(saved.channels);
 	const mode: Mode =
@@ -151,6 +158,30 @@ function restoreSettings(value: unknown) {
 			4: restoreChannel(options["4"]),
 		},
 	};
+}
+
+function matchesSettings(value: unknown, expected: object): boolean {
+	if (
+		!value ||
+		typeof value !== "object" ||
+		Object.getPrototypeOf(value) !== Object.prototype ||
+		Reflect.ownKeys(value).length !== Object.keys(expected).length
+	)
+		return false;
+	return Object.entries(expected).every(([key, setting]) => {
+		const entry = Object.getOwnPropertyDescriptor(value, key);
+		return (
+			entry?.enumerable === true &&
+			Object.hasOwn(entry, "value") &&
+			(setting && typeof setting === "object"
+				? matchesSettings(entry.value, setting)
+				: entry.value === setting)
+		);
+	});
+}
+
+export function validDisplaySettings(value: unknown): value is DisplaySettings {
+	return matchesSettings(value, restoreSettings(value));
 }
 
 function continuity(frame: DisplayFrame) {

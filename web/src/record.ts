@@ -133,29 +133,32 @@ function channelIds(ids: number[]) {
 		)
 	);
 }
-function validGates(gates: MeasurementGate[], size: number) {
-	return (
-		Array.isArray(gates) &&
-		gates.length <= 8 &&
-		gates.every(
-			(gate) =>
-				gate &&
-				typeof gate === "object" &&
-				(typeof gate.channel === "string"
-					? /^(?:CH[1-4]|M[23]?)$/.test(gate.channel)
-					: Number.isInteger(gate.channel) &&
-						gate.channel >= 1 &&
-						gate.channel <= 4) &&
-				Number.isInteger(gate.start) &&
-				Number.isInteger(gate.end) &&
-				gate.start >= 0 &&
-				gate.start < gate.end &&
-				gate.end <= size &&
-				typeof gate.metric === "string" &&
-				Object.hasOwn(gateMetrics, gate.metric) &&
-				Object.keys(gate).length === 4,
+export function validGates(
+	gates: unknown,
+	size: number,
+): gates is MeasurementGate[] {
+	if (!Array.isArray(gates) || gates.length > 8) return false;
+	for (const gate of gates) {
+		if (
+			!gate ||
+			typeof gate !== "object" ||
+			Object.keys(gate).length !== 4 ||
+			!(typeof gate.channel === "string"
+				? /^(?:CH[1-4]|M[23]?)$/.test(gate.channel)
+				: Number.isInteger(gate.channel) &&
+					gate.channel >= 1 &&
+					gate.channel <= 4) ||
+			!Number.isInteger(gate.start) ||
+			!Number.isInteger(gate.end) ||
+			gate.start < 0 ||
+			gate.start >= gate.end ||
+			gate.end > size ||
+			typeof gate.metric !== "string" ||
+			!Object.hasOwn(gateMetrics, gate.metric)
 		)
-	);
+			return false;
+	}
+	return true;
 }
 function checkAcquisition(a: Acquisition, frame: Frame) {
 	const invalid = new Error(

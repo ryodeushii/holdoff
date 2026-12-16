@@ -85,7 +85,13 @@ const tips: Record<string, string> = {
 	"install-app":
 		"Create a standalone window for this local-first app. USB access still depends on browser permission.",
 	"experiment-save":
-		"Download setup instructions, not recorded samples. Use Save for a waveform session.",
+		"Download the setup with any selected analysis or frozen test. A test can include reference samples.",
+	"experiment-analysis":
+		"Include the current math, processing, decoders, measurements and view without copying the displayed trace.",
+	"experiment-test":
+		"Include the frozen acceptance checks and any reference waveform they use. Leave unchecked to omit these samples.",
+	"experiment-apply":
+		"Replace the current analysis on a compatible frame. The channel list, sample count and sample interval must match.",
 	"experiment-open":
 		"Restore the saved acquisition and generator plan. You still control when capture or output starts.",
 	learn:

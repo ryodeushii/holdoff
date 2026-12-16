@@ -123,6 +123,15 @@ On V1.00/E005 in headed Chromium with generator output off, CH3 and CH4 at 4,096
 
 The scope was released after each run. History retained the elapsed time and reason, including the empty Normal run. The 1 MiB recording reopened at frame 1. Its CH3 period scan reported 128 unresolved estimates and no numerical periods; keyboard navigation opened frame 128. These elapsed times include setup and waiting, not just recorded samples. They do not establish deadline precision during OS suspension or sustained storage pressure.
 
+### Live verdicts versus replay
+
+In headed Chrome on V1.00, Auto on CH4 rising at 0.5 V captured CH3 and CH4 at 0.8 µs per sample, 4096 samples per input. The existing CH3 signal measured 1 kHz. No generator settings were changed for this check.
+
+- A 0–640 µs gate did not contain a complete CH3 period. All six frames were incomplete. Replay matched but correctly withheld agreement.
+- Over 0–3276.8 µs, a 1050 µs maximum passed all six frames; a 950 µs maximum failed all six, starting at frame 1. Both recordings agreed with their live verdicts. Reloading the exported verdict file against the failing recording reproduced the same first failure.
+
+This checks the evaluation and recording paths, not absolute clock accuracy.
+
 ### Interruption and display checks
 
 With output off, unplugging USB during disk recording left an **unfinished** recording with 66 committed frames. The last frame replayed at 1 kHz on CH4 before the browser granted access again. After reconnection Chromium required a new device selection. A fresh Single measured 1 kHz on CH4. Cancelling a later chooser left the previous frame visible. A second tab’s connection check failed to claim interface 0 while the owner kept acquiring. Acquisition succeeded again after release.

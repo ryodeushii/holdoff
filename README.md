@@ -106,7 +106,12 @@ Normalize the source explicitly. The app linearly resamples to 4,096 points, inc
 
 ### Experiment setups
 
-With acquisition stopped and generator output off, choose **Experiment → Save setup**. The local JSON file contains input and trigger settings, the generator draft (including arbitrary samples), and the sweep draft, including its switching thresholds and pass limits. The measurement lab’s separate controls, capture data and wiring confirmation are not part of this file.
+With acquisition stopped and generator output off, choose **Experiment → Save setup**. The local JSON file contains input and trigger settings, the generator draft (including arbitrary samples), and the sweep draft with switching thresholds and pass limits. Two additions are optional:
+
+- **Analysis from the displayed frame** saves the view, processing, math, gates and decoder settings without the displayed samples. After loading, choose **Apply analysis to displayed frame** in Experiment. If no compatible frame is open, open one with the same channels, sample count and interval, then return to Experiment. Formulas that depend on a pinned reference need a session instead.
+- **Frozen test** includes the [acceptance checks](#automated-passfail-tests) and any reference waveform they use. Review those samples before sharing the file. Loading replaces the frozen test only if included. The test does not run until requested.
+
+Setup-only files remain compatible with format 1 (256 KiB). Files with either addition use format 2 (2.25 MiB).
 
 **Load setup** validates the file before replacing the drafts. It clears the wiring confirmation and disarms comparison stopping. It does not start acquisition or generator output. Check ranges, probe factors, waveform and connections before starting. Use **Save** for the displayed capture or **Save sweep** for measured points.
 
@@ -262,7 +267,8 @@ New hardware sessions include `acquisition.settings` (applied input ranges, prob
    - Adding or removing a check clears prior results. Freezing again replaces all checks.
 3. **Test history** checks the retained frames or an open recording. **Run live test** uses the current acquisition setup and writes every raw frame to browser History before testing it, even if the screen skips that frame. Stop manually or set frame and time limits. The first limit wins, including time spent waiting for a trigger. The maximum is 32,768 frames or 128 MiB of raw data, whichever comes first. The test does not control generator output.
 4. Choose **First failure** to open the corresponding frame or **Save test CSV** for the full result log. A violation takes precedence over missing evidence. Without a violation, a gap in required data or an unresolved measurement gives an incomplete result. A pass covers the checked samples only, never the intervals between captures.
-5. To recover after interruption, replay the **Automated test** entry in History, choose **Use recorded test**, then **Test history**. This reconstructs the log from the committed raw frames. Loading a definition or opening a recording never starts acquisition.
+5. Compare the live verdicts with a fresh replay of the completed test recording. **Save live verdicts** keeps evidence for later. To check offline, open the matching recording, choose **Use recorded test**, then **Load live verdicts** and **Compare live vs replay**. Agreement means the two evaluations agree, not that the circuit passed.
+6. To recover after interruption, replay the **Automated test** entry in History, choose **Use recorded test**, then **Test history**. This reconstructs the log from the committed raw frames. Loading a definition or opening a recording never starts acquisition.
 
 ### Pinned measurements
 

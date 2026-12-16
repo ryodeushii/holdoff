@@ -1,5 +1,7 @@
+import { type AnalysisRecipe, validateRecipe } from "./analysis-recipe.ts";
 import { validTable } from "./arb.ts";
 import { durationMs, type Generator, maxCycles } from "./burst.ts";
+import { maxInspectionBytes, parseInspection } from "./inspection.ts";
 import { probeFactors, type Settings, validate } from "./settings.ts";
 import {
 	defaultMinimumCycles,
@@ -18,12 +20,27 @@ export type Experiment = {
 	acquisition: Settings;
 	generator: ExperimentGenerator;
 	sweep: ExperimentSweep;
+	analysis?: AnalysisRecipe;
+	inspection?: string;
 };
 
-const format = "open-hantek/experiment-1";
-export const maxExperimentBytes = 256 * 1024;
+const legacy = "open-hantek/experiment-1";
+const format = "open-hantek/experiment-2";
+const setupLimit = 256 * 1024;
+export const maxExperimentBytes = setupLimit + maxInspectionBytes;
 
-function validateExperiment({ acquisition, generator, sweep }: Experiment) {
+function validateExperiment({
+	acquisition,
+	generator,
+	sweep,
+	analysis,
+	inspection,
+}: Experiment) {
+	if (analysis !== undefined) validateRecipe(analysis);
+	if (inspection !== undefined) {
+		if (typeof inspection !== "string") throw Error("Invalid experiment test.");
+		parseInspection(inspection);
+	}
 	if (
 		!Array.isArray(acquisition?.channels) ||
 		acquisition.channels.some(
@@ -87,22 +104,56 @@ function validateExperiment({ acquisition, generator, sweep }: Experiment) {
 
 export function saveExperiment(experiment: Experiment): string {
 	validateExperiment(experiment);
-	return JSON.stringify({ format, ...experiment });
+	const { acquisition, generator, sweep, analysis, inspection } = experiment;
+	const text = JSON.stringify({
+		format: analysis || inspection ? format : legacy,
+		acquisition,
+		generator,
+		sweep,
+		analysis,
+		inspection: inspection ? JSON.parse(inspection) : undefined,
+	});
+	checkSize(text, !!analysis || !!inspection);
+	return text;
+}
+
+function checkSize(text: string, extended: boolean) {
+	if (
+		new TextEncoder().encode(text).length >
+		(extended ? maxExperimentBytes : setupLimit)
+	)
+		throw Error(
+			`Experiment setup exceeds ${extended ? "2.25 MiB" : "256 KiB"}.`,
+		);
 }
 
 export function loadExperiment(text: string): Experiment {
 	if (text.length > maxExperimentBytes)
-		throw new Error("Experiment setup exceeds the 256 KiB size limit.");
-	let data: Experiment & { format: string };
+		throw new Error("Experiment setup exceeds 2.25 MiB.");
+	let data: Omit<Experiment, "inspection"> & {
+		format: string;
+		inspection?: unknown;
+	};
 	try {
 		data = JSON.parse(text);
 	} catch {
 		throw new Error("Invalid experiment setup JSON.");
 	}
-	if (data?.format !== format)
+	if (data?.format !== format && data?.format !== legacy)
 		throw new Error("Choose an Open Hantek experiment setup file.");
-	const { acquisition, generator, sweep } = data;
-	const experiment = { acquisition, generator, sweep };
+	checkSize(text, data.format === format);
+	const { acquisition, generator, sweep, analysis, inspection } = data;
+	const experiment: Experiment = { acquisition, generator, sweep };
+	if (
+		data.format === legacy &&
+		(analysis !== undefined || inspection !== undefined)
+	)
+		throw Error("Analysis and tests require experiment format 2.");
+	if (analysis !== undefined) experiment.analysis = analysis;
+	if (inspection !== undefined)
+		experiment.inspection = JSON.stringify(inspection);
+	if (data.format === format && !analysis && !experiment.inspection)
+		throw Error("Experiment setup lacks analysis or test definitions.");
 	validateExperiment(experiment);
 	return experiment;
 }

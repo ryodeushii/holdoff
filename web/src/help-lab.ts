@@ -278,6 +278,12 @@ const labFields: Record<string, string> = {
 		"Save the frozen checks and any included reference as a local JSON file.",
 	"test-restore":
 		"Load the checks saved with this recording. Choose Test history to reconstruct the results, including after an interruption.",
+	"test-verify":
+		"Replay the recording and compare its verdicts with those saved during acquisition. This does not start a capture.",
+	"test-save-live":
+		"Save live test evidence to compare with the corresponding recording later.",
+	"test-load-live":
+		"Load saved verdicts for comparison with the matching recording and test.",
 	"test-replay":
 		"Apply the frozen test to the current history, not just displayed frames. Replaces the previous log when the scan finishes.",
 	"test-count":

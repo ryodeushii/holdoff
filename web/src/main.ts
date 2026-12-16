@@ -1,5 +1,6 @@
 import "./offline.ts";
 import { acquire } from "./acquire.ts";
+import { captureRecipe, recipeView } from "./analysis-recipe.ts";
 import { burst, type Generator } from "./burst.ts";
 import { describe, describeInputs, editor, suggest } from "./controls.ts";
 import { DeliveryStats } from "./delivery.ts";
@@ -101,7 +102,7 @@ const search = eventSearch(
 	() => intervalUs(settings),
 	() => settings.samples,
 );
-const updateTests = inspectionPanel(
+const tests = inspectionPanel(
 	node('#lab [data-lab="audit"]'),
 	deck,
 	testDraft,
@@ -241,11 +242,37 @@ const panel = generator(
 );
 const updateExperiments = experimentControls(
 	() => !controller && finite === "Off" && outputDrive.state === "Off",
-	() => ({ acquisition: settings, ...panel.readSetup() }),
+	() => tests.ready(),
+	(includeAnalysis, includeTest) => {
+		if (includeAnalysis && !displayed)
+			throw Error("Open a frame before including its analysis.");
+		const inspection = includeTest ? tests.snapshot() : undefined;
+		if (includeTest && !inspection)
+			throw Error("Freeze or load a test in Measurements first.");
+		return {
+			acquisition: settings,
+			...panel.readSetup(),
+			inspection,
+			analysis:
+				includeAnalysis && displayed
+					? captureRecipe(displayed, snapshot())
+					: undefined,
+		};
+	},
 	(next) => {
+		deck.pause();
 		panel.restoreSetup(next);
 		baseline.disarm();
 		configure(next.acquisition);
+		if (next.inspection) tests.restore(next.inspection);
+	},
+	(recipe) => {
+		if (!displayed)
+			throw Error("Open a compatible frame first, then return to Experiment.");
+		const view = recipeView(recipe, displayed);
+		deck.pause();
+		baseline.disarm();
+		show(displayed, true, view);
 	},
 );
 async function runSweep(
@@ -362,7 +389,7 @@ function controls() {
 	save.disabled = !displayed || busy;
 	reviewFrame.disabled = busy;
 	deck.controls(busy);
-	updateTests(busy, available && !switchingOutput(), settings);
+	tests.update(busy, available && !switchingOutput(), settings);
 	search.update(
 		displayed,
 		settings.channels.flatMap((c, i) => (c.enabled ? [i + 1] : [])),

@@ -362,7 +362,7 @@ export function parseInspection(text: string): Inspection {
 	return result;
 }
 
-type Verdict = {
+export type Verdict = {
 	state: "pass" | "fail" | "incomplete";
 	reason: string;
 	sample?: number;

@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { captureRecipe, recipeView } from "../src/analysis-recipe.ts";
 import { prepareWave } from "../src/arb.ts";
 import {
 	loadExperiment,
 	maxExperimentBytes,
 	saveExperiment,
 } from "../src/experiment-file.ts";
+import {
+	inspectionLog,
+	parseInspection,
+	serializeInspection,
+} from "../src/inspection.ts";
+import { demo } from "../src/record.ts";
 import { defaults } from "../src/settings.ts";
 import { defaultSwitching } from "../src/switching.ts";
 
@@ -60,6 +67,48 @@ test("portable setup preserves independent scope, arbitrary burst, and switching
 	const restored = loadExperiment(saveExperiment(experiment));
 	assert.deepEqual(restored, experiment);
 	assert.equal(restored.generator.wave.table.samples[2048], 1);
+});
+
+test("analysis and acceptance survive transfer without capturing the displayed waveform", () => {
+	const frame = demo();
+	const analysis = captureRecipe(frame, {
+		first: 0,
+		span: 4096,
+		cursor: 42,
+		math: "0-1",
+		shifts: [0, 0, 0, 0, 0],
+		gates: [{ channel: "M", start: 20, end: 2048, metric: "rms" }],
+	});
+	const inspection = serializeInspection({
+		spec: {
+			channel: 4,
+			metric: ["period", "Period", "µs"],
+			startUs: 0,
+			endUs: 4096 * frame.us,
+			upper: 100,
+		},
+	});
+	const text = saveExperiment({ ...experiment, analysis, inspection });
+	const packed = JSON.parse(text);
+	assert.equal(packed.format, "open-hantek/experiment-2");
+	assert.ok(!("values" in packed.analysis));
+	const restored = loadExperiment(text);
+	const view = recipeView(restored.analysis, frame);
+	assert.equal(view.math, "0-1");
+	assert.deepEqual(view.gates, analysis.view.gates);
+	assert.equal(
+		inspectionLog(parseInspection(restored.inspection)).visit(frame).state,
+		"fail",
+	);
+	for (const patch of [
+		{ analysis: { ...packed.analysis, us: -1 } },
+		{ inspection: { ...packed.inspection, spec: {} } },
+		{ format: "open-hantek/experiment-1" },
+	]) {
+		assert.throws(() =>
+			loadExperiment(JSON.stringify({ ...packed, ...patch })),
+		);
+	}
 });
 
 test("an exact descending grid survives setup transfer without interpolation", () => {

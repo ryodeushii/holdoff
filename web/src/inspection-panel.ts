@@ -10,14 +10,23 @@ import {
 	maxInspectionBytes,
 	parseInspection,
 	serializeInspection,
+	type Verdict,
 } from "./inspection.ts";
+import {
+	compareLiveVerdicts,
+	type FrameVerdict,
+	type LiveVerdicts,
+	liveVerdicts,
+	maxLiveVerdictsBytes,
+	parseLiveVerdicts,
+} from "./inspection-verdicts.ts";
 import type { playback } from "./playback.ts";
-import type { SavedComparison } from "./record.ts";
+import type { Frame, SavedComparison } from "./record.ts";
 import { captureLayout, type Settings } from "./settings.ts";
 
 export type LiveInspection = {
 	text: string;
-	committed: ReturnType<typeof inspectionLog>["visit"];
+	committed: (frame: Frame) => Verdict;
 	recordingId?: string;
 };
 
@@ -80,7 +89,14 @@ export function inspectionPanel(
  <button data-lab="test-run">Run live test</button></div>
  <p class="lab-note" data-lab="test-budget"></p>
  <div class="lab-toolbar"><button data-lab="test-first">First failure</button><button data-lab="test-results">Save test CSV</button><output data-lab="test-summary"></output></div>
- <p class="lab-note" data-lab="test-status" role="status"></p>`;
+ <p class="lab-note" data-lab="test-status" role="status"></p>
+ <div class="lab-toolbar">
+ <button data-lab="test-save-live">Save live verdicts</button>
+ <button data-lab="test-load-live">Load live verdicts</button>
+ <input type="file" data-lab="test-live-file" accept=".json,application/json" hidden>
+ <button data-lab="test-verify">Compare live vs replay</button></div>
+ <p class="lab-note" data-lab="test-live-source">For offline comparison, open the test recording, choose Use recorded test and load its live verdicts.</p>
+ <output class="lab-note" data-lab="test-verdict-comparison"></output>`;
 	root.append(panel);
 	const node = <T extends HTMLElement = HTMLElement>(key: string) =>
 		panel.querySelector(`[data-lab="test-${key}"]`) as T;
@@ -93,16 +109,22 @@ export function inspectionPanel(
 		live = button("run"),
 		first = button("first"),
 		results = button("results"),
-		addLimit = button("add-limit");
+		addLimit = button("add-limit"),
+		verify = button("verify"),
+		saveLive = button("save-live"),
+		loadLive = button("load-live");
 	const count = node<HTMLInputElement>("count"),
 		duration = node<HTMLInputElement>("duration"),
 		include = node<HTMLInputElement>("compare"),
-		file = panel.querySelector("input[type=file]") as HTMLInputElement;
+		file = panel.querySelector("input[type=file]") as HTMLInputElement,
+		liveFile = node<HTMLInputElement>("live-file");
 	const status = node("status"),
 		summary = node("summary"),
 		budget = node("budget"),
 		rule = node("rule"),
-		extraLimits = node("extra-limits");
+		extraLimits = node("extra-limits"),
+		liveSource = node("live-source"),
+		verdictComparison = node("verdict-comparison");
 	let test: Inspection | undefined,
 		text = "",
 		log: ReturnType<typeof inspectionLog> | undefined;
@@ -113,8 +135,23 @@ export function inspectionPanel(
 		working = false,
 		scanning = false,
 		cancel = false;
+	let evidence: { log: LiveVerdicts; fromFile: boolean } | undefined;
+	let comparisonRevision: number | undefined;
+	const ready = () => !busy && !working;
+	function clearComparison() {
+		comparisonRevision = undefined;
+		verdictComparison.textContent = "";
+		delete verdictComparison.dataset.state;
+	}
+	function setEvidence(next: typeof evidence) {
+		evidence = next;
+		clearComparison();
+		liveSource.textContent = next
+			? `${next.fromFile ? "Loaded live verdicts" : "Live verdicts from this tab"} · ${new Date(next.log.started).toISOString()} · ${next.log.frames.length} committed frames`
+			: "For offline comparison, open the test recording, choose Use recorded test and load its live verdicts.";
+	}
 	function refresh() {
-		const locked = busy || working;
+		const locked = !ready();
 		freeze.disabled = include.disabled = load.disabled = locked;
 		restore.hidden = !deck.recording?.hasInspection;
 		restore.disabled = locked;
@@ -127,7 +164,14 @@ export function inspectionPanel(
 		replay.textContent = scanning ? "Cancel scan" : "Test history";
 		live.disabled = locked || !available || !test;
 		count.disabled = duration.disabled = locked;
-		const changed = revision !== undefined && revision !== deck.historySource();
+		loadLive.disabled = locked;
+		saveLive.disabled = locked || !evidence || evidence.fromFile;
+		verify.disabled =
+			locked || !test || !evidence || !deck.recording?.hasInspection;
+		const source = deck.historySource();
+		if (comparisonRevision !== undefined && comparisonRevision !== source)
+			clearComparison();
+		const changed = revision !== undefined && revision !== source;
 		if (changed && !working) {
 			revision = undefined;
 			summary.textContent = log ? `Previous history · ${log.summary()}` : "";
@@ -156,6 +200,7 @@ export function inspectionPanel(
 		text = json;
 		log = undefined;
 		revision = undefined;
+		clearComparison();
 		rule.textContent = describeTest(parsed);
 		extraLimits.replaceChildren();
 		const limits = parsed.extraLimits ?? [];
@@ -191,7 +236,7 @@ export function inspectionPanel(
 		status.textContent = "Test ready. Choose Test history or Run live test.";
 	}
 	async function action(work: () => void | Promise<void>) {
-		if (working || busy) return;
+		if (!ready()) return;
 		working = true;
 		status.textContent = "";
 		refresh();
@@ -205,7 +250,7 @@ export function inspectionPanel(
 			refresh();
 		}
 	}
-	function download(data: string, extension: "csv" | "json") {
+	function download(data: string, extension: "csv" | "json", kind = "test") {
 		const link = document.createElement("a");
 		const url = URL.createObjectURL(
 			new Blob([data], {
@@ -213,7 +258,7 @@ export function inspectionPanel(
 			}),
 		);
 		link.href = url;
-		link.download = `hantek-test-${Date.now()}.${extension}`;
+		link.download = `hantek-${kind}-${Date.now()}.${extension}`;
 		link.click();
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
@@ -283,49 +328,120 @@ export function inspectionPanel(
 				);
 			status.textContent = `First failure at record ${index + 1}: ${log?.firstReason}.`;
 		});
+	loadLive.onclick = () => liveFile.click();
+	liveFile.onchange = () => {
+		const input = liveFile.files?.[0];
+		liveFile.value = "";
+		if (!input) return;
+		void action(async () => {
+			setEvidence(undefined);
+			if (input.size > maxLiveVerdictsBytes)
+				throw Error("Live verdicts file too large.");
+			setEvidence({
+				log: parseLiveVerdicts(await input.text()),
+				fromFile: true,
+			});
+		});
+	};
+	saveLive.onclick = () => {
+		if (evidence && !evidence.fromFile)
+			download(JSON.stringify(evidence.log), "json", "live-verdicts");
+	};
 	function publish(next: ReturnType<typeof inspectionLog>) {
 		log = next;
 		revision = deck.historySource();
 		summary.textContent = next.summary();
 		summary.dataset.result = next.firstFailure !== undefined ? "fail" : "";
 	}
-	replay.onclick = () => {
-		if (scanning) {
-			cancel = true;
-			return;
-		}
-		void action(async () => {
-			if (!test) return;
-			scanning = true;
-			cancel = false;
-			refresh();
-			const next = inspectionLog(test);
-			const complete = await deck.visitHistory(
-				(frame) => {
-					if (cancel) return false;
-					next.visit(frame);
-					return true;
-				},
-				(n) => {
-					status.textContent = `Checking frame ${n}…`;
-				},
-			);
-			if (cancel || !complete)
+	async function scan(
+		inspection: Inspection,
+		mode: "replay" | "verify" | "live" = "replay",
+	) {
+		clearComparison();
+		scanning = true;
+		cancel = false;
+		refresh();
+		const source = deck.historySource();
+		const recording = deck.recording;
+		const baseline = evidence;
+		let compare: ReturnType<typeof compareLiveVerdicts> | undefined;
+		if (mode !== "replay") {
+			if (!baseline || !recording?.hasInspection)
 				throw Error(
-					"Scan cancelled or history changed. Previous results retained.",
+					"Open the test recording and load its live verdicts first.",
 				);
-			publish(next);
-			status.textContent =
-				deck.recording?.complete === false
-					? "Unfinished recording. Results cover committed frames only."
+			status.textContent = "Reading the recorded test…";
+			try {
+				const recorded = await readInspection(recording.id);
+				if (!cancel && source === deck.historySource())
+					compare = compareLiveVerdicts(
+						baseline.log,
+						text,
+						recorded,
+						recording,
+					);
+			} catch (error) {
+				if (!cancel && source === deck.historySource()) {
+					comparisonRevision = source;
+					verdictComparison.dataset.state = "unverified";
+					verdictComparison.textContent = `Not verified · ${error instanceof Error ? error.message : String(error)}`;
+					status.textContent = "";
+					return;
+				}
+			}
+			if (!compare) throw Error("Comparison cancelled or history changed.");
+		}
+		const next = inspectionLog(inspection);
+		const complete = await deck.visitHistory(
+			(frame) => {
+				if (cancel) return false;
+				const verdict = next.visit(frame);
+				compare?.visit(frame, verdict);
+				return true;
+			},
+			(n) => {
+				status.textContent = `${compare ? "Comparing" : "Checking"} frame ${n}…`;
+			},
+		);
+		if (cancel || !complete || source !== deck.historySource())
+			throw Error(
+				"Scan cancelled or history changed. Previous test log retained.",
+			);
+		if (compare) {
+			const { state, detail } = compare.result();
+			comparisonRevision = source;
+			verdictComparison.dataset.state = state;
+			const label =
+				state === "agree"
+					? "Agreement"
+					: state === "different"
+						? "Difference"
+						: "Not verified";
+			const from = baseline?.fromFile
+				? "Loaded live verdicts"
+				: "Committed live verdicts";
+			verdictComparison.textContent = `${label} · ${from} vs recording replay. ${detail}`;
+		}
+		if (mode !== "live") publish(next);
+		status.textContent =
+			recording?.complete === false
+				? "Unfinished recording. Results cover committed frames only."
+				: compare
+					? "Compared recorded frames only. Gaps between captures are unknown."
 					: "Checked retained frames only.";
-		});
+	}
+	replay.onclick = () => {
+		if (scanning) cancel = true;
+		else void action(() => test && scan(test));
 	};
+	verify.onclick = () => action(() => test && scan(test, "verify"));
 	live.onclick = () =>
 		action(async () => {
 			if (!test || !count.reportValidity() || !duration.reportValidity())
 				return;
 			const next = inspectionLog(test);
+			const frames: FrameVerdict[] = [];
+			setEvidence(undefined);
 			revision = undefined;
 			log = undefined;
 			summary.textContent = "";
@@ -335,6 +451,13 @@ export function inspectionPanel(
 				text,
 				committed(frame) {
 					const result = next.visit(frame);
+					const source = frame.acquisition;
+					if (source)
+						frames.push({
+							...result,
+							sequence: source.sequence,
+							time: source.usbCompletedMs,
+						});
 					if (next.count === 1 || next.count % 10 === 0)
 						summary.textContent = `Testing · ${next.count} committed${next.firstFailure === undefined ? "" : ` · First failure #${next.firstFailure + 1}`}`;
 					return result;
@@ -348,10 +471,28 @@ export function inspectionPanel(
 				revision = undefined;
 				status.textContent =
 					"Test interrupted or recording unavailable. Results cover committed frames only. Reopen History to inspect them.";
-			} else
-				status.textContent =
-					"Test recording open. Results cover committed frames only.";
+			} else {
+				const recording = deck.recording;
+				if (!recording?.complete || recording.count !== frames.length) {
+					status.textContent =
+						"Live verdict comparison unavailable: the committed log does not cover a complete recording.";
+					return;
+				}
+				setEvidence({
+					log: liveVerdicts(session.text, recording.started, frames),
+					fromFile: false,
+				});
+				await scan(test, "live");
+			}
 		});
 	refresh();
-	return update;
+	return {
+		update,
+		snapshot: () => (test ? text : undefined),
+		restore(json: string) {
+			install(json);
+			refresh();
+		},
+		ready,
+	};
 }

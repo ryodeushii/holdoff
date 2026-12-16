@@ -1420,6 +1420,22 @@ dialog {
 	border: 1px solid #49453e;
 	border-radius: 12px;
 }
+#experiment-dialog fieldset {
+	display: grid;
+	gap: 8px;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	padding: 12px;
+}
+:where(#experiment-dialog) label:not([hidden]) {
+	display: flex;
+	gap: 8px;
+	align-items: baseline;
+}
+#experiment-dialog legend {
+	color: var(--muted);
+	padding-inline: 4px;
+}
 #envelope-editor {
 	width: min(96vw, 640px);
 	padding: clamp(10px, 3vw, 24px);
