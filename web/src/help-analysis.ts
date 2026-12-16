@@ -146,6 +146,24 @@ const analysisTargets: Record<string, string> = {
 		"Export matching events to CSV. With a selection, include events that overlap it even if they extend beyond it or are outside the current view.",
 	".spi-guide > summary":
 		"Check signal assignments and the estimated clock rate, sampling edge and samples per bit. This evidence does not set the SPI mode or change any settings.",
+	".can-panel summary":
+		"Group Classic CAN data frames in this record by ID and format. The timeline filters below do not change the groups.",
+	".can-detect":
+		"Try common rates against the selected trace. Apply a rate only if complete CRC-valid frames support one candidate. This changes software decoding only.",
+	"[name=can-id]":
+		"Enter an 11-bit or 29-bit hexadecimal identifier, with or without 0x. Blank matches any ID.",
+	"[name=can-format]":
+		"Distinguish standard 11-bit and extended 29-bit identifiers even when their numeric values match.",
+	"[name=can-byte]":
+		"Find one hexadecimal payload byte (00–FF). Select a position to restrict the match.",
+	"[name=can-index]":
+		"The first payload byte is index 0. Leave Any to match the byte anywhere in the data.",
+	"[name=can-fault]":
+		"Restrict the timeline to a specific decoder fault. A bad CRC can also mean the rate or threshold is wrong.",
+	"[name=can-limit]":
+		"Flag intervals longer than this many microseconds between consecutive valid frames of one ID. Nothing is inferred across gaps.",
+	".can-groups button":
+		"Filter the timeline to this ID and locate the frame on the waveform.",
 	".spi-clock":
 		"Estimates clock rate from recurring edge intervals in the visible range, omitting pauses and other rates. Sparse sampling makes the estimate less reliable.",
 	".signal-fft-summary":
@@ -169,11 +187,11 @@ const analysisTargets: Record<string, string> = {
 	".signal-harmonics button":
 		"Export harmonic estimates for the current FFT gate, with frequencies, peak amplitudes and levels relative to H1.",
 	".signal-results > button[data-event]":
-		"Select this event's time range in the waveform. UART, I²C and SPI byte rows can also show the samples used to decode their bits.",
+		"Select this event on the waveform. Inspect sampled bits for UART, I²C, SPI and Classic CAN.",
 	".signal-bits h3":
 		"Inspect how this byte was decoded. Each row lists the sample time and the measured values used to decide its logic levels.",
 	".signal-bits .signal-inspection-summary":
-		"Shows the threshold and bit timing used for this byte. UART reads near bit centers; I²C and SPI use clock edges.",
+		"Shows the threshold and bit timing. Classic CAN samples at 75% of each nominal bit, UART near the center, I²C and SPI at clock edges.",
 	".signal-bits button[data-sample]":
 		"Select the exact sample in the waveform that the decoder used for this bit decision.",
 	".signal-back":

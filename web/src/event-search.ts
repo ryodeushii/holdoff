@@ -11,7 +11,7 @@ import {
 } from "./events.ts";
 import { MiB } from "./history.ts";
 import type { playback } from "./playback.ts";
-import { physicalChannels, uartUndersampled } from "./protocol-events.ts";
+import { physicalChannels, protocolSamplingIssue } from "./protocol-events.ts";
 import type { Frame } from "./record.ts";
 import { transientPanel } from "./transient-panel.ts";
 import { selectInterval } from "./workspace.ts";
@@ -20,6 +20,7 @@ export function eventSearch(
 	deck: ReturnType<typeof playback>,
 	arm: (condition: Condition, plan?: CapturePlan) => void,
 	frameBytes: () => number,
+	liveSampleUs: () => number,
 ) {
 	const query = node("#event-query"),
 		result = node("#event-result");
@@ -103,12 +104,11 @@ export function eventSearch(
 				try {
 					validateCondition(condition, frame.channels);
 					previous.disabled = next.disabled = false;
-					if (
+					const issue =
 						condition.kind === "protocol" &&
-						uartUndersampled(condition, frame.us)
-					)
-						description.textContent +=
-							" · This capture has fewer than four samples per UART bit.";
+						protocolSamplingIssue(condition, frame.us);
+					if (issue)
+						description.textContent += ` · This capture is too slow. ${issue}`;
 				} catch {
 					description.textContent += " · Inputs missing from this capture.";
 				}
@@ -116,7 +116,13 @@ export function eventSearch(
 			if (available && !busy) {
 				try {
 					validateCondition(condition, live);
-					run.disabled = false;
+					const issue =
+						condition.kind === "protocol" &&
+						condition.protocol === "can" &&
+						protocolSamplingIssue(condition, liveSampleUs());
+					run.disabled = !!issue;
+					if (issue)
+						description.textContent += ` · Live sample rate is too low. ${issue} Capture faster or choose a lower bit rate.`;
 				} catch {
 					description.textContent += " · Enable these inputs to arm.";
 				}
@@ -163,9 +169,19 @@ export function eventSearch(
 		const id = ++request;
 		searching = true;
 		let wrap: Match | undefined;
+		let undersampled = 0;
 		try {
 			const found = await deck.find(
 				(candidate, first) => {
+					if (
+						c.kind === "protocol" &&
+						c.protocol === "can" &&
+						candidate.channels.includes(c.input) &&
+						protocolSamplingIssue(c, candidate.us)
+					) {
+						undersampled++;
+						return undefined;
+					}
 					const from = first ? last?.start : undefined;
 					const limit =
 						backwards || from !== undefined ? candidate.values[0].length : 1;
@@ -185,7 +201,12 @@ export function eventSearch(
 			if (id !== request || found === null) return;
 			if (found) show(found.result, c, found.frame, "History match");
 			else if (wrap && frame) show(wrap, c, frame, "Wrapped");
-			else result.textContent = "No match in retained samples.";
+			else
+				result.textContent = undersampled
+					? "No match in eligible captures."
+					: "No match in retained samples.";
+			if (undersampled)
+				result.textContent += ` · Skipped ${undersampled} ${undersampled === 1 ? "capture" : "captures"} with too few samples per CAN bit.`;
 		} catch (error) {
 			if (id === request)
 				result.textContent =

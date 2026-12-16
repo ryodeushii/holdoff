@@ -163,6 +163,7 @@
 			<option value="uart">UART</option>
 			<option value="spi">SPI</option>
 			<option value="i2c">I²C</option>
+			<option value="can">Classic CAN</option>
 		</select>
 	</label>
 	<label data-event-for="uart" hidden>
@@ -179,6 +180,38 @@
 			<option value="address-nack">Address NACK</option>
 			<option value="data-nack">Data NACK (write)</option>
 		</select>
+	</label>
+	<label data-event-for="can" hidden>
+		Match
+		<select id="event-protocol-can-fault">
+			<option value="">Frame filters</option>
+			<option value="any">Any fault</option>
+			<option value="crc">CRC error</option>
+			<option value="stuff">Stuffing error</option>
+			<option value="form">Form error</option>
+			<option value="no-ack">No ACK</option>
+			<option value="unsupported">Unsupported frame</option>
+		</select>
+	</label>
+	<label data-event-for="can-filter" hidden>
+		ID format
+		<select id="event-protocol-can-format">
+			<option value="">Either format</option>
+			<option value="standard">Standard (11 bit)</option>
+			<option value="extended">Extended (29 bit)</option>
+		</select>
+	</label>
+	<label data-event-for="can-filter" hidden>
+		ID (hex, optional)
+		<input id="event-protocol-can-id" type="text" spellcheck="false" autocomplete="off" />
+	</label>
+	<label data-event-for="can-filter" hidden>
+		Payload byte (hex, optional)
+		<input id="event-protocol-can-byte" type="text" spellcheck="false" autocomplete="off" />
+	</label>
+	<label data-event-for="can-filter" hidden>
+		Byte index (0–7, optional)
+		<input id="event-protocol-can-index" type="number" step="1" min="0" max="7" />
 	</label>
 	<label data-event-for="protocol-byte" hidden>
 		Exact byte (hex)
@@ -199,6 +232,17 @@
 	<label data-event-for="uart" hidden>
 		Baud rate
 		<input id="event-protocol-baud" type="number" step="any" min="1" value="115200" />
+	</label>
+	<label data-event-for="can" hidden>
+		Bit rate (bit/s)
+		<input id="event-protocol-can-bitrate" type="number" step="any" min="1" value="500000" />
+	</label>
+	<label data-event-for="can" hidden>
+		Dominant level
+		<select id="event-protocol-can-polarity">
+			<option value="low">Low</option>
+			<option value="high">High</option>
+		</select>
 	</label>
 	<label data-event-for="spi" hidden>
 		Match on
@@ -246,6 +290,12 @@
 	</p>
 	<p class="event-editor-hint" data-event-for="uart" hidden>
 		Use non-inverted 8N1 with at least four samples per bit.
+	</p>
+	<p class="event-editor-hint" data-event-for="can" hidden>
+		Classic CAN needs at least eight samples per bit. CAN FD payloads are not decoded.
+	</p>
+	<p class="event-editor-hint" data-event-for="can-filter" hidden>
+		Leave the index blank to match the byte anywhere in the payload. Filtering by ID or payload excludes faults. Leave all filters blank to include them.
 	</p>
 	<p class="event-editor-hint" data-event-for="spi" hidden>
 		Assign CS to establish byte alignment. Without CS, decoding starts at the first qualifying clock edge after a gap or record boundary.

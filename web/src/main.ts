@@ -38,6 +38,7 @@ import { referencePicker } from "./reference-picker.ts";
 import {
 	captureLayout,
 	defaults,
+	intervalUs,
 	ranges,
 	type Settings,
 	validate,
@@ -97,6 +98,7 @@ const search = eventSearch(
 	deck,
 	(condition, plan) => void start("run", { condition, plan }),
 	() => captureLayout(settings).bytes,
+	() => intervalUs(settings),
 );
 const updateTests = inspectionPanel(
 	node('#lab [data-lab="audit"]'),

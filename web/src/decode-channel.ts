@@ -2,11 +2,13 @@ import { type Decoded, decodeI2c, decodeSpi, decodeUart } from "./decode.ts";
 import type { DecoderView } from "./decoder-view.ts";
 import {
 	type BitInspection,
+	CAN_MIN_SAMPLES_PER_BIT,
 	decodeCan,
 	decodeLin,
 	decodeManchester,
 	decodeOneWire,
 	decodePwm,
+	inspectCan,
 	inspectI2c,
 	inspectSpi,
 	inspectUart,
@@ -168,7 +170,8 @@ export function decodeChannel(
 	}
 
 	const period = 1e6 / numeric(settings.rate) / us;
-	if (!Number.isFinite(period) || period < 8)
+	const minPeriod = mode === "can" ? CAN_MIN_SAMPLES_PER_BIT : 8;
+	if (!Number.isFinite(period) || period < minPeriod)
 		return unavailable(
 			info,
 			"Enter a positive bit rate with at least eight samples per bit.",
@@ -194,18 +197,15 @@ export function decodeChannel(
 				),
 			};
 		}
-		case "can":
+		case "can": {
+			const dominantHigh = settings.dominant === "high";
 			return {
 				info: "Classic CAN · single input · no CAN FD",
-				rows: decodeCan(
-					signal,
-					0,
-					end,
-					level,
-					period,
-					settings.dominant === "high",
-				),
+				rows: decodeCan(signal, 0, end, level, period, dominantHigh),
+				hint: "Choose a CAN frame to inspect its samples.",
+				inspect: (row) => inspectCan(signal, row, level, period, dominantHigh),
 			};
+		}
 		case "manchester":
 			return {
 				info: "Manchester · mid-bit transitions",

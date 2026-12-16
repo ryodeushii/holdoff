@@ -11,6 +11,8 @@ import {
 	matches,
 	validateCondition,
 } from "../src/events.ts";
+import { protocolSamplingIssue } from "../src/protocol-events.ts";
+import { canFixture } from "./fixture-can.mjs";
 
 const frame = (...signals) => ({
 	channels: signals.map(([channel]) => channel),
@@ -268,5 +270,92 @@ test("UART break requires more than one 8N1 frame of continuous observed low", (
 			.filter((row) => matchesDecoded(row, 1, "uart break"))
 			.map(({ start, end }) => span(start, end)),
 		[span(first, first + 52), span(last, rx.length)],
+	);
+});
+
+const can = {
+	kind: "protocol",
+	protocol: "can",
+	input: 3,
+	bitrate: 100_000,
+	threshold: 0.5,
+	dominantHigh: false,
+};
+
+test("Classic CAN conditions distinguish standard IDs, extended IDs, payload positions and faults", () => {
+	const input = frame([
+		3,
+		canFixture([
+			{ id: 0x123, data: [0x00, 0xa5] },
+			{ id: 0x123, extended: true, data: [0xa5, 0x00] },
+			{ id: 0x123, data: [0x00, 0xa5], fault: "crc" },
+			{ id: 0x321, data: [0xa5], fault: "no-ack" },
+		]),
+	]);
+	const hits = matches(input, can);
+	assert.equal(hits.length, 4);
+	const [standard, extended, crc, noAck] = hits;
+	assert.match(standard.detail, /Standard ID 0x123.*A5/i);
+	assert.match(extended.detail, /Extended ID 0x0*123/i);
+	assert.deepEqual(matches(input, { ...can, id: 0x123, extended: false }), [
+		standard,
+	]);
+	assert.deepEqual(matches(input, { ...can, byte: 0xa5, index: 0 }), [
+		extended,
+	]);
+	assert.deepEqual(matches(input, { ...can, byte: 0xa5 }), [
+		standard,
+		extended,
+	]);
+	assert.deepEqual(matches(input, { ...can, fault: "any" }), [crc, noAck]);
+	assert.deepEqual(matches(input, { ...can, fault: "no-ack" }, 1), [noAck]);
+	assert.match(crc.detail, /CRC error/i);
+	assert.match(noAck.detail, /no ACK/i);
+});
+
+test("Classic CAN conditions require an enabled physical input, valid filters and enough samples per bit", () => {
+	const samples = canFixture([{ id: 0x7ff, data: [0x00] }], 8);
+	const input = frame([3, samples]);
+	const valid = {
+		...can,
+		bitrate: 125_000,
+		id: 0x7ff,
+		extended: false,
+		byte: 0,
+		index: 0,
+	};
+	validateCondition(valid, [3]);
+	assert.match(
+		describeCondition(valid),
+		/Classic CAN.*0x7FF.*byte.*CH3.*125000/i,
+	);
+	assert.equal(matches(input, valid)[0].start, 96);
+	assert.equal(protocolSamplingIssue(valid, input.us), undefined);
+	assert.match(
+		protocolSamplingIssue(valid, 1.01),
+		/at least 8 samples per bit/,
+	);
+	assert.deepEqual(matches({ ...input, us: 1.01 }, valid), []);
+	const inverted = frame([3, samples.map((value) => 1 - value)]);
+	assert.deepEqual(
+		matches(inverted, { ...valid, dominantHigh: true }),
+		matches(input, valid),
+	);
+	assert.deepEqual(matches(frame([1, samples]), valid), []);
+	assert.throws(() => validateCondition(valid, [1]), /CH3/);
+	assert.throws(
+		() => validateCondition({ ...valid, bitrate: 0 }, [3]),
+		/bit rate/i,
+	);
+	assert.throws(() => validateCondition({ ...valid, id: 0x800 }, [3]), /ID/);
+	assert.throws(
+		() => validateCondition({ ...valid, extended: true, id: 0x20000000 }, [3]),
+		/ID/,
+	);
+	assert.throws(() => validateCondition({ ...valid, byte: 256 }, [3]), /byte/i);
+	assert.throws(() => validateCondition({ ...valid, index: 8 }, [3]), /index/i);
+	assert.throws(
+		() => validateCondition({ ...valid, byte: undefined }, [3]),
+		/value/i,
 	);
 });

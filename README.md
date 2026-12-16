@@ -274,6 +274,14 @@ In **Analyze**, choose a protocol and set up decoder A. **+ Decoder B** copies A
 - Select an event to mark its waveform interval. In the other direction, select a waveform interval and choose **Find selection**. For UART, I²C and SPI bytes, choose a sample time to inspect a bit, then **Back to event** to return without changing the selected sample.
 - CSV covers matching events across all pages. When a range is selected, it includes only overlapping events, preserving original record times and marking cut boundaries. With two decoders it also includes the slot and protocol. A record boundary or missing samples cannot complete a transaction.
 
+### Classic CAN traffic
+
+Choose **Analyze → Classic CAN**, select the input, threshold and dominant polarity. Use **Detect bit rate** to try 10, 20, 50, 100, 125, 250, 500, 800 and 1000 kbit/s. A unique candidate needs a complete CRC-valid frame and at least eight samples per bit. A missing ACK does not invalidate rate evidence. If detection fails, check the trace or enter a rate manually.
+
+Open **CAN traffic** to group valid data frames by decoder, ID and format. The latest payload highlights changes from the previous observation. A dash marks a removed byte. Set **Max interval (µs)** to flag late returns and select their timestamps to inspect them. Faults and sample gaps break comparisons. Silence after the last frame cannot prove a message was lost.
+
+Filter by hexadecimal ID, identifier width, hexadecimal data byte, zero-based byte index or fault. Select a frame to inspect the sampled bits and jump to a decision on the waveform. Use **Events → Protocol byte or fault → Classic CAN** for software matches in captured history or during acquisition. Enter the bit rate there separately. This does not provide a hardware bus trigger or cover time between records.
+
 ### Workstation controls
 
 Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. Compare overlays lanes and plots the first two inputs against each other. Analyze uses visible samples for spectrum analysis or software decoding. Configure thresholds and signal assignments, then select a decoded event to measure its interval. Check sample density before interpreting results.

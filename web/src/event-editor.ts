@@ -1,4 +1,5 @@
 import "./event-editor.css";
+import type { CanMatch } from "./can-match.ts";
 import editor from "./event-editor.html?raw";
 import type { Condition } from "./events.ts";
 import { physicalChannels } from "./protocol-events.ts";
@@ -26,6 +27,7 @@ export function eventEditor(
 	const protocol = field<HTMLSelectElement>("protocol");
 	const uartMatch = field<HTMLSelectElement>("protocol-uart-match");
 	const i2cMatch = field<HTMLSelectElement>("protocol-i2c-match");
+	const canFault = field<HTMLSelectElement>("protocol-can-fault");
 	const protocolFirst = field<HTMLSelectElement>("protocol-first");
 	const protocolSecond = field<HTMLSelectElement>("protocol-second");
 	const protocolCs = field<HTMLSelectElement>("protocol-cs");
@@ -52,14 +54,18 @@ export function eventEditor(
 		if (mode === "settling") visible.push(estimate.value);
 		if (mode === "protocol") {
 			detail = protocol.value;
-			const match =
-				detail === "uart"
-					? uartMatch.value
-					: detail === "i2c"
-						? i2cMatch.value
-						: "byte";
-			if (match === "byte") visible.push("protocol-byte", `${detail}-byte`);
-			else visible.push(match);
+			if (detail === "can") {
+				if (!canFault.value) visible.push("can-filter");
+			} else {
+				const match =
+					detail === "uart"
+						? uartMatch.value
+						: detail === "i2c"
+							? i2cMatch.value
+							: "byte";
+				if (match === "byte") visible.push("protocol-byte", `${detail}-byte`);
+				else visible.push(match);
+			}
 		}
 		visible.push(detail);
 		for (const { label, modes } of groups)
@@ -67,11 +73,13 @@ export function eventEditor(
 		channelLabel.textContent =
 			mode === "logic" || mode === "sequence" ? "First input" : "Input";
 		firstRole.textContent =
-			detail === "uart"
-				? "RX input"
-				: detail === "spi"
-					? "SCLK input"
-					: "SCL input";
+			detail === "can"
+				? "CAN input"
+				: detail === "uart"
+					? "RX input"
+					: detail === "spi"
+						? "SCLK input"
+						: "SCL input";
 		secondRole.textContent = detail === "spi" ? "Data input" : "SDA input";
 		csPolarity.disabled = !protocolCs.value;
 	}
@@ -81,6 +89,14 @@ export function eventEditor(
 	}
 	function number(id: string) {
 		return field<HTMLInputElement>(id).valueAsNumber;
+	}
+	function readHex(id: string, digits: 2 | 8) {
+		const text = field<HTMLInputElement>(id).value.trim();
+		if (!text) return undefined;
+		const match = /^(?:0x)?([0-9a-f]+)$/i.exec(text);
+		return match && match[1].length <= digits
+			? Number.parseInt(match[1], 16)
+			: NaN;
 	}
 	function edge(input: Channel, second = false) {
 		return {
@@ -208,19 +224,37 @@ export function eventEditor(
 					durationUs: number("timeout-us"),
 				};
 			case "protocol": {
-				function byte() {
-					const text = field<HTMLInputElement>("protocol-byte").value.trim();
-					return /^(?:0x)?[0-9a-f]{1,2}$/i.test(text)
-						? Number.parseInt(text, 16)
-						: NaN;
-				}
+				const byte = () => readHex("protocol-byte", 2) ?? NaN;
 				const first = Number(protocolFirst.value) as Channel;
 				const second = Number(protocolSecond.value) as Channel;
 				const common = {
 					kind: "protocol" as const,
 					threshold: number("protocol-threshold"),
 				};
-				switch (choice<"uart" | "spi" | "i2c">("protocol")) {
+				switch (choice<"uart" | "spi" | "i2c" | "can">("protocol")) {
+					case "can": {
+						const wiring = {
+							...common,
+							protocol: "can" as const,
+							input: first,
+							bitrate: number("protocol-can-bitrate"),
+							dominantHigh: choice("protocol-can-polarity") === "high",
+						};
+						const fault = canFault.value as CanMatch["fault"] | "";
+						if (fault) return { ...wiring, fault };
+						const format = choice("protocol-can-format");
+						const index = field<HTMLInputElement>("protocol-can-index");
+						return {
+							...wiring,
+							extended: format ? format === "extended" : undefined,
+							id: readHex("protocol-can-id", 8),
+							byte: readHex("protocol-can-byte", 2),
+							index:
+								index.value || index.validity.badInput
+									? index.valueAsNumber
+									: undefined,
+						};
+					}
 					case "uart": {
 						const wiring = {
 							...common,
@@ -314,6 +348,7 @@ export function eventEditor(
 			event.target === protocol ||
 			event.target === uartMatch ||
 			event.target === i2cMatch ||
+			event.target === canFault ||
 			event.target === protocolCs
 		)
 			refresh();

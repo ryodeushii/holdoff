@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { after, test } from "node:test";
+import { estimateCanRate } from "../src/can-traffic.ts";
 import { decodeI2c, decodeSpi, decodeUart } from "../src/decode.ts";
 import { decodeCan } from "../src/protocol.ts";
 
@@ -202,13 +203,25 @@ for (const { suffix, sha256, sof, end, frame } of [
 			samplerate / 125000,
 			false,
 		);
-		assert.deepEqual(rows, [
-			{
-				start: sof - offset,
-				end: end - offset,
-				kind: "CAN classic",
-				detail: `${frame} · CRC OK · ACK`,
-			},
-		]);
+		assert.equal(
+			estimateCanRate(line, 1e6 / samplerate, 0.5, false)?.rate,
+			125000,
+		);
+		assert.deepEqual(
+			rows.map(({ can, ...row }) => row),
+			[
+				{
+					start: sof - offset,
+					end: end - offset,
+					kind: "CAN classic",
+					detail: `${frame} · CRC OK · ACK`,
+				},
+			],
+		);
+		assert.equal(
+			rows[0].can.id,
+			frame.startsWith("Standard") ? 0x222 : 0x11223344,
+		);
+		assert.deepEqual(rows[0].can.faults, []);
 	});
 }

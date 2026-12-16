@@ -52,6 +52,9 @@ export function validDecoder(value: DecoderView) {
 			(validConfig(value.second) && Object.keys(value.second).length === 2)) &&
 		(value.timeline === undefined ||
 			(validFilter(value.timeline) &&
+				(!value.timeline.can ||
+					value.mode === "can" ||
+					value.second?.mode === "can") &&
 				(value.timeline.source !== "B" || !!value.second) &&
 				(value.mode === "i2c" ||
 					value.second?.mode === "i2c" ||

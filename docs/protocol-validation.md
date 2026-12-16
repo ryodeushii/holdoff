@@ -19,6 +19,8 @@ Each digital probe maps to levels 0 and 1 without padding, resampling, or repair
 
 ## Findings and limits
 
+**Classic CAN traffic:** [the two Microchip checks](../web/tests/real-bus-captures.mjs) require automatic selection of 125 kbit/s as well as a matching manual decode. Synthetic fixtures cover changes, late returns, sampled bits, errors and software event matching. They do not qualify physical CAN acquisition or error-frame handling.
+
 The UART decoder previously dropped the last line feed in both archives. The stop-bit center is captured, but the nominal frame end lies beyond the final sample. The decoder now uses the observed stop decision and clips the row to the capture. A window that ends before the stop decision still cannot produce the byte. Observed gaps inside the frame still invalidate it.
 
 The selected SPI, I²C and Classic CAN captures did not require decoder changes. The separate [200 kS/s RTC capture][i2c-slow] starts with SDA already low and includes simultaneous sampled changes of SCL and SDA. Sigrok can seed the initial pins as high for this trace. The workstation does not infer a START before the first sample or guess the order of unresolved edges. The 500 kS/s check includes an observed START and ordered edges.

@@ -20,6 +20,23 @@ Design for a person with one hand on a probe. Keep the waveform central, make ro
 
 Keep acquisition, analysis and display code separate. [Experiment setups](README.md#experiment-setups) preserve the acquisition, generator and sweep drafts without arming hardware. [PC817 regression tests](web/tests/pc817.test.mjs) exercise twelve recorded ADC frames. The [automated bench check](docs/hardware.md#automated-pc817-sweep) reproduced the logic and optional-limit verdicts at all twelve frequencies.
 
+### Ordered software work without additional equipment
+
+Work in this order. A software match is not a hardware trigger. Preserve original samples, label exclusions and test each workflow in shared Chrome with offline replay before bench qualification.
+
+1. **Protocol analysis, starting with Classic CAN.** Estimate likely bit rates from captured traffic and validate against complete frames. Group standard and extended IDs separately, highlight changed payload bytes and report observed intervals. Flag late or missing expected messages only inside uninterrupted observations. Search by ID, payload and fault in Analyze, history and live software matching. Link frame errors and sampled bits to the waveform. Use public bus captures and deterministic faulty fixtures. Do not imply CAN FD support.
+2. **Advanced triggering.** Extend two-event sequences to ordered chains, compound conditions and configurable holdoff. Test exact boundaries, reversed events, timeouts and gaps. Explain what armed, what matched and why.
+3. **Fault detection.** Generate arbitrary tolerance envelopes from reference traces, allow edits, and combine them with additional pass/fail conditions. Retain the first violation and distinguish incomplete coverage from a pass.
+4. **Measurements.** Expand independent gates beyond period, duty and RMS. Support derived traces with correct units and separate raw, processed, per-cycle and per-frame statistics. Link anomalous results to their samples.
+5. **Signal processing.** Extend digital filters, spectral measurements and noise characterization. Report bandwidth, window, sample coverage and units. Check against known synthetic tones, noise and gaps.
+6. **Automation.** Package acquisition settings, analysis definitions and acceptance criteria as reusable experiments. Compare replay and live outcomes. Import must never arm acquisition or start output.
+7. **Recording reliability.** Exercise quota exhaustion, slow destinations, suspension, interruption and recovery. Verify durable frames, gap reporting, memory bounds and useful failure messages.
+8. **Daily interaction.** Check keyboard-only operation, touch and small screens, tool discovery and contextual help. Stress the live layout with changing values, panels and selections; prevent trace or control movement.
+
+**Available bench work:** measure acquisition throughput and memory, trigger behavior, four-input operation and live display stability. Recheck CH3 loopback frequency and voltage ranges only after explicit approval to enable output. Replay public protocol captures separately from analog qualification.
+
+**Deferred:** independent gain and time calibration, matched-cable skew, a characterized filter, known generator loads and independent shutdown observation, physical video and bus qualification require equipment or fixtures. Keep native application work and deployment out of scope until separately authorized.
+
 ### Release checks
 
 - [Live input changes](docs/hardware.md#live-channel-changes-while-armed) were verified with the scope waiting for a trigger. [Normal diagnostics](README.md#acquisition-controls) distinguish the last observed range from the current request.

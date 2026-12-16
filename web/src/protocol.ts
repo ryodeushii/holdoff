@@ -37,7 +37,8 @@ function* edges(
 	}
 }
 
-type SignalRole = "RX" | "SCL" | "SDA" | "SCLK" | "MOSI" | "MISO" | "CS";
+type SignalRole =
+	"RX" | "SCL" | "SDA" | "SCLK" | "MOSI" | "MISO" | "CS" | "CAN";
 type BitSignal = [role: SignalRole, samples: Float64Array];
 
 interface BitDecision {
@@ -634,6 +635,181 @@ export function decodeLin(
 	return rows;
 }
 
+export const CAN_MIN_SAMPLES_PER_BIT = 8;
+
+export type CanFault = "crc" | "stuff" | "form" | "no-ack" | "unsupported";
+
+export type CanFrame = {
+	id?: number;
+	extended?: boolean;
+	remote?: boolean;
+	dlc?: number;
+	data: number[];
+	faults: CanFault[];
+	run: number;
+};
+
+function canSampler(
+	samples: Float64Array,
+	threshold: number,
+	dominantHigh: boolean,
+) {
+	const dominant = Number(dominantHigh);
+	return (at: number) => logic(samples, at, threshold) ^ dominant;
+}
+
+function readCanFrame(
+	bitAt: (at: number) => number,
+	sof: number,
+	end: number,
+	period: number,
+	run: number,
+	observe?: (label: string, index: number, bitNumber?: number) => void,
+): Decoded | undefined {
+	let boundary = sof;
+	let scan = sof + 1;
+	let sample = sof;
+	let rawPrevious = 0;
+	let previous = -1;
+	let streak = 0;
+	let crc = 0;
+	const can: CanFrame = { data: [], faults: [], run };
+	const finish = (detail: string): Decoded => ({
+		start: sof,
+		end: Math.round(boundary),
+		kind: "CAN classic",
+		detail,
+		can,
+	});
+	const raw = () => {
+		// Resynchronize near a nominal boundary on a recessive-to-dominant edge.
+		const tolerance = period / 4;
+		while (scan < end && scan <= boundary + tolerance) {
+			const current = bitAt(scan);
+			if (rawPrevious && !current && Math.abs(scan - boundary) <= tolerance)
+				boundary = scan;
+			rawPrevious = current;
+			++scan;
+		}
+		if (Math.round(boundary + period) > end) return -1;
+		sample = Math.floor(boundary + 0.75 * period);
+		boundary += period;
+		return bitAt(sample);
+	};
+	const stuff = () => {
+		if (streak !== 5) return true;
+		const bit = raw();
+		if (bit < 0) return false;
+		if (bit === previous) {
+			can.faults.push("stuff");
+			observe?.("Stuff error", sample);
+			return false;
+		}
+		observe?.("Stuff bit", sample);
+		previous = bit;
+		streak = 1;
+		return true;
+	};
+	const field = (label: string, count = 1, feed = true) => {
+		let value = 0;
+		for (let i = count - 1; i >= 0; --i) {
+			if (!stuff()) return -1;
+			const bit = raw();
+			if (bit < 0) return -1;
+			observe?.(label, sample, count === 1 ? undefined : i);
+			streak = bit === previous ? streak + 1 : 1;
+			previous = bit;
+			value = (value << 1) | bit;
+			if (feed) {
+				const feedback = (crc >> 14) ^ bit;
+				crc = ((crc << 1) & 0x7fff) ^ (feedback ? 0x4599 : 0);
+			}
+		}
+		return value;
+	};
+	const tail = (label: string, bitNumber?: number) => {
+		const bit = raw();
+		if (bit >= 0) observe?.(label, sample, bitNumber);
+		return bit;
+	};
+	let detail = "";
+	const incomplete = () =>
+		can.faults.length
+			? finish(detail ? `${detail} · stuffing error` : "stuffing error")
+			: undefined;
+
+	if (field("SOF") !== 0) return;
+	const base = field("ID A", 11);
+	if (base < 0) return incomplete();
+	const rtrOrSrr = field("RTR/SRR");
+	if (rtrOrSrr < 0) return incomplete();
+	const ide = field("IDE");
+	if (ide < 0) return incomplete();
+	can.extended = ide === 1;
+	let reserved = 0;
+	if (can.extended) {
+		const extension = field("ID B", 18);
+		if (extension < 0) return incomplete();
+		can.id = (base << 18) | extension;
+		reserved = rtrOrSrr ^ 1; // Extended SRR must be recessive.
+		const rtr = field("RTR");
+		if (rtr < 0) return incomplete();
+		can.remote = rtr === 1;
+	} else {
+		can.id = base;
+		can.remote = rtrOrSrr === 1;
+	}
+	const fdf = field(can.extended ? "r1" : "r0");
+	if (fdf < 0) return incomplete();
+	if (fdf === 1) {
+		can.faults.push("unsupported");
+		return finish(
+			"CAN FD or invalid reserved bit; only classic frames are decoded",
+		);
+	}
+	if (can.extended) {
+		const r0 = field("r0");
+		if (r0 < 0) return incomplete();
+		reserved |= r0;
+	}
+	const dlc = field("DLC", 4);
+	if (dlc < 0) return incomplete();
+	can.dlc = dlc;
+
+	detail = `${can.extended ? "Extended" : "Standard"} ID ${hex(can.id, can.extended ? 8 : 3)} · DLC ${dlc}`;
+	if (can.remote) detail += " · remote request";
+	else {
+		if (dlc) detail += " ·";
+		for (let i = 0; i < Math.min(8, dlc); ++i) {
+			const byte = field(observe ? `Data ${i}` : "", 8);
+			if (byte < 0) return incomplete();
+			can.data.push(byte);
+			detail += ` ${hex(byte)}`;
+		}
+	}
+	const received = field("CRC", 15, false);
+	if (received < 0 || !stuff()) return incomplete();
+
+	let form = reserved === 0;
+	const delimiter = tail("CRC delimiter");
+	const ack = tail("ACK");
+	const ackDelimiter = tail("ACK delimiter");
+	if (ackDelimiter < 0) return;
+	form &&= delimiter === 1 && ackDelimiter === 1;
+	for (let i = 6; i >= 0; --i) {
+		const bit = tail("EOF", i);
+		if (bit < 0) return;
+		form &&= bit === 1;
+	}
+	const crcOk = received === crc;
+	if (!crcOk) can.faults.push("crc");
+	if (ack) can.faults.push("no-ack");
+	if (!form) can.faults.push("form");
+	return finish(
+		`${detail} · CRC ${crcOk ? "OK" : "error"} · ${ack ? "no ACK" : "ACK"}${form ? "" : " · form error"}`,
+	);
+}
+
 export function decodeCan(
 	samples: Float64Array,
 	start: number,
@@ -644,144 +820,61 @@ export function decodeCan(
 	maxRows = Infinity,
 ): Decoded[] {
 	const rows: Decoded[] = [];
-	if (!Number.isFinite(period) || period < 8) return rows;
+	if (!Number.isFinite(period) || period < CAN_MIN_SAMPLES_PER_BIT) return rows;
+	const bitAt = canSampler(samples, threshold, dominantHigh);
+	const dominant = Number(dominantHigh);
 	for (const run of finiteRuns(samples, start, end)) {
-		const bitAt = (at: number) =>
-			logic(samples, at, threshold) ^ Number(dominantHigh);
 		let idleStart = run.start;
 		let consumed = run.start;
 		for (const edge of edges(samples, run.start, run.end, threshold)) {
 			if (rows.length >= maxRows) return rows;
-			if ((edge.bit ^ Number(dominantHigh)) === 1) {
+			if (edge.bit !== dominant) {
 				idleStart = edge.at;
 				continue;
 			}
 			if (edge.at < consumed || edge.at - idleStart < 11 * period - 1) continue;
-			const sof = edge.at;
-			let boundary = sof;
-			let scan = sof + 1;
-			let rawPrevious = 0;
-			let previous = -1;
-			let streak = 0;
-			let crc = 0;
-			let failure = "";
-			const report = (detail: string) => {
-				consumed = Math.min(run.end, Math.round(boundary));
-				rows.push({ start: sof, end: consumed, kind: "CAN classic", detail });
-			};
-			const raw = () => {
-				// Modest edge resynchronization around the nominal boundary;
-				// don't chase glitches or assume a transition in every cell.
-				const tolerance = period / 4;
-				while (scan < run.end && scan <= boundary + tolerance) {
-					const current = bitAt(scan);
-					if (rawPrevious && !current && Math.abs(scan - boundary) <= tolerance)
-						boundary = scan;
-					rawPrevious = current;
-					++scan;
-				}
-				if (Math.round(boundary + period) > run.end) return -1;
-				const bit = bitAt(Math.floor(boundary + 0.75 * period));
-				boundary += period;
-				return bit;
-			};
-			const stuff = () => {
-				if (streak !== 5) return true;
-				const bit = raw();
-				if (bit < 0) return false;
-				if (bit === previous) {
-					failure = "stuffing error";
-					return false;
-				}
-				previous = bit;
-				streak = 1;
-				return true;
-			};
-			const field = (count: number, feed = true) => {
-				if (failure) return -1;
-				let value = 0;
-				for (let i = 0; i < count; ++i) {
-					if (!stuff()) return -1;
-					const bit = raw();
-					if (bit < 0) return -1;
-					streak = bit === previous ? streak + 1 : 1;
-					previous = bit;
-					value = (value << 1) | bit;
-					if (feed) {
-						const feedback = (crc >> 14) ^ bit;
-						crc = ((crc << 1) & 0x7fff) ^ (feedback ? 0x4599 : 0);
-					}
-				}
-				return value;
-			};
-			if (field(1) !== 0) continue;
-			let id = field(11);
-			let remote = field(1);
-			const extended = field(1);
-			let reserved = 0;
-			if (extended === 1) {
-				const extension = field(18);
-				if (extension < 0) {
-					if (failure) report(failure);
-					continue;
-				}
-				id = (id << 18) | extension;
-				reserved = remote ^ 1; // Extended SRR must be recessive.
-				remote = field(1);
-			}
-			const fdf = field(1);
-			if (fdf === 1) {
-				report(
-					"CAN FD or invalid reserved bit; only classic frames are decoded",
-				);
-				continue;
-			}
-			if (extended === 1) reserved |= field(1);
-			const dlc = field(4);
-			if (
-				dlc < 0 ||
-				id < 0 ||
-				remote < 0 ||
-				extended < 0 ||
-				reserved < 0 ||
-				fdf < 0
-			) {
-				if (failure) report(failure);
-				continue;
-			}
-			let detail = `${extended ? "Extended" : "Standard"} ID ${hex(id, extended ? 8 : 3)} · DLC ${dlc}`;
-			if (remote) detail += " · remote request";
-			else {
-				if (dlc) detail += " ·";
-				for (let i = 0; i < Math.min(8, dlc); ++i) {
-					const byte = field(8);
-					if (byte < 0) break;
-					detail += ` ${hex(byte)}`;
-				}
-			}
-			const received = field(15, false);
-			if (received < 0 || !stuff()) {
-				if (failure) report(`${detail} · ${failure}`);
-				continue;
-			}
-			let form = reserved === 0;
-			const delimiter = raw();
-			const ack = raw();
-			const ackDelimiter = raw();
-			if (ackDelimiter < 0) continue;
-			form &&= delimiter === 1 && ackDelimiter === 1;
-			let eof = 0;
-			for (let i = 0; i < 7; ++i) {
-				const bit = raw();
-				if (bit < 0) break;
-				form &&= bit === 1;
-				++eof;
-			}
-			if (eof !== 7) continue;
-			report(
-				`${detail} · CRC ${received === crc ? "OK" : "error"} · ${ack ? "no ACK" : "ACK"}${form ? "" : " · form error"}`,
-			);
+			const row = readCanFrame(bitAt, edge.at, run.end, period, run.start);
+			if (!row) continue;
+			rows.push(row);
+			consumed = row.end;
 		}
 	}
 	return rows;
+}
+
+export function inspectCan(
+	samples: Float64Array,
+	row: Decoded,
+	threshold: number,
+	period: number,
+	dominantHigh: boolean,
+): BitInspection | undefined {
+	const { can } = row;
+	if (
+		!can ||
+		!Number.isFinite(period) ||
+		period < CAN_MIN_SAMPLES_PER_BIT ||
+		!coversRange(samples, row.start, row.end)
+	)
+		return;
+	const bitAt = canSampler(samples, threshold, dominantHigh);
+	const bits: BitDecision[] = [];
+	const parsed = readCanFrame(
+		bitAt,
+		row.start,
+		row.end,
+		period,
+		can.run,
+		(label, index, bit) => {
+			if (label === "RTR/SRR" && can.extended !== undefined)
+				label = can.extended ? "SRR" : "RTR";
+			bits.push({
+				label: bit === undefined ? label : `${label} bit ${bit}`,
+				index,
+				readings: [{ value: samples[index], logic: bitAt(index) }],
+			});
+		},
+	);
+	if (parsed?.end !== row.end) return;
+	return { threshold, samplesPerBit: period, roles: ["CAN"], bits };
 }

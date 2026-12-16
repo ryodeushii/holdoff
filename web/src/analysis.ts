@@ -482,7 +482,27 @@ export function createAnalysis(
 		checksum,
 	};
 	let pending: DecoderView | undefined;
-	const pair = decoderPair(toolbar, mode, controls, filter, resetTimeline);
+	const pair = decoderPair(
+		toolbar,
+		mode,
+		controls,
+		filter,
+		resetTimeline,
+		(slot, start) =>
+			openEvent(
+				rows.findIndex((row) => row.slot === slot && row.start === start),
+				true,
+			),
+	);
+	pair.can.bindRate(
+		() => ({
+			signal: frame?.data[frame.labels.indexOf(wire.value)],
+			us: frame?.us ?? 0,
+			level: threshold.valueAsNumber,
+			high: dominant.value === "high",
+		}),
+		rate,
+	);
 	function decoder(visible: boolean): DecoderView | undefined {
 		if (pending) return { ...pending, visible };
 		return labels ? pair.snapshot(visible) : undefined;
@@ -715,13 +735,15 @@ export function createAnalysis(
 		if (!detail || !row || !frame || !channel) return;
 		const { us, labels } = frame;
 		const protocol = names[row.slot];
-		inspectionTitle.textContent = `${row.slot} · ${protocol}${row.kind === protocol ? "" : ` · ${row.kind}`} · ${row.detail}`;
+		inspectionTitle.textContent = `${row.slot} · ${protocol}${row.kind === protocol || row.can ? "" : ` · ${row.kind}`} · ${row.detail}`;
 		byteRange.title = `Select ${time(row.start * us)} to ${time(row.end * us)} in the waveform`;
 		byteRange.onclick = () => select(row.start, row.end);
 		const { threshold, samplesPerBit, edge, roles, bits } = detail;
 		const channels = roles.map((role) => {
 			const index = labels.indexOf(
-				channel.config.settings[role === "RX" ? "uart" : role.toLowerCase()],
+				channel.config.settings[
+					role === "RX" ? "uart" : role === "CAN" ? "wire" : role.toLowerCase()
+				],
 			);
 			return {
 				name: `${role} (${labels[index]})`,
@@ -732,11 +754,14 @@ export function createAnalysis(
 		const thresholdUnit = channels.every((channel) => channel.unit === unit)
 			? ` ${unit}`
 			: " in each channel's units";
-		inspectionSummary.textContent =
-			`Threshold ${number(threshold, 8)}${thresholdUnit} (at or above is 1) · ` +
-			(edge
-				? `${edge === "rising" ? "Rising" : "Falling"} ${roles[0] === "SCL" ? "SCL" : "SCLK"} edges · ≈${number(samplesPerBit)} samples/bit (mean edge interval)`
-				: `Center samples · ${number(samplesPerBit)} samples/bit (configured)`);
+		const can = channel.config.mode === "can";
+		byteRange.textContent = can ? "Select frame range" : "Select byte range";
+		inspectionSummary.textContent = can
+			? `Threshold ${number(threshold, 8)}${thresholdUnit} · Dominant ${channel.config.settings.dominant} = 0 · 75% sample point · ${number(samplesPerBit)} samples/bit`
+			: `Threshold ${number(threshold, 8)}${thresholdUnit} (at or above is 1) · ` +
+				(edge
+					? `${edge === "rising" ? "Rising" : "Falling"} ${roles[0] === "SCL" ? "SCL" : "SCLK"} edges · ≈${number(samplesPerBit)} samples/bit (mean edge interval)`
+					: `Center samples · ${number(samplesPerBit)} samples/bit (configured)`);
 		const header = (text: string) => {
 			const cell = document.createElement("th");
 			cell.scope = "col";
@@ -1043,6 +1068,11 @@ export function createAnalysis(
 		secondary = second ? decode(second, secondary) : undefined;
 		const left = primary.output,
 			right = secondary?.output;
+		pair.can.traffic(
+			first.mode === "can" ? left.rows : undefined,
+			second?.mode === "can" ? right?.rows : undefined,
+			us,
+		);
 		rows = valid
 			? timeline(left.rows, right?.rows ?? [], us, filter.value, fields)
 			: [];
@@ -1053,14 +1083,16 @@ export function createAnalysis(
 		status(
 			`${description} · Full record`,
 			!valid
-				? "Enter an I²C address from 0 to 1023, decimal or 0x hex."
+				? fields.can
+					? "Check CAN ID width, hex byte, position and positive interval. A position needs a byte."
+					: "Enter an I²C address from 0 to 1023, decimal or 0x hex."
 				: rows.length
 					? ""
 					: "No matching events in this record.",
 		);
 		inspectionHint.textContent = right
 			? left.inspect || right.inspect
-				? "Choose a UART, I²C or SPI byte to inspect the sampled bits."
+				? "Select a UART, I²C or SPI byte or a CAN frame to inspect the sampled bits."
 				: ""
 			: (left.hint ?? "");
 		renderRows();

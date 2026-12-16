@@ -131,12 +131,26 @@ const byId: Record<string, string> = {
 		"Find an exact byte or a break: a falling edge followed by more than 10 bit times low.",
 	"event-protocol-i2c-match":
 		"Find a byte, a rejected address, or a rejected write-data byte. The controller’s normal NACK at the end of a read does not match.",
+	"event-protocol-can-fault":
+		"Find a Classic CAN frame by ID or payload, or select a specific decode fault or any fault. CAN FD payloads are not decoded.",
+	"event-protocol-can-format":
+		"Distinguish standard 11-bit IDs from extended 29-bit IDs, even when their numeric values are equal.",
+	"event-protocol-can-id":
+		"Enter a hexadecimal CAN identifier, such as 123 or 0x123. Leave blank to ignore the ID.",
+	"event-protocol-can-byte":
+		"Enter one hexadecimal payload byte from 00 to FF. Leave blank to ignore the payload.",
+	"event-protocol-can-index":
+		"Optionally require the byte value at index 0 through 7, starting with the first payload byte at index 0.",
+	"event-protocol-can-bitrate":
+		"Enter the nominal bit rate in bits per second. Events needs at least eight captured samples per bit.",
+	"event-protocol-can-polarity":
+		"Choose whether a dominant bit (logical zero) is below the threshold or at or above it.",
 	"event-protocol-byte":
 		"Enter one hexadecimal byte, such as A5 or 0xA5. For an I²C address match, include the R/W bit in the byte.",
 	"event-protocol-threshold":
 		"One logic decision voltage for all selected bus lines. Samples at or above it are high.",
 	"event-protocol-first":
-		"Assign the physical input for UART RX, SPI SCLK, or I²C SCL, depending on the selected bus.",
+		"Assign the physical input for UART RX, SPI SCLK, I²C SCL, or the sampled Classic CAN signal.",
 	"event-protocol-second":
 		"Assign the physical input carrying the selected SPI data line or the I²C SDA signal.",
 	"event-protocol-baud":

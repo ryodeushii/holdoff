@@ -1,3 +1,4 @@
+import { canPanel } from "./can-panel.ts";
 import {
 	defaultFilter,
 	type TimelineFilter,
@@ -16,6 +17,7 @@ export function decoderPair(
 	controls: Record<string, Control>,
 	query: HTMLInputElement,
 	redraw: () => void,
+	locate: (slot: string, start: number) => void,
 ) {
 	const slots = document.createElement("div");
 	slots.className = "signal-fields decoder-slots";
@@ -35,6 +37,12 @@ export function decoderPair(
 	const [source, direction, response] = filters.querySelectorAll("select");
 	const address = filters.querySelector("input") as HTMLInputElement;
 	const clear = filters.querySelector("button") as HTMLButtonElement;
+	const can = canPanel(toolbar, redraw, (slot, start) => {
+		query.value = "";
+		setFilter({ ...defaultFilter, source: slot as "A" | "B", can: can.read() });
+		redraw();
+		locate(slot, start);
+	});
 	let other: DecoderConfig | undefined;
 	let editingB = false;
 	const names = new Map(Array.from(mode.options, (o) => [o.value, o.text]));
@@ -91,6 +99,7 @@ export function decoderPair(
 		address.value = f.address;
 		direction.value = f.direction;
 		response.value = f.response;
+		can.set(f.can);
 	}
 	clear.onclick = () => {
 		query.value = "";
@@ -103,6 +112,8 @@ export function decoderPair(
 		const second = editingB ? active : other;
 		const i2c = first.mode === "i2c" || second?.mode === "i2c";
 		const filter: TimelineFilter = {
+			can:
+				first.mode === "can" || second?.mode === "can" ? can.read() : undefined,
 			source: second ? (source.value as TimelineFilter["source"]) : "all",
 			address: i2c ? address.value.trim() : "",
 			direction: i2c ? (direction.value as TimelineFilter["direction"]) : "all",
@@ -112,6 +123,10 @@ export function decoderPair(
 	}
 	function update(spectral: boolean) {
 		slots.hidden = filters.hidden = spectral;
+		can.update(
+			mode.value === "can",
+			!spectral && (mode.value === "can" || other?.mode === "can"),
+		);
 		if (spectral) return;
 		const { first, second, filter } = read();
 		const labels = {
@@ -129,12 +144,14 @@ export function decoderPair(
 			if (el.parentElement) el.parentElement.hidden = !i2c;
 		filters.hidden = !i2c && !second;
 		const valid = validFilter(filter);
-		address.setAttribute("aria-invalid", String(!valid));
+		address.setAttribute("aria-invalid", String(!valid && !filter.can));
 		return { first, second, filter, labels, valid };
 	}
 	return {
 		update,
+		can,
 		restore(view: DecoderView) {
+			can.restore(view.timeline?.can);
 			other = view.second;
 			editingB = false;
 			setFilter(view.timeline ?? defaultFilter);

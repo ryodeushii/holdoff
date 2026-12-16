@@ -1,0 +1,54 @@
+.can-panel {
+	font-size: 12px;
+	flex: none;
+	border-block: 1px solid var(--edge);
+	padding-block: 5px;
+}
+.can-panel summary {
+	cursor: pointer;
+	color: var(--c3);
+	padding: 4px 0;
+}
+.can-panel summary span,
+.can-panel p,
+.can-rate {
+	color: var(--muted);
+	font-size: 11px;
+}
+.can-panel .signal-fields {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: end;
+	margin: 5px 0;
+}
+.can-panel [name="can-id"],
+.can-panel [name="can-limit"] {
+	width: 13ch;
+}
+.can-groups {
+	max-height: 150px;
+	overflow: auto;
+	scrollbar-gutter: stable;
+	font: 11px var(--mono);
+}
+.can-groups > div {
+	display: flex;
+	align-items: center;
+	gap: 6px 12px;
+	flex-wrap: wrap;
+	border-top: 1px solid var(--edge);
+	padding: 4px 0;
+}
+.can-groups > div > span:first-of-type {
+	min-width: 24ch;
+}
+.can-groups mark {
+	color: var(--c4);
+	background: none;
+	text-decoration: underline;
+	font-weight: 700;
+}
+.can-rate:empty {
+	display: none;
+}

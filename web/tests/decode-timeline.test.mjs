@@ -8,6 +8,48 @@ import {
 	validFilter,
 } from "../src/decode-timeline.ts";
 
+test("CAN filters isolate ID format, indexed byte and faults without changing other slots", () => {
+	const sample = (extended, data, faults = []) => ({
+		start: 0,
+		end: 10,
+		kind: "CAN classic",
+		detail: "",
+		can: { id: 0x123, extended, data, faults, run: 0 },
+	});
+	const frames = [
+		sample(false, [0x45, 0]),
+		sample(true, [0, 0x45]),
+		sample(false, [0, 0x45], ["crc"]),
+	];
+	const select = (can) =>
+		timeline(frames, [{ start: 0, end: 1, kind: "UART", detail: "" }], 1, "", {
+			...defaultFilter,
+			can,
+		});
+	assert.deepEqual(
+		select({ id: 0x123, extended: true, byte: 0x45, index: 1 }).map(
+			(r) => r.can,
+		),
+		[frames[1].can],
+	);
+	assert.deepEqual(
+		select({ fault: "crc" }).map((r) => r.can),
+		[frames[2].can],
+	);
+	assert.equal(select({ maxUs: 1 }).length, 4);
+	for (const can of [
+		{ id: 0x800, extended: false },
+		{ id: 0x20000000 },
+		{ byte: 256 },
+		{ index: 0 },
+		{ index: 8, byte: 1 },
+		{ maxUs: 0 },
+		{ fault: "bogus" },
+		null,
+	])
+		assert.equal(validFilter({ ...defaultFilter, can }), false);
+});
+
 function bus() {
 	const scl = [1];
 	const sda = [1];

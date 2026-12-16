@@ -1,3 +1,5 @@
+import type { CanFrame } from "./protocol.ts";
+
 export type I2cFault = "address-nack" | "data-nack";
 
 export interface I2cByte {
@@ -14,6 +16,7 @@ export interface Decoded {
 	detail: string;
 	fault?: I2cFault | "break";
 	i2c?: I2cByte;
+	can?: CanFrame;
 }
 
 export function matchesDecoded(row: Decoded, us: number, query: string) {

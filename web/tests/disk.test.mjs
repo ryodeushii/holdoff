@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as disk from "../src/disk.ts";
-import { captureLayout } from "../src/settings.ts";
+import { captureEvents } from "../src/event-capture.ts";
+import { captureLayout, decode, intervalUs } from "../src/settings.ts";
+import { canFixture } from "./fixture-can.mjs";
 
 const { createRecording, listRecordings, readRecord } = disk;
 
@@ -781,6 +783,50 @@ test("investigation archives preserve coincident markers, applied sample bounds,
 		await (await disk.exportRecording(imported.id)).arrayBuffer(),
 		await archive.arrayBuffer(),
 	);
+});
+
+test("CAN event archives preserve the fault criteria and matched waveform evidence", async (t) => {
+	mockStorage(t);
+	const waveform = canFixture([
+		{ id: 0x234, data: [0x00] },
+		{ id: 0x123, data: [0xa5], fault: "crc" },
+	]);
+	const raw = new Uint8Array(captureLayout(settings).bytes).fill(228);
+	for (const [index, bit] of waveform.entries()) raw[index] = bit * 228;
+	const record = { ...frame, raw: new DataView(raw.buffer) };
+	const us = intervalUs(settings);
+	const condition = {
+		kind: "protocol",
+		protocol: "can",
+		input: 1,
+		bitrate: 1e6 / 10 / us,
+		threshold: 0,
+		dominantHigh: false,
+		fault: "crc",
+	};
+	const capture = captureEvents(settings, condition, {
+		count: 1,
+		before: 0,
+		after: 0,
+	});
+	await capture.observe(record, {
+		channels: [1],
+		values: decode(record.raw, settings, true),
+		us,
+	});
+	const saved = await capture.finish();
+	const restored = await disk.importRecording(
+		await disk.exportRecording(saved.id),
+	);
+	assert.deepEqual((await readRecord(restored.id, 0)).raw, record.raw);
+	const { description, settings: criteria, markers } = restored.investigation;
+	assert.deepEqual(JSON.parse(criteria), condition);
+	assert.match(description, /Classic CAN CRC error.*CH1.*dominant low/);
+	assert.equal(markers.length, 1);
+	const [hit] = markers;
+	assert.equal(hit.index, 0);
+	assert.ok(hit.start > 120 && hit.end <= waveform.length);
+	assert.match(hit.detail, /0x123.*A5.*CRC error/i);
 });
 
 test("archive import rejects malformed investigation metadata without adding a recording", async (t) => {
