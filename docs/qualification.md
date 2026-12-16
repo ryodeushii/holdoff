@@ -87,6 +87,29 @@ After subtracting the last direct-split gain at each frequency, the nominal 1 k�
 
 **Equipment still needed:** A traceable DC voltage calibrator or precision source verified with a calibrated DMM, and characterized probe attenuation and terminations. Measure offset and both-polarity gain across ranges, channels and applicable ADC modes. Check AC response separately with a calibrated source. Use an independent oscillator and counter for the sample timebase. Record reference uncertainties and repeatability before reporting accuracy.
 
+### Shorted probes and positive DC sweep
+
+CH3 and CH4, DC ×1, hardware position 128, limiter off, 250 kS/s, 32,768 samples per input. The positive sweep used a power-bank-fed PSU, a series resistor and a Mastech MY68 measuring the same node as both probe tips. After disconnecting the circuit, each tip was shorted to its own ground clip. Two passes covered all 12 ranges in opposite orders. Local `captures/dc-1797438906360` contains 40 positive records (`positive-sweep.json` indexes the setpoints and readings separately) and 24 shorted records (48–71, `zero-sweep.json`). Invalid acquisition margins were excluded.
+
+| V/div | CH3 zero (mV) | CH4 zero (mV) | CH3 AC RMS (mV) | CH4 AC RMS (mV) |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.002 | 0.638 | 0.374 | 0.283 | 0.247 |
+| 0.005 | 0.482 | 0.280 | 0.304 | 0.268 |
+| 0.010 | 0.457 | 0.184 | 0.318 | 0.292 |
+| 0.020 | 0.379 | 0.139 | 0.414 | 0.289 |
+| 0.050 | 0.700 | 0.679 | 0.311 | 0.419 |
+| 0.100 | 0.503 | 0.503 | unresolved | unresolved |
+| 0.200 | 0.925 | 1.073 | 0.768 | 1.476 |
+| 0.500 | 7.130 | 6.925 | 1.405 | 2.475 |
+| 1 | 5.034 | 5.034 | unresolved | unresolved |
+| 2 | 9.232 | 9.092 | 8.143 | 8.936 |
+| 5 | 70.137 | 70.219 | 20.288 | 20.267 |
+| 10 | 50.339 | 50.339 | unresolved | unresolved |
+
+Zero is the average indicated voltage across the two passes. AC RMS averages the two within-record standard deviations. A constant ADC code does not establish a noiseless input. At 1 V/div, code 128 itself displays +5.034 mV. Do not interpret that entire reading as analog offset.
+
+At 1 V/div, subtracting the shorted reading and fitting through zero against the eight distinct meter readings from 0.2468 to 3.271 V gave slopes of 1.0312 (CH3) and 1.0395 (CH4). Repeats at a given voltage were averaged before fitting. At the 3.300 V setpoint, the meter indicated 3.271 V and both inputs indicated 3.400 V. The [MY68 manual, §3.1](https://www.atel.com.pl/doc/02933i_Multimetr_cyfrowy_Mastech_MY-68_v_1_2_www.pdf#page=4) specifies ±(0.7% + 2 counts) on the 4 V range, about ±25 mV here under its stated conditions. The meter's calibration status and PSU accuracy were not verified. Zero subtraction alone does not explain the disagreement. These are relative, positive-polarity results, not calibration coefficients.
+
 ## Reproduce the offline analysis
 
 Use Node 24 or newer. The script uses the project's generated `web/src/profile.json`. If it is absent, use `pnpm run profile` from `web/`; the `--profile` branch emits static tables without opening USB. Run the analysis from the repository root. It opens only local files and does not request USB access.
