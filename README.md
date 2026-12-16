@@ -134,9 +134,15 @@ In the Generator tab, choose Continuous and Sine, set amplitude and offset, and 
 
 Use output only for an external instrument. For a response measurement, connect one channel to the signal entering the circuit and another to its output. Set probe factors, coupling and input ranges in **Inputs & trigger** first. Select reference and response channels in the sweep panel. Gain is response relative to reference; phase is wrapped. Review flagged points before exporting CSV. **Stop output** cancels the run. The browser cannot guarantee shutdown after disconnection.
 
-For response measurements, choose 4–32 minimum measured cycles. This sets the capture length independently of settling dwell. Select a frequency in the results table to inspect raw ADC codes, fit coverage, channel settings and warnings. **Repeat this point…** requires confirmation before it starts output. It keeps the original and the latest repeat.
+For response measurements, choose 4–32 minimum measured cycles. This sets the capture length independently of settling dwell. Select a frequency in the results table to inspect raw ADC codes, fit coverage, channel settings and warnings. **Repeat this point…** requests one capture using the current draft levels and input settings. Each repeat requires confirmation before output starts. A sine sweep retains up to 128 extra captures across all frequencies. Square switching keeps only the latest repeat.
 
-**Save sweep** includes the plan, requested levels, completed points, captured ADC data and latest repeat. **Open sweep** restores results without changing the draft or sending USB commands. Older summary files have no ADC data. A partial run stays partial.
+**Save sweep** includes the plan, requested levels, completed points, captured ADC data and repeats. **Open sweep** restores results without changing the draft or sending USB commands. It recalculates measurements from available ADC data. Older summary files have no ADC data. A partial run stays partial.
+
+#### Repeatability at one frequency
+
+Select a frequency marked **+N** to compare the original with its N repeats. Use **Capture** to inspect any trial, including excluded traces. The summary uses raw response, not baseline correction. It excludes flagged measurements, missing ADC evidence, changed excitation and mismatched input settings or timebase. **Trials CSV** exports individual trials, exclusion reasons and per-frequency statistics. The response plots and ordinary CSV still use the original points.
+
+Gain uses the arithmetic mean in dB. Phase uses the circular mean, so +179° and −179° average near 180°, not zero. Population σ describes scatter across at least two included trials, not accuracy. When the phase vectors cancel, the mean direction and circular spread are unavailable.
 
 [CH3 loopback checks](docs/hardware.md#arbitrary-playback-and-stepped-sweeps) cover arbitrary playback, a five-point sweep and cancellation. A [shared-source sweep](docs/hardware.md#shared-source-on-ch3-and-ch4) found frequency-dependent differences between the two paths. Measure a baseline with your wiring before interpreting small gain or phase changes. Start with low amplitude and check the output before connecting a sensitive load.
 

@@ -167,10 +167,12 @@ const helpById: Record<string, string> = {
 		"Shows which frequency the stored capture or repeat belongs to.",
 	"sweep-repeat":
 		"Turn on output at this frequency after confirmation. The repeat uses the current draft levels and input settings and keeps the original result.",
-	"sweep-evidence-original":
-		"Show the capture from the original sweep, not the repeat.",
-	"sweep-evidence-repeat":
-		"Show the latest repeat of this point without replacing the original sweep data.",
+	"sweep-trial":
+		"Inspect the original capture or any repeat at this frequency. Excluded trials retain their traces but do not enter the statistics.",
+	"sweep-trials-export":
+		"Export individual raw trials, exclusions and per-frequency statistics across the sweep, without baseline correction.",
+	"sweep-trial-stats":
+		"Population standard deviation describes the included captures, not absolute accuracy. Phase uses circular statistics so +179° and −179° are close together.",
 	"sweep-evidence-summary":
 		"Shows the requested stimulus and available measurements for the selected capture. Requested Vpp and offset are not measured levels.",
 	"sweep-evidence-issue":

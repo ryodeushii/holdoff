@@ -1,3 +1,4 @@
+import { defaults as channelColors } from "./layout-data.ts";
 import { timing } from "./settings.ts";
 import type { SweepEvidence } from "./sweep.ts";
 
@@ -83,7 +84,9 @@ export function drawSweepEvidence(
 		{ channel: response.channel, lane: 1 - referenceLane, dashed: true },
 	]) {
 		const offset = firstSample * 2 + lane;
-		ctx.strokeStyle = style.getPropertyValue(`--c${channel}`);
+		ctx.strokeStyle =
+			style.getPropertyValue(`--channel-${channel}`) ||
+			channelColors[channel - 1];
 		ctx.lineWidth = 1.25;
 		ctx.beginPath();
 		if (count <= plotWidth * 2) {

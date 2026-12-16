@@ -39,7 +39,8 @@
 	min-width: 0;
 	font-size: 12px;
 }
-.sweep-fields :is(input, select) {
+.sweep-fields :is(input, select),
+#sweep-trial {
 	min-width: 0;
 	width: 100%;
 	padding: 6px 7px;
@@ -226,8 +227,7 @@
 	padding-inline: 8px;
 	border: 1px solid var(--edge);
 }
-.sweep-table button[aria-pressed="true"],
-.sweep-evidence button[aria-pressed="true"] {
+.sweep-table button[aria-pressed="true"] {
 	border-color: var(--c3);
 	background: var(--panel);
 }
@@ -235,6 +235,42 @@
 	margin-top: 12px;
 	padding-top: 4px;
 	border-top: 1px solid var(--edge);
+}
+#sweep-trial-stats:not([hidden]) {
+	display: grid;
+	grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
+	max-width: 30rem;
+	font: 12px var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+#sweep-trial-stats > * {
+	border-bottom: 1px solid var(--edge);
+	padding: 6px 3px;
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+#sweep-trial-stats > :nth-child(3n + 1) {
+	text-align: left;
+}
+#sweep-trial-stats output {
+	color: var(--c3);
+}
+#sweep-trial-note[data-excluded],
+.sweep-table small {
+	color: var(--c4);
+}
+.sweep-actions label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+}
+#sweep-trial {
+	width: 13rem;
+}
+#sweep-trial-count {
+	font: 12px var(--mono);
+	color: var(--muted);
 }
 .sweep-evidence h3 {
 	margin: 0;
@@ -294,7 +330,8 @@
 	.sweep-evidence-plot label {
 		min-height: 40px;
 	}
-	.sweep-fields :is(input, select) {
+	.sweep-fields :is(input, select),
+	#sweep-trial {
 		font-size: 16px;
 	}
 }

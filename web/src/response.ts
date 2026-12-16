@@ -12,7 +12,7 @@ export function frequencyScale(plan: SweepRecord["plan"]) {
 export function phaseDifference(a: number, b: number) {
 	return ((a - b + 540) % 360) - 180;
 }
-function sameInput(
+export function sameInput(
 	a: SweepEvidence["reference"],
 	b: SweepEvidence["reference"],
 ) {
