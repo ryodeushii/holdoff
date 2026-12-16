@@ -67,6 +67,24 @@ In headed Chromium on V1.00/E005, a CH3 signal near 1 kHz measured −0.521 to +
 
 In the production build, Normal and Single at 0.7 V both identified 0.5062 V as the previous CH3 maximum. Stop released the device with no new samples. The previous trace remained labeled as an untriggered Auto capture.
 
+## Alternating source attribution
+
+With a roughly 1 kHz sine on CH3 (0.2 V/div) and the separate compensation square wave on CH4 (0.5 V/div), Normal alternated CH3 rising at 0 V and CH4 falling at 1 V. Two 128-frame recordings started on opposite channels. Each frame held both inputs at 4,096 samples each, 800 ns/sample, T at index 2,048. Both archives retained the expected source, polarity, level, trigger flag and consecutive sequence numbers on every frame.
+
+For each trace, find the sample just after the requested crossing nearest T. All 128 armed CH3 crossings were 1–7 samples before T and all 128 armed CH4 crossings were 4–8 samples before T. Only 16 of 256 corresponding crossings on the unarmed trace were within ±32 samples. This distinguishes real edge selection from alternating labels on the same trigger. The sources were not independently calibrated. Local archives: `captures/alternate-ch3-first.ohrec` and `captures/alternate-ch4-first.ohrec`.
+
+Raising the alternate CH3 threshold to 0.7 V after arming CH4 first gave one CH4 frame. The pending CH3 wait reported the previous CH3 maximum of 0.5227 V. The 3 s recording timed out without a second frame. The displayed trigger remained CH4. Alternation is sequential, not a simultaneous OR trigger.
+
+## Four-input native recording
+
+In headed Chromium, all four inputs sampled at 1.25 MS/s each, 16,384 points/input (64 KiB total per record). CH3 supplied a rising trigger at 0 V. CH4 was connected to compensation; CH1 and CH2 had no test stimulus. The browser's native picker selected a new `.ohrec` destination. With a 90 s limit and 128 MiB raw budget, the byte limit stopped the run after 73.6573 s with 2,048 frames. The 142,606,348-byte file includes 8 MiB of reserved metadata and a 12-byte prefix. Its parsed metadata and all 134,217,728 ADC bytes matched a separate History export. Reimport and replay reached frame 2,048, showing CH3 at 1,000.3 Hz and CH4 at 1,000.0 Hz.
+
+- Sampled windows during recording reported 25.4–30.6 acquisitions/s, median read latency 25.8–27.1 ms and p95 28.8–41.3 ms. The final window reported 28.6 acquisitions/s. These are host observations, not continuous acquisition.
+- The first snapshot at frame 229 already showed 205 display skips. No more accumulated by frame 2,048. All raw sequence numbers were present. The browser reported the page visible; that alone does not establish foreground scheduling.
+- Sampled JS heap was 3.52–6.42 MiB during recording. This excludes the full cost of external sample buffers. The 60 s RAM history ended with 1,660 frames (103.75 MiB). Trace height and four measurement column positions remained unchanged across recording snapshots.
+
+In a separate browser-only recording on CH3 and CH4, closing the acquisition tab without pressing Stop left 59 committed frames. A new tab on the same origin marked the recording unfinished and replayed through frame 59. This tests browser storage recovery, not recovery of a partially written native file, a full disk, drive removal or OS suspension.
+
 ## Browser recording checks
 
 A headed Chromium run on CH3, 4,096 samples, Normal rising at 0 V, stopped after 2.01 s with 59 complete frames and no reported display skips. The exported archive reopened in History. In a separate integration check, the file writer streamed all 59 records through a Chromium origin-private file handle. The 8,630,284-byte archive reimported with identical ADC bytes, USB timestamps and sequence numbers. Aborting a replacement preserved the original file and one committed recovery frame. This tests browser file streams, not a user-selected filesystem path or removable-drive failure.
