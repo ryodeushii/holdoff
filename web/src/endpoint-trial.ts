@@ -1,5 +1,11 @@
 import { acquire, positionCommand, send } from "./acquire.ts";
-import { captureWindow, defaults, ranges, type Settings } from "./settings.ts";
+import {
+	boundaryFrames,
+	nearBoundary,
+	railEstimate,
+	screeningFrames,
+} from "./rail-estimate.ts";
+import { defaults, ranges, type Settings } from "./settings.ts";
 import {
 	address,
 	cells,
@@ -27,7 +33,6 @@ export const endpointLimits = {
 } as const;
 const { maxShift, minWord, maxWord, minSpan } = endpointLimits;
 const timeUs = [0.25, 0.5, 1];
-const framesPerWord = 4;
 const trialMs = 8 * 60_000;
 
 function sourcePairValid({ lo, hi }: Pair) {
@@ -55,17 +60,11 @@ function pairAt(table: DataView, at: number): Pair {
 	return { lo: table.getUint16(at, true), hi: table.getUint16(at + 2, true) };
 }
 
-function frameMean(
-	raw: DataView,
-	settings: Settings,
-	triggered: boolean,
-	rail: boolean,
-) {
-	const { firstSample, endSample } = captureWindow(
-		settings.samples,
-		1,
-		triggered,
-	);
+function frameMean(raw: DataView, rail: boolean) {
+	// Installed MeasDll!CalAverage discards 16 words at each end for N > 500.
+	// These single-input records always contain 4096 one-byte samples.
+	const firstSample = 16,
+		endSample = raw.byteLength - 16;
 	let sum = 0,
 		squares = 0,
 		normalized = 0;
@@ -89,24 +88,15 @@ function frameMean(
 	return rail ? normalized / count : mean;
 }
 
-function railState(frames: number[], high: boolean) {
-	if (Math.max(...frames) - Math.min(...frames) > 1) return undefined;
-	const firstClipped = endpointStep(frames[0], high) === 0;
-	return frames.every(
-		(mean) => (endpointStep(mean, high) === 0) === firstClipped,
-	)
-		? firstClipped
-		: undefined;
-}
-
-type RailPoint = { word: number; frames: number[] };
+type RailPoint = { word: number; frames: number[]; high: boolean };
 export type EndpointCheck = {
 	cell: number;
 	baseline: Observation;
 	reason: string;
 	points: RailPoint[];
 };
-type Bracket = { outside: RailPoint; inside: RailPoint };
+type BracketPoint = Pick<RailPoint, "word" | "frames">;
+type Bracket = { outside: BracketPoint; inside: BracketPoint };
 
 function* bracket(
 	center: number,
@@ -116,27 +106,28 @@ function* bracket(
 	const outsideWord = center + direction * maxShift;
 	const insideWord = center - direction * maxShift;
 	let outside = { word: outsideWord, frames: yield outsideWord };
-	if (railState(outside.frames, high) !== true) return;
+	if (railEstimate(outside.frames, high).clipped !== true) return;
 	let inside = { word: insideWord, frames: yield insideWord };
-	if (railState(inside.frames, high) !== false) return;
+	if (railEstimate(inside.frames, high).clipped !== false) return;
 	// Use the measured feedback step, safeguarded by the bracket. Even a poor
 	// slope estimate must shrink the interval by at least one third per reading.
 	for (let attempt = 0; Math.abs(outside.word - inside.word) > 8; attempt++) {
 		if (attempt === 12) return;
 		const width = Math.abs(outside.word - inside.word);
 		const margin = Math.ceil(width / 3);
-		const mean = inside.frames.reduce((a, b) => a + b) / framesPerWord;
-		const step = Math.abs(endpointStep(mean, high));
+		const step = Math.abs(
+			endpointStep(railEstimate(inside.frames, high).median, high),
+		);
 		const word =
 			inside.word +
 			direction * Math.min(width - margin, Math.max(margin, step));
 		const frames = yield word;
-		const clipped = railState(frames, high);
+		const { clipped, spread } = railEstimate(frames, high);
 		if (clipped === undefined) {
 			// A stable half-code plateau can straddle the vendor threshold.
 			// Never classify it by averaging: require two unambiguous neighbors
 			// within the same eight-count tolerance and recheck both in search().
-			if (Math.max(...frames) - Math.min(...frames) > 1) return;
+			if (spread > 1) return;
 			const outer = word + direction * 4,
 				inner = word - direction * 4;
 			if (
@@ -145,9 +136,9 @@ function* bracket(
 			)
 				return;
 			const outerFrames = yield outer;
-			if (railState(outerFrames, high) !== true) return;
+			if (railEstimate(outerFrames, high).clipped !== true) return;
 			const innerFrames = yield inner;
-			if (railState(innerFrames, high) !== false) return;
+			if (railEstimate(innerFrames, high).clipped !== false) return;
 			return {
 				outside: { word: outer, frames: outerFrames },
 				inside: { word: inner, frames: innerFrames },
@@ -178,7 +169,14 @@ function* search({
 			[bounds.outside, true],
 		] as const) {
 			const frames = yield point.word;
-			if (railState([...point.frames, ...frames], upper) !== clipped) return;
+			// Classify each visit independently. Pooling can hide a reversal.
+			if (
+				railEstimate(frames, upper).clipped !== clipped ||
+				Math.max(...point.frames, ...frames) -
+					Math.min(...point.frames, ...frames) >
+					1
+			)
+				return;
 		}
 	}
 	return { lo: low.outside.word, hi: high.outside.word };
@@ -214,20 +212,30 @@ async function capture<T>(
 	};
 	let point = read.next();
 	let means: number[] = [];
+	let needed = screeningFrames;
 	await acquire(
 		device,
 		offset,
 		gain,
 		active,
-		async (raw, _, triggered) => {
-			means.push(frameMean(raw, settings, triggered, bounds !== undefined));
-			if (means.length !== framesPerWord) return;
-			if (!point.done && point.value !== undefined)
-				points?.push({ word: point.value, frames: means });
+		async (raw) => {
+			means.push(frameMean(raw, bounds !== undefined));
+			if (means.length !== needed) return;
+			if (bounds && needed === screeningFrames && nearBoundary(means)) {
+				needed = boundaryFrames;
+				return;
+			}
+			if (bounds && !point.done && point.value !== undefined)
+				points?.push({
+					word: point.value,
+					frames: means,
+					high: point.value > (bounds.lo + bounds.hi) / 2,
+				});
 			point = read.next(means);
 			if (point.done) stop.abort();
 			else {
 				means = [];
+				needed = screeningFrames;
 				await apply(point.value);
 			}
 		},
@@ -344,8 +352,8 @@ export async function endpointTrial(
 			);
 			if (!proposed) {
 				const last = check.points[check.points.length - 1];
-				const high = last.word > (saved.lo + saved.hi) / 2;
-				const state = railState(last.frames, high);
+				const high = last.high;
+				const state = railEstimate(last.frames, high).clipped;
 				const edge = high ? "High" : "Low";
 				check.reason =
 					state === undefined

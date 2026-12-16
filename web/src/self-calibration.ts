@@ -11,6 +11,7 @@ import {
 	type Review,
 } from "./offset-store.ts";
 import { storedProbe } from "./probe.ts";
+import { railEstimate } from "./rail-estimate.ts";
 import { ranges } from "./settings.ts";
 import type { Exclusive } from "./zero-center.ts";
 import { address, fingerprint } from "./zero-model.ts";
@@ -31,7 +32,12 @@ function showChecks(root: HTMLElement, checks: EndpointCheck[]) {
 		row.append(baseline);
 		for (const point of check.points) {
 			const p = document.createElement("p");
-			p.textContent = `DAC ${point.word} · normalized means ${point.frames.map((v) => v.toFixed(3)).join(", ")}`;
+			const { median, low, upper, clipped } = railEstimate(
+				point.frames,
+				point.high,
+			);
+			p.textContent = `${point.high ? "High" : "Low"} DAC ${point.word} · median ${median.toFixed(5)} · ${point.frames.length === 4 ? "range" : "4th–13th"} ${low.toFixed(5)}–${upper.toFixed(5)} · ${clipped === undefined ? "unresolved" : clipped ? "at rail" : "inside"} · n=${point.frames.length}`;
+			p.title = `Normalized frame means: ${point.frames.map((v) => v.toFixed(5)).join(", ")}`;
 			row.append(p);
 		}
 		summary.append(row);

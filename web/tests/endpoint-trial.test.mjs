@@ -88,6 +88,7 @@ test("returns only measured group changes and leaves the original DAC and gain a
 	assert.equal(checks[2].reason, "Within half a code");
 	assert.deepEqual(checks[0].points[0], {
 		word: source.lo - 256,
+		high: false,
 		frames: [0, 0, 0, 0],
 	});
 	assert.equal(results.length, 1);
@@ -131,8 +132,8 @@ test("a threshold tie requires unambiguous neighbors on both sides before contin
 		}
 		if (trim !== 1024) return 133;
 		if (word === 12085) {
-			// Auto discards 16 slots. Alternate exactly 1/2 and just below.
-			return new Uint8Array(4096).fill(28).fill(29, 2056 + (tied++ % 2));
+			// Alternate exactly half a code and one sample below after trimming both ends.
+			return new Uint8Array(4096).fill(28).fill(29, 2048 + (tied++ % 2));
 		}
 		if (word > center) {
 			stop.abort();
@@ -141,7 +142,7 @@ test("a threshold tie requires unambiguous neighbors on both sides before contin
 		return word < 12085 ? 28 : 31;
 	});
 	await assert.rejects(f.run(stop.signal), { name: "AbortError" });
-	assert.equal(tied, 4);
+	assert.equal(tied, 16);
 	const words = f.commands
 		.filter((b) => b.length === 4 && b[0] === 0)
 		.map((b) => b[2] + 256 * b[3]);
