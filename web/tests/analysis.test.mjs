@@ -72,7 +72,10 @@ test("UART returns absolute 8N1 frames, flags bad stops, and does not cross gaps
 		{ start: 8, end: 88, kind: "UART", detail: "0x35" },
 		{ start: 88, end: 168, kind: "UART", detail: "0x96 · framing error" },
 	]);
-	assert.deepEqual(decodeUart(data, 4, 87, 0.5, 8), []);
+	assert.deepEqual(decodeUart(data, 4, 84, 0.5, 8), []);
+	assert.deepEqual(decodeUart(data, 4, 85, 0.5, 8), [
+		{ start: 8, end: 85, kind: "UART", detail: "0x35" },
+	]);
 });
 
 test("decoded CSV keeps original times and flags only boundaries that cut a UART frame", () => {

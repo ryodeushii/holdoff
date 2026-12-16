@@ -84,19 +84,20 @@ export function decodeUart(
 	if (samplesPerBit < 4 || !Number.isFinite(samplesPerBit)) return rows;
 	const frameSamples = 10 * samplesPerBit;
 	const frameLength = Math.round(frameSamples);
+	const stopOffset = Math.floor(9.5 * samplesPerBit);
 	end = Math.min(end, rx.length);
 	let previous = level(rx, start, threshold);
 	for (let i = start + 1; i < end && rows.length < maxRows; ++i) {
 		const bit = level(rx, i, threshold);
 		const falling = previous === 1 && bit === 0;
 		previous = bit;
-		if (
-			!falling ||
-			level(rx, i + Math.floor(samplesPerBit / 2), threshold) !== 0
-		)
+		if (!falling) continue;
+		if (i + stopOffset >= end) break;
+		if (level(rx, i + Math.floor(samplesPerBit / 2), threshold) !== 0)
 			continue;
-		const frameEnd = i + frameLength;
-		if (frameEnd > end) break;
+		// Once the stop center is observed, a capture can end during the stop
+		// bit. Keep the decoded byte and clip its nominal span to the samples.
+		const frameEnd = Math.min(end, i + frameLength);
 		let gap = i + 1;
 		while (gap < frameEnd && Number.isFinite(rx[gap])) ++gap;
 		if (gap < frameEnd) {
@@ -109,7 +110,7 @@ export function decodeUart(
 			value |=
 				level(rx, i + Math.floor((b + 1.5) * samplesPerBit), threshold) << b;
 		}
-		const stop = level(rx, i + Math.floor(9.5 * samplesPerBit), threshold);
+		const stop = level(rx, i + stopOffset, threshold);
 		if (!stop && !value) {
 			// A zero byte with a missing stop is a break only if RX stays
 			// continuously low for longer than a full 8N1 frame.
@@ -141,7 +142,7 @@ export function decodeUart(
 		});
 		// Check for the next start just after the stop-bit decision; with a
 		// non-integer sample period, the nominal end can be off by a sample.
-		i += Math.floor(9.5 * samplesPerBit);
+		i += stopOffset;
 		previous = stop;
 	}
 	return rows;
