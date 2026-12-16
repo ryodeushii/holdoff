@@ -110,6 +110,27 @@ Zero is the average indicated voltage across the two passes. AC RMS averages the
 
 At 1 V/div, subtracting the shorted reading and fitting through zero against the eight distinct meter readings from 0.2468 to 3.271 V gave slopes of 1.0312 (CH3) and 1.0395 (CH4). Repeats at a given voltage were averaged before fitting. At the 3.300 V setpoint, the meter indicated 3.271 V and both inputs indicated 3.400 V. The [MY68 manual, §3.1](https://www.atel.com.pl/doc/02933i_Multimetr_cyfrowy_Mastech_MY-68_v_1_2_www.pdf#page=4) specifies ±(0.7% + 2 counts) on the 4 V range, about ±25 mV here under its stated conditions. The meter's calibration status and PSU accuracy were not verified. Zero subtraction alone does not explain the disagreement. These are relative, positive-polarity results, not calibration coefficients.
 
+### Windows conversion audit
+
+The 24.15 counts/div in the web profile came from a **6254BC**, not this 6204BD. The bundled Windows application gives a different nominal slope. These addresses refer to the installed x86 payloads in Hantek 6000 v2.2.7 (20220325), not the separate SDK examples. The three extracted streams passed their installer CRC checks. No Windows program or calibration command was run.
+
+- `HTHardDll.dll` (`c8045d9da953` SHA-256 prefix): `dsoHTGetData` calls `0x10004230`. At `0x100043a2` it loads a raw byte, subtracts 28, multiplies by 1.28, adds 0.5, clamps to 0–255 and truncates. Raw code 128 maps to 128.
+- `Scope.exe` (`b18f36eb2579`): `0x440fc0` passes 255 to `CalMean`. `MeasDll.dll` (`252b221c1b03`) at `0x10001ad0` multiplies the mean by V/div × 8 and divides by that argument. The implied linear slope before rounding and clipping is **255 / (8 × 1.28) = 24.90234375 raw counts/div**. This does not imply that the browser should discard samples outside the vendor display span or round them to another byte.
+- `Scope.exe` at `0x431870` checks both markers and replaces individual gain words outside 1024 ± 180 with 1024. The web driver checks the markers but uses the selected word directly. `HTHardDll.dll` at `0x10002500` selects the same gain rows (5, 7, 9) and shared versus per-input trims as the web driver. The gain-word difference is a validation gap, not evidence that the unit has corrupt trims.
+- The manual (§1.7) specifies 20 minutes of warm-up and **all probes and cables removed from the inputs**. A shorted-tip measurement is not this procedure. The application has a completion branch at `0x430ea0` that calls `0x431820` → `dsoHTWriteCalibrationData` with the offset table. Treat self-calibration as a potential persistent write. It is not a substitute for checking gain against a reference.
+
+To compare slopes, average valid raw bytes at each meter reading, subtract the mean shorted code for that input and range, and fit through zero with equal weight per distinct meter reading. Multiply the slope in counts/V by V/div. Only ranges with at least three readings are shown. The last two columns compare these fits with the Windows linear scale, not a calibrated source.
+
+| V/div | CH3 counts/div | CH4 counts/div | CH3 vs MY68 | CH4 vs MY68 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.1 | 24.760 | 24.859 | −0.57% | −0.18% |
+| 0.2 | 25.065 | 25.192 | +0.65% | +1.16% |
+| 0.5 | 24.936 | 25.039 | +0.14% | +0.55% |
+| 1 | 24.904 | 25.104 | +0.01% | +0.81% |
+| 2 | 24.978 | 24.927 | +0.30% | +0.10% |
+
+At 1 V/div and the 3.271 V meter reading, using raw center 128 and this slope gives 3.293 V on both channels. This is an offline estimate, not a new measurement. The test covers centered, positive DC in four-lane mode. It does not establish off-center zero, trigger thresholds, or absolute accuracy. The web profile still uses the original scale.
+
 ## Reproduce the offline analysis
 
 Use Node 24 or newer. The script uses the project's generated `web/src/profile.json`. If it is absent, use `pnpm run profile` from `web/`; the `--profile` branch emits static tables without opening USB. Run the analysis from the repository root. It opens only local files and does not request USB access.

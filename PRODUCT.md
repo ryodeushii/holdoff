@@ -35,6 +35,8 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 
 **Bench status:** [Acquisition matrix](docs/hardware.md#channel-count-and-depth-matrix), edge repeatability, limiter reversal, four-channel history eviction and [finite CH3 loopback](docs/hardware.md#pattern-loopback) checked. Generator includes pulse faults and UART 8N1, with idle synchronization in Analyze. Longer endurance and independent calibration remain open. Obtain approval before further output runs.
 
+**Next, voltage conversion:** [Windows conversion audit](docs/qualification.md#windows-conversion-audit) and raw CH3/CH4 fits support replacing the borrowed 6254BC scale. Version the conversion for new captures without silently changing old recordings, inspections or reference comparisons. Check centered zero, trigger thresholds, displaced traces, fast ADC modes and invalid gain words separately. Keep estimated-voltage labels. Do not write calibration memory.
+
 **PSU bench:** [CH3/CH4 positive DC comparison and shorted-probe checks](docs/qualification.md#shorted-probes-and-positive-dc-sweep) cover ten voltage points and all twelve zero ranges. CH1/CH2, negative polarity, resistor ratios, diode I–V and optocoupler delay under different pull-ups remain open. Record source limits and measured resistance. Do not treat a bench supply or an uncalibrated meter as a traceable standard.
 
 **Deferred:** independent gain and time calibration, matched-cable skew, a characterized filter, known generator loads and independent shutdown observation, physical video and bus qualification require equipment or fixtures. Keep native application work and deployment out of scope until separately authorized.
