@@ -25,6 +25,7 @@ export type LabReadings = Partial<Record<Metric, Reading>>;
 
 export type LabUnavailableReason =
 	| "input"
+	| "samples"
 	| "levels"
 	| "rise"
 	| "fall"
@@ -36,6 +37,7 @@ export type LabUnavailableReason =
 	| "high-settling"
 	| "low-settling"
 	| "reference"
+	| "reference-samples"
 	| "reference-levels"
 	| "reference-edges"
 	| "reference-cycles"
@@ -238,13 +240,13 @@ function timing(frame: Frame, channel: number, start: number, end: number) {
 	const index = frame.channels.indexOf(channel);
 	const values = frame.values[index];
 	if (!values) return;
-	const { level, transitions } = detectTiming(
+	const { count, level, transitions } = detectTiming(
 		values,
 		start,
 		end,
 		frame.raw ? frame.ranges[index] : undefined,
 	);
-	if (!level || !transitions) return;
+	if (!level || !transitions) return count < 4 ? "samples" : "levels";
 	const rise = new Summary();
 	const fall = new Summary();
 	const high = new Summary();
@@ -356,9 +358,9 @@ export function measureLab(
 	const readings: LabReadings = {};
 	const hasReference = reference && reference !== channel;
 	const m = timing(frame, channel, start, end);
-	if (!m) {
+	if (!m || typeof m === "string") {
 		if (missing) {
-			const reason = frame.channels.includes(channel) ? "levels" : "input";
+			const reason = m ?? "input";
 			for (const [key] of metrics) missing[key] = reason;
 			if (!hasReference) missing.phase = missing.delay = "reference";
 		}
@@ -421,7 +423,10 @@ export function measureLab(
 	}
 	if (!hasReference) return withoutReferencePair("reference");
 	const ref = timing(frame, reference, start, end);
-	if (!ref) return withoutReferencePair("reference-levels");
+	if (!ref || typeof ref === "string")
+		return withoutReferencePair(
+			ref === "samples" ? "reference-samples" : "reference-levels",
+		);
 	const stable = (p: Summary) => p.count > 0 && p.max - p.min <= p.mean * 0.1;
 	const cycle =
 		stable(m.period) &&

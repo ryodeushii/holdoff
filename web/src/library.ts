@@ -41,6 +41,9 @@ export function library(
 ) {
 	let retention = preferences();
 	const dialog = node<HTMLDialogElement>("#library-dialog");
+	const heading = node("#library-dialog h2");
+	heading.id = "library-heading";
+	dialog.setAttribute("aria-labelledby", heading.id);
 	const error = node("#library-error"),
 		list = node("#recordings");
 	const seconds = node<HTMLInputElement>("#seconds"),
@@ -49,6 +52,21 @@ export function library(
 		duration = node<HTMLInputElement>("#record-duration");
 	const start = node<HTMLButtonElement>("#record-disk");
 	const form = node<HTMLFormElement>("#retention");
+	const retentionOptions = document.createElement("details");
+	retentionOptions.className = "recording-retention";
+	const retentionHeading = document.createElement("summary");
+	retentionHeading.id = "recording-retention";
+	retentionHeading.textContent = "Rolling history settings";
+	list.after(retentionOptions);
+	retentionOptions.append(retentionHeading, form);
+	dialog.querySelector("hr")?.remove();
+	const capacity = node("#capacity");
+	const recordingStatus = document.createElement("p");
+	recordingStatus.id = "recording-availability";
+	recordingStatus.setAttribute("role", "status");
+	const recordingActions = document.createElement("div");
+	recordingActions.className = "recording-start";
+	recordingActions.append(start, recordingStatus);
 	const destinationTools = document.createElement("div");
 	destinationTools.className = "recording-destination";
 	const destinationLabel = document.createElement("label");
@@ -82,7 +100,7 @@ export function library(
 		estimate,
 		originEstimate,
 	);
-	list.before(destinationTools);
+	list.before(destinationTools, recordingActions);
 	let destination: FileSystemFileHandle | undefined;
 	let choosingDestination = false;
 	const read = () => ({
@@ -97,13 +115,18 @@ export function library(
 	let bytes = 0;
 	function preview() {
 		const v = read();
-		node("#capacity").textContent = validRetention(v)
+		capacity.textContent = validRetention(v)
 			? `${bytes / 1024} KiB each · up to ${Math.floor((v.memory * MiB) / bytes).toLocaleString("en-US")} frames or ${v.seconds} s`
 			: "Enter 1–86,400 seconds and 1–1,024 MiB.";
 	}
 	function apply() {
-		if (!form.reportValidity() || !validRetention(read())) return false;
-		retention = read();
+		const values = read();
+		if (!validRetention(values)) {
+			retentionOptions.open = true;
+			form.reportValidity();
+			return false;
+		}
+		retention = values;
 		try {
 			localStorage.setItem(key, JSON.stringify(retention));
 		} catch {
@@ -141,6 +164,9 @@ export function library(
 			!canRecord ||
 			choosingDestination ||
 			(direct && !destination);
+		recordingStatus.textContent = canRecord
+			? ""
+			: "Live recording needs WebUSB. You can still import and replay archives.";
 		estimate.textContent = quota.validity.valid
 			? `Up to ${Math.floor(limit / bytes).toLocaleString("en-US")} frames · ${(limit / MiB).toLocaleString("en-US", { maximumFractionDigits: 2 })} MiB raw at these settings.`
 			: "Enter a raw data limit.";
@@ -194,18 +220,24 @@ export function library(
 	archiveTools.className = "recording-archive-tools";
 	const choose = document.createElement("button");
 	choose.type = "button";
+	choose.id = "record-import";
 	choose.textContent = "Import archive";
 	const file = document.createElement("input");
 	file.type = "file";
 	file.accept = ".ohrec";
 	file.hidden = true;
 	const help = document.createElement("small");
-	help.textContent = `Archive files keep raw frames and applied settings. Import adds a copy. Up to ${archiveLimitMiB} MiB of raw data per file.`;
+	help.textContent = `An .ohrec archive keeps the original frames and applied settings. Import adds a local copy. Raw data limit: ${archiveLimitMiB} MiB per archive.`;
 	const status = document.createElement("p");
 	status.className = "recording-archive-status";
 	status.setAttribute("role", "status");
+	const savedHeading = document.createElement("h3");
+	savedHeading.id = "recordings-heading";
+	savedHeading.textContent = "Saved recordings";
+	list.setAttribute("role", "region");
+	list.setAttribute("aria-labelledby", savedHeading.id);
 	archiveTools.append(choose, file, help);
-	list.before(archiveTools);
+	list.before(savedHeading, archiveTools);
 	archiveTools.after(status);
 
 	let request = 0;
@@ -219,7 +251,7 @@ export function library(
 		for (const button of list.querySelectorAll<HTMLButtonElement>(
 			".recording-export",
 		))
-			button.disabled = archiveBusy;
+			button.disabled = archiveBusy || !!button.closest("[aria-busy=true]");
 	}
 	async function archiveAction(
 		progress: string,
@@ -250,34 +282,54 @@ export function library(
 			if (dialog.open) {
 				importedId = info.id;
 				await refresh();
-				list.scrollTop = 0;
+				if (dialog.open) {
+					list.scrollTop = 0;
+					list.querySelector<HTMLButtonElement>(".recording-replay")?.focus();
+				}
 			}
 			return `Imported ${info.count} ${info.count === 1 ? "frame" : "frames"}${info.complete ? "." : " · unfinished."}`;
 		});
 	};
 	function recordingRow(info: RecordingInfo) {
 		const row = document.createElement("section");
-		const details = document.createElement("small");
-		details.textContent = `${new Date(info.started).toLocaleString()} · ${info.count} ${info.count === 1 ? "frame" : "frames"} · ${(info.bytes / MiB).toFixed(2)} MiB${info.complete ? "" : " · unfinished"}`;
-		if (info.hasInspection) details.textContent += " · Automated test";
+		const details = document.createElement("div");
+		details.className = "recording-row-detail";
+		const label = document.createElement("strong");
+		label.textContent = new Date(info.started).toLocaleString();
+		const infoLine = document.createElement("small");
+		infoLine.textContent = `${info.count} ${info.count === 1 ? "frame" : "frames"} · ${(info.bytes / MiB).toFixed(2)} MiB${info.complete ? "" : " · unfinished"}`;
+		details.append(label, infoLine);
+		if (info.hasInspection) infoLine.textContent += " · Automated test";
 		if (info.investigation)
-			details.textContent += ` · ${info.investigation.markers.length}/${info.investigation.count} events · ${info.investigation.description}`;
+			infoLine.textContent += ` · ${info.investigation.markers.length}/${info.investigation.count} events · ${info.investigation.description}`;
 		if (info.timing) {
 			const { requestedSeconds, elapsedSeconds, stopReason } = info.timing;
-			details.textContent += ` · ${elapsedSeconds.toFixed(2)} s elapsed · ${requestedSeconds === undefined ? "No time limit" : `${requestedSeconds} s limit`} · ${recordingStopLabel[stopReason]}`;
+			infoLine.textContent += ` · ${elapsedSeconds.toFixed(2)} s elapsed · ${requestedSeconds === undefined ? "No time limit" : `${requestedSeconds} s limit`} · ${recordingStopLabel[stopReason]}`;
 		}
 		const actions = document.createElement("div");
 		actions.className = "recording-row-actions";
 		const load = document.createElement("button");
-		load.textContent = info.id === importedId ? "Replay imported" : "Replay";
+		const active = info.id === activeId;
+		if (active) infoLine.textContent += " · Open in workspace";
+		load.className = "recording-replay";
+		load.textContent = active
+			? "Return to replay"
+			: info.id === importedId
+				? "Replay imported"
+				: "Replay";
+		load.setAttribute(
+			"aria-label",
+			`${load.textContent}: ${label.textContent}`,
+		);
 		load.disabled = !info.count;
 		load.onclick = () => {
 			dialog.close();
-			open(info);
+			if (!active) open(info);
 		};
 		const save = document.createElement("button");
 		save.className = "recording-export";
 		save.textContent = "Export archive";
+		save.setAttribute("aria-label", `Export archive: ${label.textContent}`);
 		save.onclick = () => {
 			void archiveAction("Preparing recording archive…", async () => {
 				const link = document.createElement("a");
@@ -293,28 +345,50 @@ export function library(
 			});
 		};
 		const remove = document.createElement("button");
+		remove.className = "recording-delete";
 		remove.textContent = "Delete";
-		remove.disabled = info.id === activeId;
+		remove.disabled = active;
 		if (remove.disabled)
 			remove.title = "Close this recording by opening another capture first.";
-		remove.onclick = async () => {
-			if (remove.textContent === "Delete") {
-				remove.textContent = "Confirm delete";
-				return;
-			}
-			remove.disabled = load.disabled = save.disabled = true;
+		const confirm = document.createElement("button");
+		confirm.textContent = "Confirm delete";
+		const cancel = document.createElement("button");
+		cancel.textContent = "Cancel";
+		const deletion = document.createElement("div");
+		deletion.className = "recording-row-actions";
+		deletion.hidden = true;
+		deletion.append(confirm, cancel);
+		remove.onclick = () => {
+			deletion.hidden = false;
+			confirm.focus();
+			remove.hidden = true;
+		};
+		cancel.onclick = () => {
+			remove.hidden = false;
+			remove.focus();
+			deletion.hidden = true;
+		};
+		confirm.onclick = async () => {
+			row.setAttribute("aria-busy", "true");
+			confirm.disabled = cancel.disabled = load.disabled = save.disabled = true;
 			try {
 				await deleteRecording(info.id);
-				if (dialog.open) await refresh();
+				if (dialog.open) {
+					await refresh();
+					choose.focus();
+				}
 			} catch (e) {
-				error.textContent = String(e);
-				remove.disabled = false;
+				error.textContent = `Could not delete the recording: ${String(e)}`;
+				row.removeAttribute("aria-busy");
+				confirm.disabled = cancel.disabled = false;
 				load.disabled = !info.count;
 				save.disabled = archiveBusy;
+				confirm.focus();
 			}
 		};
-		for (const button of [load, save, remove]) button.type = "button";
-		actions.append(load, save, remove);
+		for (const button of [load, save, remove, confirm, cancel])
+			button.type = "button";
+		actions.append(load, save, remove, deletion);
 		row.append(details, actions);
 		return row;
 	}
@@ -330,7 +404,9 @@ export function library(
 				: -1;
 			if (imported > 0) entries.unshift(...entries.splice(imported, 1));
 			list.replaceChildren(...entries.map(recordingRow));
-			if (!entries.length) list.textContent = "No local recordings.";
+			if (!entries.length)
+				list.textContent =
+					"No recordings in this browser. Import an .ohrec archive to replay it.";
 			localAvailable = true;
 			recordingControls();
 			archiveControls();
@@ -351,6 +427,7 @@ export function library(
 		activeId = id;
 		importedId = undefined;
 		canRecord = available;
+		retentionOptions.open = false;
 		bytes = captureLayout(settings).bytes;
 		populate(retention);
 		error.textContent = "";

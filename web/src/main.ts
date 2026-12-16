@@ -1,4 +1,5 @@
 import "./offline.ts";
+import "./trigger-preview.css";
 import { acquire } from "./acquire.ts";
 import { captureRecipe, recipeView } from "./analysis-recipe.ts";
 import { burst, type Generator } from "./burst.ts";
@@ -57,6 +58,7 @@ import {
 	snapshot,
 	testDraft,
 } from "./workspace.ts";
+import { zeroCenter } from "./zero-center.ts";
 
 const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
 const run = button("run"),
@@ -350,11 +352,39 @@ async function runSweep(
 function switchingOutput() {
 	return outputDrive.state === "Starting" || outputDrive.state === "Stopping";
 }
+const updateZeroCenter = zeroCenter(async (work) => {
+	if (
+		controller ||
+		!available ||
+		finite !== "Off" ||
+		outputDrive.state !== "Off"
+	)
+		throw Error("Stop capture and generator output first.");
+	const session = new AbortController();
+	controller = session;
+	deck.pause();
+	controls();
+	try {
+		const device = await chooseScope();
+		session.signal.throwIfAborted();
+		updateZeroCenter(device, true);
+		await work(device, session.signal);
+		if (device === selected)
+			report("Calibration Center · Scope released.", "Ready");
+	} finally {
+		controller = undefined;
+		controls();
+	}
+}, stop);
 function controls() {
 	const name = node("#name");
 	name.hidden = running;
 	if (!running) name.textContent = displayed?.name ?? "";
 	const busy = !!controller;
+	updateZeroCenter(
+		selected,
+		!available || busy || finite !== "Off" || outputDrive.state !== "Off",
+	);
 	run.textContent = busy ? "Stop" : "Run";
 	run.dataset.busy = String(busy);
 	run.disabled =

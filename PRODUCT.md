@@ -41,7 +41,20 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 
 **Deferred:** independent gain and time calibration, matched-cable skew, a characterized filter, known generator loads and independent shutdown observation, physical video and bus qualification require equipment or fixtures. Keep native application work and deployment out of scope until separately authorized.
 
+### Calibration Center and daily use
+
+- Track the manufacturer’s self-calibration separately from probe compensation and external gain correction. Preserve the original offset and gain tables before trials. Validate identity, geometry, markers and integrity; never use another unit's calibration.
+- Display a conservative warm-up estimate, last successful check, local history, before/after residuals and optional due reminders. Require bare inputs, 20 minutes powered and stable temperature. Recheck after a 5 °C change. Never imply a temperature sensor or a required calendar interval.
+- Investigate the Windows DAC feedback loop, converter modes, ranges and signal source. Run a bounded temporary comparison, reject unstable or worse candidates and verify restoration. Keep factory, per-device zero and independent two-point calibration separate. Do not write firmware or EEPROM. Persistent device changes require a separate decision, validated rollback and explicit authorization.
+- Explain clipping, effective resolution, noise and unresolved measurements. Show sample distributions, noise density and evidence for periodic pickup or converter artifacts without treating them as diagnoses.
+- Preview level and hysteresis, explain waiting and add multi-input software logic. Distinguish sampled conditions from a physical trigger.
+- Audit recording, comparison, analysis, contextual help and responsive layout in shared Chrome. Keep the external checks above separate from offline verification.
+
 ### Release checks
+
+- [Calibration Center](docs/qualification.md#bare-input-validation) passed two full bare-input comparisons and an interrupted trial on V1.00/E005. Eleven groups improved in both passes. Only current-session results can drive volatile shifts. No EEPROM or firmware write path. Leave excluded groups at factory offsets; multi-input accuracy and gain still require external checks.
+- [Trigger and measurement controls](README.md#acquisition-controls) show comparator bands, gate quality and missing-value explanations. [Logic events](README.md#events) combine two to four sampled inputs with hysteresis. Noise analysis distinguishes density estimates from candidate interference.
+- Chrome replay covered archive import, exact seek and resume, Analyze, a hysteretic OR match, unresolved frequency, recorded overlays and XY at desktop and 390 px widths.
 
 - [Classic CAN](README.md#classic-can-traffic) uses CRC-checked rate detection, grouped traffic and sampled bit inspection. Chrome replay covered indexed byte and CRC matches; physical bus capture remains unqualified.
 - [Software events](web/src/events.ts) support two- and three-edge chains. Guard levels, holdoff and measured delays apply to samples within a record, not the hardware trigger.

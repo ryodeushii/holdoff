@@ -1,3 +1,24 @@
+.signal-noise-plots :where(figcaption) span,
+.signal-noise-tones :where(summary) span {
+	color: var(--muted);
+	font: 11px / 1.5 var(--mono);
+}
+
+.signal-noise-plots canvas {
+	display: block;
+	width: 100%;
+	height: 126px;
+	background: var(--base);
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+}
+
+.signal-noise-method p {
+	margin: 5px 0;
+	max-width: 85ch;
+	color: var(--muted);
+}
+
 .signal-analysis {
 	background: var(--panel);
 	color: inherit;
@@ -407,6 +428,89 @@
 	:is(h3, summary, button, .signal-inspection-scroll):focus-visible {
 	outline: 1px solid var(--c4);
 	outline-offset: 1px;
+}
+
+.signal-noise-panel,
+.signal-noise-evidence,
+.signal-noise-plots figure {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+}
+
+.signal-noise-panel {
+	gap: 10px;
+}
+
+.signal-noise-evidence {
+	border-block: 1px solid var(--edge);
+	padding-block: 8px;
+}
+
+.signal-noise-kind {
+	margin: 0;
+	font-weight: 600;
+}
+
+.signal-noise-findings,
+.signal-noise-metrics {
+	display: grid;
+	gap: 6px 12px;
+	margin: 0;
+}
+
+.signal-noise-findings > div {
+	display: grid;
+	grid-template-columns: minmax(11ch, 18ch) minmax(0, 1fr);
+	gap: 4px 8px;
+}
+
+.signal-noise-panel dt {
+	color: var(--muted);
+}
+
+.signal-noise-panel dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.signal-noise-metrics {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+}
+
+.signal-noise-metrics dd {
+	font: 13px / 1.45 var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+
+.signal-noise-plots {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+	gap: 10px 12px;
+	align-items: start;
+}
+
+.signal-noise-plots figure {
+	margin: 0;
+}
+
+.signal-noise-plots figcaption {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 2px 8px;
+	font-weight: 600;
+}
+
+.signal-noise-panel summary {
+	width: fit-content;
+	cursor: pointer;
+}
+
+@media (max-width: 460px) {
+	.signal-noise-findings > div {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 .signal-empty {

@@ -19,8 +19,16 @@
 	<label data-event-for="logic" hidden>
 		Combine
 		<select id="event-logic">
-			<option value="and">Edge AND level</option>
-			<option value="or">Either edge (OR)</option>
+			<option value="and">All conditions (AND)</option>
+			<option value="or">Any condition (OR)</option>
+		</select>
+	</label>
+	<label data-event-for="logic" hidden>
+		Inputs in logic
+		<select id="event-logic-count">
+			<option value="2">2 inputs</option>
+			<option value="3">3 inputs</option>
+			<option value="4">4 inputs</option>
 		</select>
 	</label>
 	<label data-event-for="sequence" hidden>
@@ -55,11 +63,20 @@
 	<label data-event-for="bounce settling" hidden>Search for<select id="event-verdict"><option value="all">Confirmed</option><option value="fault">Failures only</option></select></label>
 	<p class="event-editor-hint" data-event-for="bounce" hidden>Time from first contact to final entry. Each extra edge counts as one reversal. Leave filtering at 0 to see all resolved glitches. Allow enough capture time for the stable window after the last bounce.</p>
 	<p class="event-editor-hint" data-event-for="settling" hidden>Measure from a threshold crossing to entry into the target band. The stable window confirms entry; it does not add to settling time. Use a simultaneous reference for an independent start.</p>
-	<label data-event-for="edge period jitter logic sequence">
+	<label data-event-for="edge period jitter sequence">
 		<span data-sequence-label="A edge">Edge</span>
 		<select id="event-edge">
 			<option value="rising">Rising</option>
 			<option value="falling">Falling</option>
+		</select>
+	</label>
+	<label data-event-for="logic" hidden>
+		First condition
+		<select id="event-logic-first">
+			<option value="rising">Rising edge</option>
+			<option value="falling">Falling edge</option>
+			<option value="high">High level</option>
+			<option value="low">Low level</option>
 		</select>
 	</label>
 	<label data-event-for="pulse runt" hidden>
@@ -80,6 +97,10 @@
 		<span data-sequence-label="A threshold (V)">Threshold (V)</span>
 		<input id="event-level" type="number" step="any" value="0.2" />
 	</label>
+	<label data-event-for="edge pulse period jitter logic sequence timeout" title="Volts on each side of the threshold. Zero disables hysteresis.">
+		<span data-sequence-label="A hysteresis (±V)">Hysteresis (±V)</span>
+		<input id="event-hysteresis" type="number" step="any" min="0" value="0">
+	</label>
 	<label data-event-for="period" hidden>
 		Min period (µs)
 		<input id="event-min-period-us" type="number" step="any" min="0" value="50" />
@@ -99,24 +120,44 @@
 		<span data-sequence-label="B input">Second input</span>
 		<select id="event-other-channel" disabled><option value="">No inputs</option></select>
 	</label>
-	<label data-event-for="sequence either-edge" hidden>
+	<label data-event-for="sequence" hidden>
 		<span data-sequence-label="B edge">Second edge</span>
 		<select id="event-other-edge">
 			<option value="rising">Rising</option>
 			<option value="falling">Falling</option>
 		</select>
 	</label>
-	<label data-event-for="qualifying-level" hidden>
-		Qualifying level
+	<label data-event-for="logic" hidden>
+		Second condition
 		<select id="event-other-state">
-			<option value="high">High</option>
-			<option value="low">Low</option>
+			<option value="high">High level</option>
+			<option value="low">Low level</option>
+			<option value="rising">Rising edge</option>
+			<option value="falling">Falling edge</option>
 		</select>
 	</label>
 	<label data-event-for="logic sequence" hidden>
 		<span data-sequence-label="B threshold (V)">Second threshold (V)</span>
 		<input id="event-other-level" type="number" step="any" value="1" />
 	</label>
+	<label data-event-for="logic sequence" hidden>
+		<span data-sequence-label="B hysteresis (±V)">Second hysteresis (±V)</span>
+		<input id="event-other-hysteresis" type="number" step="any" min="0" value="0">
+	</label>
+	<template id="event-logic-extra">
+		<div class="event-editor-operand" role="group" hidden>
+			<label><span data-input-label>Input</span><select data-input disabled></select></label>
+			<label>Condition<select data-predicate>
+				<option value="high">High level</option>
+				<option value="low">Low level</option>
+				<option value="rising">Rising edge</option>
+				<option value="falling">Falling edge</option>
+			</select></label>
+			<label>Threshold (V)<input data-level type="number" step="any" value="1"></label>
+			<label>Hysteresis (±V)<input data-hysteresis type="number" step="any" min="0" value="0"></label>
+		</div>
+	</template>
+	<p id="event-logic-hint" class="event-editor-hint" data-event-for="logic" hidden></p>
 	<label data-event-for="pulse" hidden>
 		Width comparison
 		<select id="event-width-comparison">
@@ -161,6 +202,10 @@
 		<input id="event-third-level" type="number" step="any" value="1" />
 	</label>
 	<label data-event-for="third-edge" hidden>
+		C hysteresis (±V)
+		<input id="event-third-hysteresis" type="number" step="any" min="0" value="0">
+	</label>
+	<label data-event-for="third-edge" hidden>
 		Min B → C delay (µs)
 		<input id="event-third-min-us" type="number" step="any" min="0" value="0" />
 	</label>
@@ -192,6 +237,10 @@
 			Guard threshold (V)
 			<input id="event-guard-level" type="number" step="any" value="1" />
 		</label>
+		<label data-event-for="level-guard" hidden>
+			Guard hysteresis (±V)
+			<input id="event-guard-hysteresis" type="number" step="any" min="0" value="0">
+		</label>
 		<p id="event-holdoff-hint" class="event-editor-hint">
 			Holdoff delays when a new match can start. It begins at the last accepted match’s final sample. Set it to 0 to turn it off.
 		</p>
@@ -199,6 +248,9 @@
 			The guard input must be at the required level on the sample that completes the match.
 		</p>
 	</div>
+	<p class="event-editor-hint" data-event-for="edge pulse period jitter logic sequence timeout" hidden>
+		Software hysteresis keeps the prior level inside the band. High starts at threshold + hysteresis; low starts below threshold − hysteresis. Use 0 for a single threshold.
+	</p>
 	<label data-event-for="window" hidden>
 		Crossing
 		<select id="event-window-direction">

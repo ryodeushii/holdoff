@@ -14,9 +14,21 @@ import {
 } from "./transient.ts";
 
 type Channel = 1 | 2 | 3 | 4;
-type Threshold = { channel: Channel; level: number };
+export type Threshold = {
+	channel: Channel;
+	level: number;
+	hysteresisV?: number;
+};
 type Edge = Threshold & { slope: "rising" | "falling" };
 type Level = Threshold & { state: "high" | "low" };
+type LogicInput = Edge | Level;
+type Logic = {
+	kind: "logic";
+	operator: "and" | "or";
+	first: LogicInput;
+	second: LogicInput;
+	additional?: LogicInput[];
+} & MatchOptions;
 type Polarity = "positive" | "negative";
 type Band = { channel: Channel; low: number; high: number };
 type TimeRange = { minUs: number; maxUs: number };
@@ -38,18 +50,7 @@ export type Condition =
 	| ({ kind: "pulse"; polarity: Polarity; width: Width } & Threshold)
 	| ({ kind: "period" } & Edge & TimeRange)
 	| ({ kind: "jitter"; maxUs: number } & Edge)
-	| ({
-			kind: "logic";
-			operator: "and";
-			first: Edge;
-			second: Level;
-	  } & MatchOptions)
-	| ({
-			kind: "logic";
-			operator: "or";
-			first: Edge;
-			second: Edge;
-	  } & MatchOptions)
+	| Logic
 	| Sequence
 	| ({ kind: "window"; direction: "entry" | "exit" } & Band)
 	| ({ kind: "runt"; polarity: Polarity } & Band)
@@ -63,6 +64,10 @@ export type Match = {
 	detail?: string;
 	transient?: Transient;
 };
+
+function logicInputs(c: Logic) {
+	return [c.first, c.second, ...(c.additional ?? [])];
+}
 
 export function validateCondition(
 	c: Condition,
@@ -87,6 +92,20 @@ export function validateCondition(
 	function threshold(input: Threshold, label: string) {
 		channel(input.channel);
 		volts(input.level, label);
+		const margin = input.hysteresisV;
+		if (
+			margin !== undefined &&
+			(!Number.isFinite(margin) ||
+				margin < 0 ||
+				(margin > 0 &&
+					(!(input.level - margin < input.level) ||
+						!(input.level + margin > input.level) ||
+						!Number.isFinite(input.level - margin) ||
+						!Number.isFinite(input.level + margin))))
+		)
+			throw new Error(
+				`Enter a nonnegative hysteresis for ${label} that gives distinct finite limits.`,
+			);
 	}
 	function time(value: number, label: string, allowZero = false) {
 		if (!Number.isFinite(value) || value < 0 || (!allowZero && value === 0))
@@ -127,12 +146,23 @@ export function validateCondition(
 			threshold(c, "the threshold");
 			bounds(c, "period");
 			break;
-		case "logic":
-			threshold(c.first, "the first threshold");
-			threshold(c.second, "the second threshold");
-			if (c.first.channel === c.second.channel)
-				throw new Error("Select different inputs for the logic condition.");
+		case "logic": {
+			if (c.operator !== "and" && c.operator !== "or")
+				throw new Error("Choose AND or OR for the logic condition.");
+			const inputs = new Set<number>();
+			for (const [i, input] of logicInputs(c).entries()) {
+				threshold(input, `logic threshold ${i + 1}`);
+				if ("slope" in input) {
+					if (input.slope !== "rising" && input.slope !== "falling")
+						throw new Error("Set each logic edge to rising or falling.");
+				} else if (input.state !== "high" && input.state !== "low")
+					throw new Error("Set each logic level to high or low.");
+				if (inputs.has(input.channel))
+					throw new Error("Select different inputs for the logic condition.");
+				inputs.add(input.channel);
+			}
 			break;
+		}
 		case "sequence":
 			threshold(c.first, "the first threshold");
 			threshold(c.second, "the second threshold");
@@ -166,20 +196,29 @@ export function validateCondition(
 	}
 }
 
+function thresholdText(input: Threshold) {
+	return input.hysteresisV
+		? `${input.level} V (±${input.hysteresisV} V)`
+		: `${input.level} V`;
+}
+
 function edgeText(input: Edge) {
-	return `CH${input.channel} ${input.slope} through ${input.level} V`;
+	return `CH${input.channel} ${input.slope} through ${thresholdText(input)}`;
 }
 
 function stateText(input: Level) {
 	const relation = input.state === "high" ? "at or above" : "below";
+	if (input.hysteresisV)
+		return `CH${input.channel} ${input.state}, threshold ${thresholdText(input)}`;
 	return `CH${input.channel} ${relation} ${input.level} V`;
 }
 
 function withMatchOptions(
 	description: string,
 	{ guard, holdoffUs }: MatchOptions,
+	end = "the final edge",
 ) {
-	if (guard) description += `; require ${stateText(guard)} at the final edge`;
+	if (guard) description += `; require ${stateText(guard)} at ${end}`;
 	if (holdoffUs)
 		description += `; holdoff ${holdoffUs} µs from match to next start`;
 	return description;
@@ -200,7 +239,7 @@ export function describeCondition(c: Condition): string {
 				width.comparison === "range"
 					? `${width.minUs}–${width.maxUs} µs inclusive`
 					: `${width.comparison === "above" ? "longer" : "shorter"} than ${width.us} µs`;
-			return `CH${c.channel} ${c.polarity} pulse at ${c.level} V, ${duration}`;
+			return `CH${c.channel} ${c.polarity} pulse at ${thresholdText(c)}, ${duration}`;
 		}
 		case "jitter":
 			return `${edgeText(c)}, adjacent periods differ by more than ${c.maxUs} µs`;
@@ -208,8 +247,13 @@ export function describeCondition(c: Condition): string {
 			return `${edgeText(c)}, period outside ${c.minUs}–${c.maxUs} µs (inclusive limits)`;
 		case "logic":
 			return withMatchOptions(
-				`${edgeText(c.first)} ${c.operator === "and" ? `while ${stateText(c.second)}` : `or ${edgeText(c.second)}`}`,
+				logicInputs(c)
+					.map((input) =>
+						"slope" in input ? edgeText(input) : stateText(input),
+					)
+					.join(c.operator === "and" ? " and " : " or "),
 				c,
+				"the match",
 			);
 		case "sequence":
 			return withMatchOptions(
@@ -243,11 +287,69 @@ function crossed(values: Float64Array, i: number, edge: Edge) {
 	);
 }
 
-function holds(value: number, input: Level) {
-	return (
-		Number.isFinite(value) &&
-		(input.state === "high" ? value >= input.level : value < input.level)
-	);
+function levelTracker(input: Pick<Threshold, "level" | "hysteresisV">) {
+	const margin = input.hysteresisV ?? 0;
+	const low = input.level - margin;
+	const high = input.level + margin;
+	let state: boolean | undefined;
+	return (value: number): boolean | undefined => {
+		if (!Number.isFinite(value)) state = undefined;
+		else if (value >= high) state = true;
+		else if (value < low) state = false;
+		return state;
+	};
+}
+
+function levelReader(input: Level) {
+	const high = input.state === "high";
+	const track = levelTracker(input);
+	return (value: number) => {
+		const state = track(value);
+		return state === undefined ? undefined : state === high;
+	};
+}
+
+// A sequence inspects older edges only when its final edge fits. Each cursor
+// still sees every earlier sample since the last gap, even if it skips candidates.
+function edgeReader(
+	values: Float64Array,
+	edge: Edge,
+): { at: (i: number) => boolean; reset?: (next: number) => void } {
+	if (!edge.hysteresisV) return { at: (i: number) => crossed(values, i, edge) };
+	const track = levelTracker(edge);
+	const rising = edge.slope === "rising";
+	let last = -1;
+	let state: boolean | undefined;
+	return {
+		at(i: number) {
+			let hit = false;
+			while (last < i) {
+				const previous = state;
+				state = track(values[++last]);
+				hit = previous === !rising && state === rising;
+			}
+			return hit;
+		},
+		reset(next: number) {
+			last = next - 1;
+			state = track(NaN);
+		},
+	};
+}
+
+function logicReader(input: LogicInput, values: Float64Array) {
+	if ("slope" in input) {
+		const edge = edgeReader(values, input);
+		return (i: number) => (edge.at(i) ? ("entered" as const) : false);
+	}
+	const level = levelReader(input);
+	let previous: boolean | undefined;
+	return (i: number) => {
+		const active = level(values[i]);
+		const entered = previous === false && active === true;
+		previous = active;
+		return entered ? ("entered" as const) : active;
+	};
 }
 
 // Snap only floating-point roundoff, not a threshold between samples.
@@ -315,6 +417,7 @@ export function matches(
 	const guardValues =
 		guard && frame.values[frame.channels.indexOf(guard.channel)];
 	if (guard && !guardValues) return result;
+	const readGuard = guard && levelReader(guard);
 	const holdoff =
 		"holdoffUs" in c && c.holdoffUs
 			? Math.max(1, Math.ceil(sampleCount(c.holdoffUs, us)))
@@ -328,14 +431,15 @@ export function matches(
 				priorStart = -1;
 			let lastCrossing = -1;
 			let lastFraction = 0;
+			const edge = edgeReader(values, c);
+			const crossingLevel =
+				c.level + (c.slope === "rising" ? 1 : -1) * (c.hysteresisV ?? 0);
 			for (let i = 1; i < values.length && result.length < limit; i++) {
 				const value = values[i];
+				const hit = edge.at(i);
 				if (!Number.isFinite(value)) lastCrossing = priorStart = -1;
-				else if (
-					Number.isFinite(previous) &&
-					crossesLevel(previous, value, c)
-				) {
-					const fraction = (c.level - previous) / (value - previous);
+				else if (hit) {
+					const fraction = (crossingLevel - previous) / (value - previous);
 					if (lastCrossing >= 0) {
 						const periodUs =
 							(i - lastCrossing + (fraction - lastFraction)) * us;
@@ -382,39 +486,43 @@ export function matches(
 		}
 		case "edge":
 		case "logic": {
-			const first = c.kind === "edge" ? c : c.first;
-			const other =
-				c.kind === "logic"
-					? frame.values[frame.channels.indexOf(c.second.channel)]
-					: undefined;
-			if (c.kind === "logic" && !other) break;
-			const length =
-				other && c.kind === "logic"
-					? c.operator === "and"
-						? Math.min(values.length, other.length)
-						: Math.max(values.length, other.length)
-					: values.length;
+			const inputs = c.kind === "edge" ? [c] : logicInputs(c);
+			const and = c.kind === "logic" && c.operator === "and";
+			const levelsOnly = and && inputs.every((input) => "state" in input);
+			let length = and ? Infinity : 0;
+			const readers = [];
+			for (const input of inputs) {
+				const trace = frame.values[frame.channels.indexOf(input.channel)];
+				if (!trace) return result;
+				length = and
+					? Math.min(length, trace.length)
+					: Math.max(length, trace.length);
+				readers.push({ trace, read: logicReader(input, trace) });
+			}
 			const end = Math.min(length, guardValues?.length ?? length);
 			let nextStart = 0;
-			for (let i = 1; i < end && result.length < limit; i++) {
-				if (i < nextStart) {
-					if (
-						Number.isFinite(values[i]) &&
-						(!other || Number.isFinite(other[i])) &&
-						(!guardValues || Number.isFinite(guardValues[i]))
-					)
-						continue;
-					nextStart = 0;
+			let previousAll: boolean | undefined;
+			for (let i = 0; i < end && result.length < limit; i++) {
+				const guardValue = guardValues ? guardValues[i] : NaN;
+				const qualified = !readGuard || readGuard(guardValue) === true;
+				let gap = !!guardValues && !Number.isFinite(guardValue);
+				let anyEntry = false;
+				let all = true;
+				let unknown = false;
+				for (let j = 0; j < readers.length; j++) {
+					const { trace, read } = readers[j];
+					gap ||= !Number.isFinite(trace[i]);
+					const state = read(i);
+					anyEntry ||= state === "entered";
+					all &&= !!state;
+					unknown ||= state === undefined;
 				}
-				if (guard && guardValues && !holds(guardValues[i], guard)) continue;
-				const edge = crossed(values, i, first);
-				const hit =
-					c.kind === "edge" || !other
-						? edge
-						: c.operator === "and"
-							? edge && holds(other[i], c.second)
-							: edge || crossed(other, i, c.second);
-				if (hit) {
+				const hit = and
+					? all && (levelsOnly ? previousAll === false : anyEntry)
+					: anyEntry;
+				previousAll = unknown ? undefined : all;
+				if (gap) nextStart = 0;
+				if (hit && qualified && i >= nextStart) {
 					result.push({ start: i, end: i + 1 });
 					nextStart = i + holdoff;
 				}
@@ -428,7 +536,10 @@ export function matches(
 				c.third && frame.values[frame.channels.indexOf(c.third.channel)];
 			if (c.third && !third) break;
 			const finalValues = third ?? second;
-			const finalEdge = c.third ?? c.second;
+			const firstEdge = edgeReader(values, c.first);
+			const secondEdge = edgeReader(second, c.second);
+			const finalEdge =
+				c.third && third ? edgeReader(third, c.third) : secondEdge;
 			const end = Math.min(
 				values.length,
 				second.length,
@@ -451,10 +562,14 @@ export function matches(
 					(guardValues && !Number.isFinite(guardValues[i]))
 				) {
 					nextFirst = nextSecond = i + 2;
+					firstEdge.reset?.(i + 1);
+					secondEdge.reset?.(i + 1);
+					if (third) finalEdge.reset?.(i + 1);
+					readGuard?.(NaN);
 					continue;
 				}
-				if (!crossed(finalValues, i, finalEdge)) continue;
-				if (guard && guardValues && !holds(guardValues[i], guard)) continue;
+				const qualified = !guardValues || readGuard?.(guardValues[i]) === true;
+				if (!finalEdge.at(i) || !qualified) continue;
 
 				// Search A only after B fits the final edge's window. An
 				// expired B never consumes an A that a later B could use.
@@ -464,11 +579,10 @@ export function matches(
 					middle++
 				) {
 					nextSecond = middle + 1;
-					if (third && !crossed(second, middle, c.second)) continue;
+					if (third && !secondEdge.at(middle)) continue;
 					const latestStart = middle - minAB;
 					let start = Math.max(nextFirst, middle - maxAB);
-					while (start <= latestStart && !crossed(values, start, c.first))
-						start++;
+					while (start <= latestStart && !firstEdge.at(start)) start++;
 					nextFirst = start;
 					// A too-recent start remains available for a later B.
 					if (start > latestStart) continue;
@@ -506,6 +620,10 @@ export function matches(
 			const positive = c.polarity === "positive";
 			const threshold =
 				c.kind === "pulse" ? c.level : positive ? c.low : c.high;
+			const track = levelTracker({
+				level: threshold,
+				hysteresisV: c.kind === "pulse" ? c.hysteresisV : undefined,
+			});
 			const fullThreshold =
 				c.kind === "runt" ? (positive ? c.high : c.low) : undefined;
 			const width = c.kind === "pulse" ? c.width : undefined;
@@ -520,12 +638,13 @@ export function matches(
 			let fullSwing = false;
 			for (let i = 0; i < values.length && result.length < limit; i++) {
 				const value = values[i];
-				if (!Number.isFinite(value)) {
+				const state = track(value);
+				if (state === undefined) {
 					start = -1;
 					previous = undefined;
 					continue;
 				}
-				const active = positive ? value >= threshold : value < threshold;
+				const active = state === positive;
 				if (active && previous === false) {
 					start = i;
 					fullSwing = false;
@@ -560,10 +679,11 @@ export function matches(
 		}
 		case "timeout": {
 			const duration = sampleCount(c.durationUs, us);
+			const read = levelReader(c);
 			let start = -1;
 			let reported = false;
 			for (let i = 0; i < values.length && result.length < limit; i++) {
-				if (!holds(values[i], c)) {
+				if (!read(values[i])) {
 					start = -1;
 					reported = false;
 					continue;

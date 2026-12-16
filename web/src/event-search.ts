@@ -107,7 +107,11 @@ export function eventSearch(
 					" · Stable window exceeds this capture. Increase depth or shorten the window.";
 			if (frame && !busy) {
 				// Retained frames can have different wiring or timing.
-				if (protocol || condition.kind === "sequence")
+				if (
+					protocol ||
+					condition.kind === "sequence" ||
+					condition.kind === "logic"
+				)
 					previous.disabled = next.disabled = false;
 				try {
 					validateCondition(condition, frame.channels);

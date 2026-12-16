@@ -23,6 +23,7 @@ import {
 	pulseResolution,
 	videoSync,
 } from "./trigger.ts";
+import { mountTriggerPreview } from "./trigger-preview.ts";
 import {
 	addCalibrationFit,
 	calibrationFit,
@@ -450,6 +451,7 @@ export function editor(apply: (s: Settings) => void) {
 		return { enabled, scale, coupling, probe, position, bandwidth };
 	});
 	const calibration = calibrationEditor(read, update);
+	const updateTriggerPreview = mountTriggerPreview(node("#trigger-preview"));
 	function read(): Settings {
 		const roll = sweep.value === "Roll";
 		const settings: Settings = {
@@ -539,6 +541,7 @@ export function editor(apply: (s: Settings) => void) {
 		error.textContent = condition.textContent = changes.textContent = "";
 		try {
 			validate(settings);
+			updateTriggerPreview(settings, true);
 			if (original) previewChanges(settings, original);
 			if (settings.roll) {
 				condition.textContent =
@@ -563,6 +566,7 @@ export function editor(apply: (s: Settings) => void) {
 				? `${rule} Auto can show an untriggered trace. Timeout: one record duration plus 2 s.`
 				: `${rule} Normal waits for the armed edge until you stop.`;
 		} catch (e) {
+			updateTriggerPreview(settings, false);
 			error.textContent = e instanceof Error ? e.message : String(e);
 		}
 	}

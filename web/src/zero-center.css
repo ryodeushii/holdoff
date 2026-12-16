@@ -1,0 +1,55 @@
+#hardware {
+	width: min(650px, 95vw);
+}
+#zero-center {
+	border-block: 1px solid var(--edge);
+	margin: 14px 0;
+	padding: 12px 0;
+	overflow-wrap: anywhere;
+}
+#zero-center h3 {
+	margin: 0;
+}
+#zero-center label {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	margin: 12px 0;
+	line-height: 1.45;
+}
+#zero-center progress {
+	display: block;
+	width: 100%;
+	accent-color: var(--c3);
+}
+#zero-center progress[hidden] {
+	display: none;
+}
+#zero-status {
+	font: 12px / 1.5 var(--mono);
+	color: var(--c3);
+}
+#zero-history summary {
+	cursor: pointer;
+	padding: 8px 0;
+}
+#zero-results {
+	overflow: auto;
+	max-height: 34vh;
+}
+#zero-results table {
+	font: 12px var(--mono);
+	font-variant-numeric: tabular-nums;
+	width: 100%;
+	white-space: nowrap;
+}
+#zero-results :is(td, th) {
+	text-align: right;
+	padding: 5px;
+	border-bottom: 1px solid var(--edge);
+}
+#zero-results th {
+	position: sticky;
+	top: 0;
+	background: var(--base);
+}

@@ -416,6 +416,7 @@
         <label>Line<input type="number" id="video-line" min="1" step="1"></label>
       </div>
       <p id="condition" aria-live="polite"></p>
+      <div id="trigger-preview"></div>
     </fieldset>
     <p id="config-error" role="alert"></p>
     </div>
@@ -458,6 +459,24 @@
 <dialog id="hardware" aria-labelledby="hardware-title">
   <h2 id="hardware-title">6204BD · V1.00 / E005</h2><p id="identity">Check the board and calibration markers without starting capture.</p>
   <button id="verify">Check connection</button><button id="forget">Release device</button>
+  <section id="zero-center" aria-labelledby="zero-title">
+    <h3 id="zero-title">Calibration Center</h3>
+    <p id="zero-warm"></p>
+    <button id="zero-read">Read factory tables</button>
+    <button id="zero-backup" disabled>Download backup</button>
+    <p id="zero-board"></p>
+    <label><input id="zero-remind" type="checkbox" disabled> Remind me after 30 days on this browser</label>
+    <p>Recheck after a 5 °C temperature change. This scope does not report temperature to the app. No PSU or generator needed.</p>
+    <label><input id="zero-bare" type="checkbox"> All four inputs are bare, the temperature is stable and the scope has been powered for at least 20 minutes.</label>
+    <p>Trial measures all ranges and three ADC modes. Relays will click. Temporary changes affect only acquisition settings, never EEPROM. Keep the scope connected.</p>
+    <button id="zero-start" disabled>Run zero trial</button>
+    <button id="zero-stop" disabled>Stop trial</button>
+    <progress id="zero-progress" hidden max="36" value="0"></progress>
+    <p id="zero-status" role="status"></p>
+    <button id="zero-use" disabled>Use verified shifts</button>
+    <button id="zero-reset" disabled>Use factory settings</button>
+    <details id="zero-history"><summary>Checks and before / after</summary><select aria-label="Zero check date" id="zero-date"></select><p id="zero-detail"></p><div id="zero-results"></div></details>
+  </section>
   <p id="offline-status" role="status" hidden></p>
   <button type="button" id="install-app" hidden>Install app</button>
   <div class="actions"><button data-close>Close</button></div>

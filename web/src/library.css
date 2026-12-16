@@ -1,25 +1,54 @@
-.recording-archive-tools,
-.recording-destination,
-.recording-row-actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 4px 8px;
+#library-dialog {
+	inline-size: min(calc(100vw - 24px), 650px);
+	max-block-size: calc(100dvh - 24px);
+	overflow: auto;
+}
+
+#library-dialog h3 {
+	margin-block: 0 6px;
+}
+
+#library-dialog :is(.recording-start + h3, .recording-retention) {
+	margin-block-start: 16px;
+	border-block-start: 1px solid var(--edge);
+	padding-block-start: 12px;
+}
+
+#library-dialog .timing {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	margin-block-start: 10px;
+	border: 0;
+	padding: 0;
 }
 
 .recording-archive-tools,
-.recording-destination {
-	margin-top: 10px;
+.recording-destination,
+.recording-start,
+.recording-row-actions:not([hidden]) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+}
+
+.recording-destination,
+.recording-start {
+	margin-block-start: 10px;
 }
 
 .recording-destination label {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 4px 8px;
+	display: grid;
+	gap: 5px;
+	min-inline-size: 0;
+	font-size: 12px;
 }
 
-.recording-destination small {
+.recording-destination select {
+	max-inline-size: 100%;
+}
+
+.recording-destination small,
+.recording-archive-tools small {
 	flex-basis: 100%;
 	color: var(--muted);
 }
@@ -29,24 +58,54 @@
 	overflow-wrap: anywhere;
 }
 
-.recording-destination-status:empty {
+.recording-archive-status,
+#recording-availability {
+	margin-block: 4px;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+:is(
+	.recording-destination-status,
+	.recording-archive-status,
+	#recording-availability,
+	#library-error
+):empty {
 	display: none;
 }
 
-.recording-archive-tools small,
-.recording-archive-status {
-	color: var(--muted);
+#recordings {
+	max-block-size: min(260px, 35dvh);
 }
 
 #recordings section {
+	justify-content: space-between;
+	gap: 8px 12px;
 	flex-wrap: wrap;
-	gap: 4px 8px;
+	padding-block: 8px;
 }
 
-#recordings small {
-	flex-basis: 21ch;
+.recording-row-detail {
+	flex: 1 1 28ch;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
 }
 
-.recording-archive-status:empty {
-	display: none;
+.recording-row-detail small {
+	display: block;
+	margin-block-start: 3px;
+}
+
+.recording-retention summary {
+	cursor: pointer;
+}
+
+@media (pointer: coarse) {
+	#library-dialog :is(button, input:not([hidden]), select, summary) {
+		min-block-size: 44px;
+	}
+
+	.recording-retention summary {
+		align-content: center;
+	}
 }

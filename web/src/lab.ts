@@ -1,4 +1,10 @@
-import { labUnavailable } from "./help-lab.ts";
+import {
+	type ChannelQuality,
+	channelQuality,
+	qualityLine,
+	qualityWarnings,
+} from "./capture-quality.ts";
+import { labUnavailable, qualityAdvice, qualityMethod } from "./help-lab.ts";
 import {
 	captureContext,
 	captureUtc,
@@ -44,8 +50,14 @@ const phaseSummaryHelp =
 	"The resolved phase angles cancel out. No preferred angle or finite circular spread can be reported. Inspect the trend or gate a more consistent interval.";
 
 function setLabHelp(target: HTMLElement, text: string) {
-	if (target.dataset.labUnavailable !== text)
-		target.dataset.labUnavailable = text;
+	if (target.dataset.labUnavailable === text) return;
+	target.dataset.labUnavailable = text;
+	if (text) target.setAttribute("aria-description", text);
+	else target.removeAttribute("aria-description");
+}
+
+function putText(target: HTMLElement, text: string) {
+	if (target.textContent !== text) target.textContent = text;
 }
 
 const fmt = (n: number) => String(Number(n.toPrecision(7)));
@@ -209,6 +221,8 @@ type View = {
 	channel: number;
 	reference?: number;
 	readings: LabReadings;
+	missing: LabUnavailable;
+	quality: ChannelQuality[];
 };
 
 export function lab(
@@ -226,17 +240,34 @@ export function lab(
 		<dl class="lab-readings" aria-label="Current gate measurements">${metrics
 			.map(
 				([key, title, unit]) =>
-					`<div><dt><button type="button" data-trend="${key}" data-lab-unavailable="${noCaptureHelp}">${title} <span>(${unit})</span></button></dt><dd data-reading="${key}"><span>—</span><small></small></dd></div>`,
+					`<div><dt><button type="button" data-trend="${key}" data-lab-unavailable="${noCaptureHelp}" aria-description="${noCaptureHelp}">${title} <span>(${unit})</span></button></dt><dd data-reading="${key}"><span>—</span><small>Unavailable</small></dd></div>`,
 			)
 			.join("")}</dl>
-		<details data-lab="gates"></details>
-		<details data-lab="switching"></details>
+		<details data-lab="quality">
+			<summary>Capture quality <span data-lab="quality-state">No capture</span></summary>
+			<p class="lab-note" data-lab="quality-empty">${noCaptureHelp}</p>
+			${["input", "reference"]
+				.map(
+					(
+						role,
+					) => `<div data-lab="quality-${role}" class="lab-quality-reading" hidden>
+				<p data-lab="quality-${role}-line"></p>
+				<p class="lab-note" data-lab="quality-${role}-advice"></p>
+			</div>`,
+				)
+				.join("")}
+			<details class="lab-quality-method">
+				<summary>What these checks can tell you</summary>
+				${qualityMethod.map((note) => `<p class="lab-note">${note}</p>`).join("")}
+			</details>
+		</details>
 		<details data-lab="statistics">
 			<summary>Frame statistics</summary>
 			<div class="lab-toolbar">
 				<label>Metric <select data-lab="metric">${metrics.map(([key, title, unit]) => `<option value="${key}"${key === "period" ? " selected" : ""}>${title} (${unit})</option>`).join("")}</select></label>
 				<button type="button" data-lab="clear" disabled>Clear statistics</button>
 			</div>
+			<p class="lab-note" data-lab="current-reason" hidden></p>
 			<p class="lab-note" data-lab="stats-note" data-lab-unavailable="" tabindex="0">No frames observed.</p>
 			<dl class="lab-distribution" data-lab="summary"></dl>
 			<div class="lab-plots">
@@ -264,6 +295,8 @@ export function lab(
 				</div>
 			</div>
 		</details>
+		<details data-lab="gates"></details>
+		<details data-lab="switching"></details>
 		<details data-lab="mask">
 			<summary>Pass/fail mask <span data-lab="mask-state">Off</span></summary>
 			<p class="lab-note">A trace must avoid this rectangle on the selected input. Time is relative to the record start.</p>
@@ -304,6 +337,15 @@ export function lab(
 	const switching = switchingLab(node<HTMLDetailsElement>("switching"));
 	const statisticPanel = node<HTMLDetailsElement>("statistics");
 	const statsNote = node("stats-note");
+	const currentReason = node("current-reason");
+	const qualityPanel = node<HTMLDetailsElement>("quality");
+	const qualityState = node("quality-state");
+	const qualityEmpty = node("quality-empty");
+	const qualityElements = ["input", "reference"].map((role) => ({
+		row: node(`quality-${role}`),
+		line: node(`quality-${role}-line`),
+		advice: node(`quality-${role}-advice`),
+	}));
 	const distributionSummary = node("summary");
 	const filter = node<HTMLSelectElement>("filter");
 	const metricButtons =
@@ -326,9 +368,8 @@ export function lab(
 		const button = metricButtons[i];
 		return (r: LabReadings[typeof key], help: string) => {
 			const number = r ? fmt(r.value) : "—";
-			const samples = r ? `n=${r.count}` : "";
-			if (value.textContent !== number) value.textContent = number;
-			if (count.textContent !== samples) count.textContent = samples;
+			putText(value, number);
+			putText(count, r ? `n=${r.count}` : "Unavailable");
 			setLabHelp(button, help);
 		};
 	});
@@ -389,6 +430,45 @@ export function lab(
 		reference.disabled = !choices.length;
 	}
 
+	function renderQuality() {
+		const rows = view?.quality;
+		qualityEmpty.hidden = Boolean(rows?.length);
+		let warned = false;
+		const summary = [];
+		for (const [i, { row, line, advice }] of qualityElements.entries()) {
+			const quality = rows?.[i];
+			row.hidden = !quality;
+			if (!quality) continue;
+			const warnings = qualityWarnings(quality);
+			if (!quality.valid) warnings.push("No valid samples");
+			else if (quality.missing) warnings.push("Sample gaps");
+			warned ||= warnings.length > 0;
+			let status = "No warnings";
+			if (warnings.length) status = warnings.join(", ");
+			else if (quality.rails === undefined) status = "No ADC codes";
+			else if (!quality.noise) status = "Noise not checked";
+			summary.push(`CH${quality.channel}: ${status}`);
+			if (qualityPanel.open) {
+				putText(line, qualityLine(quality));
+				putText(advice, qualityAdvice(quality));
+			}
+		}
+		putText(qualityState, summary.join(" · ") || "No capture");
+		qualityState.dataset.warning = String(warned);
+	}
+
+	function renderCurrentReason() {
+		const [metric, title] = metrics[statistic.selectedIndex];
+		const reason = view?.missing[metric];
+		const note = reason
+			? `${title} unavailable in this gate. ${labUnavailable[reason]}`
+			: view
+				? ""
+				: noCaptureHelp;
+		currentReason.hidden = !note;
+		putText(currentReason, note);
+	}
+
 	function renderStats() {
 		clear.disabled = !stats.points.length;
 		for (const button of metricButtons) {
@@ -400,6 +480,7 @@ export function lab(
 			}
 		}
 		if (!statisticPanel.open) return;
+		renderCurrentReason();
 		const [metric, , unit] = metrics[statistic.selectedIndex];
 		const s = stats.summary();
 		const seen = stats.points.length;
@@ -601,7 +682,19 @@ export function lab(
 			audit.reset();
 		const missing: LabUnavailable = {};
 		const current = measureLab(frame, start, end, channel, ref, missing);
-		view = { frame, start, end, channel, reference: ref, readings: current };
+		const quality = [channelQuality(frame, channel, start, end)];
+		if (ref) quality.push(channelQuality(frame, ref, start, end));
+		view = {
+			frame,
+			start,
+			end,
+			channel,
+			reference: ref,
+			readings: current,
+			missing,
+			quality,
+		};
+		renderQuality();
 		gates.update(view, traces);
 		if (!force) switching.update(frame, start, end);
 		const { setup, time } = captureContext(frame);
@@ -612,13 +705,15 @@ export function lab(
 			frame.us,
 			frame.values[0]?.length,
 			Boolean(frame.raw),
+			frame.acquisition &&
+				quality.map(({ step, calibration }) => [step, calibration]),
 			start,
 			end,
 			channel,
 			ref,
 		]);
 		const observed = stats.add(frame, scope, current, time, missing);
-		const gateText = `${fmt(start * frame.us)}–${fmt(end * frame.us)} µs · ${end - start} samples · ${fmt(frame.us)} µs/sample`;
+		const gateText = `Gate ${fmt(start * frame.us)}–${fmt(end * frame.us)} µs · ${end - start} samples · ${fmt(frame.us)} µs/sample`;
 		if (gate.textContent !== gateText) gate.textContent = gateText;
 		for (const [i, [key]] of metrics.entries()) {
 			const reason = missing[key];
@@ -626,6 +721,7 @@ export function lab(
 		}
 		report.disabled = csv.disabled = false;
 		if (observed) renderStats();
+		else if (statisticPanel.open) renderCurrentReason();
 		if (maskOn.checked) renderMask();
 	}
 
@@ -662,6 +758,7 @@ export function lab(
 		audit.reset();
 		renderMask();
 	};
+	qualityPanel.ontoggle = renderQuality;
 	statisticPanel.ontoggle = renderStats;
 	clear.onclick = () => {
 		stats.clear();
@@ -677,7 +774,16 @@ export function lab(
 
 	function exportLab(kind: "txt" | "csv") {
 		if (!view) return;
-		const { frame, start, end, channel, reference, readings: current } = view;
+		const {
+			frame,
+			start,
+			end,
+			channel,
+			reference,
+			readings: current,
+			missing,
+			quality,
+		} = view;
 		const [metric, title, unit] = metrics[statistic.selectedIndex];
 		const rows: (string | number | undefined)[][] = [];
 		const metadata = [
@@ -701,14 +807,16 @@ export function lab(
 		if (verdict?.state === "fail")
 			metadata.push(["First contact near (µs)", verdict.hit * frame.us]);
 		for (const [key, value] of metadata) rows.push(["context", key, value]);
-		for (const [key, label, units] of metrics)
-			rows.push([
-				"estimate",
-				label,
-				current[key]?.value,
-				units,
-				current[key]?.count,
-			]);
+		const qualityLines = quality.map(qualityLine);
+		for (const line of qualityLines)
+			rows.push(["quality", "Gate quality", line]);
+		for (const [key, label, units] of metrics) {
+			const reading = current[key];
+			const row = ["estimate", label, reading?.value, units, reading?.count];
+			const reason = missing[key];
+			if (reason) row[8] = labUnavailable[reason];
+			rows.push(row);
+		}
 		const s = stats.summary();
 		const summaries = s ? summaryValues(s, metric === "phase") : [];
 		if (kind === "csv") {
@@ -727,11 +835,20 @@ export function lab(
 				"",
 				...metadata.map(([key, value]) => `${key}: ${value ?? "Unavailable"}`),
 				"",
+				"Capture quality",
+				...qualityLines,
+				"",
 				"Current gate",
-				...metrics.map(
-					([key, label, units]) =>
-						`${label}: ${current[key] ? `${current[key].value} ${units} (n=${current[key].count})` : "Unavailable"}`,
-				),
+				...metrics.map(([key, label, units]) => {
+					const reading = current[key];
+					const reason = missing[key];
+					const value = reading
+						? `${reading.value} ${units} (n=${reading.count})`
+						: reason
+							? `Unavailable. ${labUnavailable[reason]}`
+							: "Unavailable";
+					return `${label}: ${value}`;
+				}),
 				"",
 				`Frame statistics — ${title}`,
 				summary,
@@ -746,6 +863,7 @@ export function lab(
 				"",
 				"Methods and limitations",
 				...method,
+				...qualityMethod,
 			].join("\n"),
 			kind,
 		);
@@ -773,6 +891,7 @@ export function lab(
 			options([]);
 			channels = "";
 			gate.textContent = "No capture";
+			renderQuality();
 			for (const setReading of readings) setReading(undefined, noCaptureHelp);
 			report.disabled = csv.disabled = true;
 			renderStats();

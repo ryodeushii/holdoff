@@ -1,6 +1,10 @@
 import profile from "./profile.json" with { type: "json" };
 
-import { type TriggerMode, validateMode } from "./trigger.ts";
+import {
+	comparatorCodeMax,
+	type TriggerMode,
+	validateMode,
+} from "./trigger.ts";
 import {
 	correction,
 	type VoltageCalibration,
@@ -103,6 +107,11 @@ function transfer(s: Settings, ch: number) {
 	return { zero, scale, offset: fit?.offset ?? 0 };
 }
 
+export function voltsAtCode(s: Settings, ch: number, code: number) {
+	const { zero, scale, offset } = transfer(s, ch);
+	return (code - zero) * scale + offset;
+}
+
 export function voltsPerCode(s: Settings, ch: number) {
 	return transfer(s, ch).scale;
 }
@@ -128,7 +137,7 @@ function validateEdge(settings: Settings, edge: Edge, label: string) {
 		!Number.isFinite(level) ||
 		!Number.isFinite(code) ||
 		code < 0 ||
-		code > 228
+		code > comparatorCodeMax
 	)
 		throw new Error(`${label} level is outside the source channel's range.`);
 }

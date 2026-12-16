@@ -4,9 +4,9 @@ const modes: Record<string, string> = {
 	timeline:
 		"Keep an overview of the whole record while inspecting a shorter time range. Select a location in the overview to navigate.",
 	compare:
-		"Plot one channel against another to see phase and shape differences. Open a reference to compare a saved recording with the current signal.",
+		"Show phase and shape in XY, or compare the current signal with a saved waveform. In Compare, choose Open as reference or From history.",
 	analysis:
-		"Inspect frequency content or decode serial data from the recorded waveform. Select an event to see the samples behind it.",
+		"Choose FFT for frequency content or a protocol to decode serial data. Select an event to locate its samples on the waveform.",
 	generator:
 		"Prepare a waveform or frequency sweep. Opening this view does not turn on the physical output.",
 };
@@ -61,7 +61,7 @@ const tips: Record<string, string> = {
 	generator:
 		"Show or hide the generator controls. The indicator describes the physical output, independent of acquisition.",
 	device:
-		"Check the board, release the USB device or inspect offline app status.",
+		"Check the board, compare zero offsets, release USB or inspect offline status. Zero means temporary shifts are active. Due is a local reminder.",
 	single:
 		"Capture one frame and stop. In Normal mode the scope waits for a matching trigger. Shortcut: S.",
 	setup:
@@ -70,7 +70,7 @@ const tips: Record<string, string> = {
 	experiment:
 		"Save or load inputs, trigger, generator draft and sweep plan without running them. Stop capture and output first.",
 	library:
-		"Set rolling memory limits, record to browser storage or reopen an earlier recording.",
+		"Start a recording, import or replay an .ohrec archive, or change limits under Rolling history settings.",
 	workspace:
 		"Choose a reusable arrangement of tools, channel names, colors and favorite readings. This does not change the hardware setup.",
 	commands:
@@ -81,7 +81,26 @@ const tips: Record<string, string> = {
 		"P50 and P95 summarize read times. Longest write includes browser and file storage. USB intervals include trigger waits and storage delays, not just sampled time.",
 	check,
 	verify: check,
-	forget: "Release the USB device so another application can use it.",
+	forget:
+		"Release USB and clear any temporary zero shifts. This does not erase check history.",
+	"zero-read":
+		"Check both factory markers, simulate the endpoint search offline and load this scope’s local history. No settings are written.",
+	"zero-backup":
+		"Save the original offset and gain tables together. Verify the SHA-256 before continuing. This is not a full EEPROM image.",
+	"zero-start":
+		"Measure each bare input at twelve ranges and three converter speeds. A shift is eligible only after a repeat check with factory offsets.",
+	"zero-stop":
+		"Cancel the trial and wait for any active temporary shift to be removed before changing connections.",
+	"zero-remind":
+		"When you read this unit’s tables, show a reminder if no completed check is recorded in the past 30 days.",
+	"zero-bare":
+		"Remove probes, terminators and signal leads from all four inputs. Let the powered scope reach a stable temperature.",
+	"zero-use":
+		"Use only accepted shifts from the current check for future acquisitions. Recheck external gain fits first.",
+	"zero-reset":
+		"The next acquisition uses original factory offsets. No table is written to the scope.",
+	"zero-date":
+		"Review a previous measurement. Selecting a date does not apply its shifts.",
 	"install-app":
 		"Create a standalone window for this local-first app. USB access still depends on browser permission.",
 	"experiment-save":
@@ -149,9 +168,9 @@ const tips: Record<string, string> = {
 	reference:
 		"Keep a copy of the current trace for visual comparison. Use Open as reference for a separate file.",
 	"load-base":
-		"Compare a saved waveform with the current capture without replacing it.",
+		"Load a saved JSON session or CSV as a reference. This keeps the current signal and does not change acquisition settings.",
 	"recorded-base":
-		"Choose a stored recording as the comparison source instead of loading a file.",
+		"Use a frame from Saved recordings in History as a reference without replacing the current signal.",
 	voltage:
 		"Choose a trace for two horizontal cursors. Drag either line to measure the voltage difference, or enter Y1 and Y2.",
 	less: "Show a longer time span without changing the recorded samples.",
@@ -209,7 +228,7 @@ const tips: Record<string, string> = {
 	"base-ref":
 		"Choose the recorded channel that represents the expected waveform.",
 	"base-view":
-		"Overlay for alignment, split to keep traces separate, subtract to see the error, or use XY to plot one against the other.",
+		"Overlay shows the reference as a dashed line. Side by side separates the traces. Signal − ref shows voltage error. XY keeps the reference loaded but turns off the tolerance check.",
 	"base-align":
 		"Match record starts, nominal triggers or corresponding edges before comparing values.",
 	"base-shift":
@@ -231,7 +250,12 @@ const tips: Record<string, string> = {
 		"Keep this many additional frames after the failure count is reached so you can inspect what followed.",
 	"base-clear":
 		"Detach the reference from this view. The source recording is not deleted.",
-	"base-find": "Jump to the first sample outside the tolerance band.",
+	"base-find":
+		"Select the first sample outside the tolerance band, including outside the visible range.",
+	"playback-frame":
+		"Enter a frame number from 1 to the displayed count, then press Enter or Go. This is a captured frame, not a time or sample number.",
+	"playback-analyze":
+		"Pause replay and open Analyze for the displayed frame. Choose a spectrum or decoder there.",
 	play: "Replay stored captures in sequence. Gaps between captures are unknown, so playback is not a continuous waveform.",
 	prev: "Show the preceding captured frame, not the preceding sample.",
 	next: "Show the next captured frame, not the next sample.",
@@ -241,6 +265,10 @@ const tips: Record<string, string> = {
 		"Current frame number and count of available frames, not elapsed time.",
 	pin: "Keep this frame in the tab even after another run. Save a session to keep it after reload.",
 	bookmarks: "Jump to a frame pinned earlier in this tab.",
+	"recording-retention":
+		"Set time and memory limits for the next run. This does not change recordings saved in History.",
+	"record-import":
+		"Add an .ohrec archive to Saved recordings in this browser without starting acquisition.",
 	faults: "Jump to a captured frame that violated the recorded mask.",
 	stamp: "USB completion time, not the moment the electrical trigger fired.",
 	seconds:
@@ -299,6 +327,12 @@ const layout: Record<string, string> = {
 		"Name this layout to reuse it in this browser. Use a new name to preserve the original.",
 };
 export function benchHelp(e: HTMLElement) {
+	if (e.id === "compare-reference-file") return tips["load-base"];
+	if (e.id === "compare-reference-history") return tips["recorded-base"];
+	if (e.matches(".recording-replay"))
+		return "Open this recording to inspect frames without sending USB commands.";
+	if (e.matches(".recording-export"))
+		return "Download this entire recording as a portable .ohrec archive.";
 	if (e.id === "pin" && e.textContent === "Unpin")
 		return "Remove this frame from your pins. Its original recording stays intact.";
 	if (e.matches("#layouts [data-store]"))

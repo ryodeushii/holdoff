@@ -154,6 +154,14 @@ export function spectrumBinPower(result: Spectrum, bin: number) {
 				result.enbwBins;
 }
 
+/** One-sided mean-square density; the Nyquist endpoint spans half a bin. */
+export function spectrumBinPsd(result: Spectrum, bin: number) {
+	const endpoint = bin === 0 || bin === result.volts.length - 1;
+	return (
+		spectrumBinPower(result, bin) / (endpoint ? result.binHz / 2 : result.binHz)
+	);
+}
+
 function sumBinPower(
 	{ volts, enbwBins }: Spectrum,
 	first: number,

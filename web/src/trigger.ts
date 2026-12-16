@@ -66,7 +66,7 @@ export function validateMode(mode: TriggerMode, code: number) {
 			(!Number.isInteger(mode.line) || mode.line < 1 || mode.line > max)
 		)
 			throw new Error(`Choose line 1–${max}.`);
-		if (code < 2)
+		if (code < videoSyncCodeMargin)
 			throw new Error(
 				"Raise the video threshold to allow for sync hysteresis.",
 			);
@@ -78,6 +78,17 @@ export function describeMode(mode: TriggerMode | undefined, falling: boolean) {
 	if (mode.kind === "pulse")
 		return `${polarity} pulse ${mode.relation} ${mode.widthNs / 1000} µs`;
 	return `${mode.standard === "pal" ? "PAL/SECAM" : "NTSC"} ${polarity} sync · ${mode.sync}${mode.sync === "Line" ? ` ${mode.line}` : ""}`;
+}
+
+export const comparatorCodeMax = 228;
+export const videoSyncCodeMargin = 2;
+
+export function comparatorBand(code: number): readonly [number, number] {
+	return [Math.max(0, code - 4), Math.min(comparatorCodeMax, code + 4)];
+}
+
+export function videoSyncBand(code: number): readonly [number, number] {
+	return [code - videoSyncCodeMargin, code + videoSyncCodeMargin];
 }
 
 // hantek6xx4-lib protocol::cmd_pulse_trigger / cmd_video_trigger. Only
@@ -112,7 +123,8 @@ export function triggerPackets(
 		(falling ? 0 : 64) |
 		(videoSync.indexOf(mode.sync) << 3) |
 		((counter >> 8) & 3);
-	packet[4] = code + 2;
-	packet[5] = code - 2;
+	const [low, high] = videoSyncBand(code);
+	packet[4] = high;
+	packet[5] = low;
 	return [select, packet];
 }

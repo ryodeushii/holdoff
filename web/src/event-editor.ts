@@ -1,10 +1,11 @@
 import "./event-editor.css";
 import type { CanMatch } from "./can-match.ts";
 import editor from "./event-editor.html?raw";
-import type { Condition } from "./events.ts";
+import type { Condition, Threshold } from "./events.ts";
 import { physicalChannels } from "./protocol-events.ts";
 
 type Channel = Extract<Condition, { kind: "edge" }>["channel"];
+type Predicate = "rising" | "falling" | "high" | "low";
 
 /** Mount condition controls without changing the acquisition settings. */
 export function eventEditor(
@@ -19,6 +20,29 @@ export function eventEditor(
 	}
 	const kind = field<HTMLSelectElement>("kind");
 	const logic = field<HTMLSelectElement>("logic");
+	const logicCount = field<HTMLSelectElement>("logic-count");
+	const logicFirst = field<HTMLSelectElement>("logic-first");
+	const logicSecond = field<HTMLSelectElement>("other-state");
+	const logicHint = field("logic-hint");
+	const extraTemplate = field<HTMLTemplateElement>("logic-extra");
+	const logicExtras = [3, 4].map((number) => {
+		const fragment = extraTemplate.content.cloneNode(true) as DocumentFragment;
+		const group = fragment.querySelector<HTMLElement>(".event-editor-operand");
+		const select = fragment.querySelector<HTMLSelectElement>("[data-input]");
+		const label = fragment.querySelector("[data-input-label]");
+		const predicate =
+			fragment.querySelector<HTMLSelectElement>("[data-predicate]");
+		const level = fragment.querySelector<HTMLInputElement>("[data-level]");
+		const hysteresis =
+			fragment.querySelector<HTMLInputElement>("[data-hysteresis]");
+		if (!group || !select || !label || !predicate || !level || !hysteresis)
+			throw new Error("Missing logic condition fields.");
+		group.setAttribute("aria-label", `Logic condition ${number}`);
+		label.textContent = `Input ${number}`;
+		extraTemplate.before(fragment);
+		return { group, select, predicate, level, hysteresis };
+	});
+	let customLogicSecond = false;
 	const estimate = field<HTMLSelectElement>("estimate");
 	const comparison = field<HTMLSelectElement>("width-comparison");
 	const channel = field<HTMLSelectElement>("channel");
@@ -57,8 +81,14 @@ export function eventEditor(
 	function refresh() {
 		const mode = kind.value;
 		let detail = "";
+		for (const [i, extra] of logicExtras.entries())
+			extra.group.hidden =
+				mode !== "logic" || i + 2 >= Number(logicCount.value);
 		if (mode === "logic")
-			detail = logic.value === "and" ? "qualifying-level" : "either-edge";
+			logicHint.textContent =
+				logic.value === "and"
+					? "Edges must occur on the same sample while all selected levels hold. With only levels, match when they first hold together after an observed nonmatch."
+					: "Match when any selected edge occurs or any input enters its selected level. Simultaneous hits count once.";
 		if (mode === "pulse")
 			detail = comparison.value === "range" ? "width-range" : "single-width";
 		const visible = [mode];
@@ -125,12 +155,25 @@ export function eventEditor(
 			? Number.parseInt(match[1], 16)
 			: NaN;
 	}
-	function edge(input: Channel, prefix: "" | "other-" | "third-" = "") {
+	function threshold(input: Channel, prefix = ""): Threshold {
 		return {
 			channel: input,
 			level: number(`${prefix}level`),
+			hysteresisV: number(`${prefix}hysteresis`),
+		};
+	}
+
+	function edge(input: Channel, prefix: "" | "other-" | "third-" = "") {
+		return {
+			...threshold(input, prefix),
 			slope: choice<"rising" | "falling">(`${prefix}edge`),
 		};
+	}
+
+	function logicInput(threshold: Threshold, predicate: Predicate) {
+		return predicate === "high" || predicate === "low"
+			? { ...threshold, state: predicate }
+			: { ...threshold, slope: predicate };
 	}
 
 	function matchOptions() {
@@ -139,8 +182,7 @@ export function eventEditor(
 			holdoffUs: number("holdoff-us"),
 			guard: state
 				? {
-						channel: Number(guardChannel.value) as Channel,
-						level: number("guard-level"),
+						...threshold(Number(guardChannel.value) as Channel, "guard-"),
 						state,
 					}
 				: undefined,
@@ -199,8 +241,7 @@ export function eventEditor(
 				const compare = comparison.value as "above" | "below" | "range";
 				return {
 					kind: mode,
-					channel: input,
-					level: number("level"),
+					...threshold(input),
 					polarity: choice("polarity"),
 					width:
 						compare === "range"
@@ -212,28 +253,29 @@ export function eventEditor(
 							: { comparison: compare, us: number("width-us") },
 				};
 			}
-			case "logic": {
-				const first = edge(input);
-				if (logic.value === "or")
-					return {
-						kind: mode,
-						operator: "or",
-						first,
-						second: edge(secondInput, "other-"),
-						...matchOptions(),
-					};
+			case "logic":
 				return {
 					kind: mode,
-					operator: "and",
-					first,
-					second: {
-						channel: secondInput,
-						level: number("other-level"),
-						state: choice("other-state"),
-					},
+					operator: logic.value === "or" ? "or" : "and",
+					first: logicInput(threshold(input), logicFirst.value as Predicate),
+					second: logicInput(
+						threshold(secondInput, "other-"),
+						logicSecond.value as Predicate,
+					),
+					additional: logicExtras
+						.filter(({ group }) => !group.hidden)
+						.map(({ select, predicate, level, hysteresis }) =>
+							logicInput(
+								{
+									channel: Number(select.value) as Channel,
+									level: level.valueAsNumber,
+									hysteresisV: hysteresis.valueAsNumber,
+								},
+								predicate.value as Predicate,
+							),
+						),
 					...matchOptions(),
 				};
-			}
 			case "sequence":
 				return {
 					kind: mode,
@@ -270,8 +312,7 @@ export function eventEditor(
 			case "timeout":
 				return {
 					kind: mode,
-					channel: input,
-					level: number("level"),
+					...threshold(input),
 					state: choice("hold-state"),
 					durationUs: number("timeout-us"),
 				};
@@ -354,7 +395,13 @@ export function eventEditor(
 		}
 	}
 
-	const sampledInputs = [channel, otherChannel, thirdChannel, guardChannel];
+	const sampledInputs = [
+		channel,
+		otherChannel,
+		thirdChannel,
+		guardChannel,
+		...logicExtras.map(({ select }) => select),
+	];
 	let mask = 0;
 	function setChannels(channels: number[]) {
 		let available = 0;
@@ -365,6 +412,7 @@ export function eventEditor(
 		const first = channel.value;
 		const second = otherChannel.options.length > 1 ? otherChannel.value : "";
 		const third = thirdChannel.options.length > 1 ? thirdChannel.value : "";
+		const extras = logicExtras.map(({ select }) => select.value);
 		for (const select of sampledInputs) {
 			const previous = select.value;
 			select.replaceChildren();
@@ -396,14 +444,28 @@ export function eventEditor(
 				thirdChannel.value = option.value;
 				break;
 			}
+		const used = new Set([channel.value, otherChannel.value]);
+		for (const [i, { select }] of logicExtras.entries()) {
+			if (!(mask & (1 << Number(extras[i]))) || used.has(extras[i]))
+				for (const option of select.options) {
+					if (used.has(option.value)) continue;
+					select.value = option.value;
+					break;
+				}
+			used.add(select.value);
+		}
 	}
 
 	root.addEventListener("change", (event) => {
 		if (!(event.target instanceof HTMLSelectElement)) return;
+		if (event.target === logicSecond) customLogicSecond = true;
+		if (event.target === logic && !customLogicSecond)
+			logicSecond.value = logic.value === "and" ? "high" : "rising";
 		if (
 			event.target === kind ||
 			event.target === estimate ||
 			event.target === logic ||
+			event.target === logicCount ||
 			event.target === sequenceLength ||
 			event.target === guardState ||
 			event.target === comparison ||

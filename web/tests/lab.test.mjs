@@ -260,6 +260,21 @@ test("cycle-to-cycle jitter does not skip an unresolved pulse to make a pair", (
 	assert.equal(cycleToCycle, undefined);
 });
 
+test("a gate with too few valid samples gives a different remedy than an unresolved swing", () => {
+	const missing = {};
+	const sparse = Float64Array.of(0, NaN, 1, NaN, NaN, 0);
+	measureLab(frame(sparse), 0, sparse.length, 1, undefined, missing);
+	assert.equal(missing.amplitude, "samples");
+	const flat = new Float64Array(6);
+	measureLab(frame(flat), 0, flat.length, 1, undefined, missing);
+	assert.equal(missing.amplitude, "levels");
+	const reference = new Float64Array(80).fill(NaN);
+	reference[10] = 0;
+	reference[14] = 1;
+	measureLab(frame(signal(), reference), 0, 80, 1, 2, missing);
+	assert.equal(missing.delay, "reference-samples");
+});
+
 test("partial and unsettled pulses leave advanced timing and excursion readings unresolved", () => {
 	const values = Float64Array.of(0, 0, 0, 1, 1, 0, 0, NaN, 0, 0, 0, 1, 1);
 	const reading = measureLab(frame(values), 0, values.length, 1);

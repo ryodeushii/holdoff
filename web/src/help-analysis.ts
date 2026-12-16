@@ -63,6 +63,8 @@ const displayFields: Record<string, string> = {
 
 const modes: Record<string, string> = {
 	fft: "Measure frequency content after removing DC. The FFT uses the waveform selection if present, otherwise the visible range.",
+	noise:
+		"Inspect DC, RMS, a sample histogram and power spectral density. Use a selection or the visible range. The mains and ADC checks flag possible sources, not diagnoses.",
 	waterfall:
 		"See how frequency content changes over the visible range. Time runs left to right, and brighter colors show larger amplitudes.",
 	pwm: "Measure frequency and duty cycle from complete pulses in this record. Set which logic level counts as active.",
@@ -176,6 +178,16 @@ const analysisTargets: Record<string, string> = {
 		"In FFT, the vertical axis shows peak amplitude in decibels relative to one trace unit; click a bin to place the active marker. In Waterfall, read time left to right and frequency bottom to top.",
 	".signal-spectrum-diagnostics":
 		"Compares RMS inside the strongest peak's main lobe with RMS outside it. The outside reading includes distortion and leakage, not just noise.",
+	"[data-noise-histogram]":
+		"The bars count finite samples by trace amplitude. Missing samples do not enter any bin. DC mean and RMS use the same samples.",
+	"[data-noise-psd]":
+		"One-sided power spectral density from a Hann FFT. The vertical scale shows decibels relative to one trace unit squared per hertz. The plot excludes DC.",
+	"[data-psd-range] select":
+		"View the full sample band or zoom to 0–500 Hz. This does not change the estimates or the CSV.",
+	"[data-noise-export]":
+		"Export the full one-sided FFT with peak amplitude, power and amplitude density, and the intervals requested and used.",
+	".signal-noise-method > summary":
+		"Review the evidence thresholds, the usable capture interval and the limits of source identification.",
 	".signal-noise > summary":
 		"Measure RMS and band-averaged amplitude density. Use one marker for a bin, two for a band or neither for all AC bins.",
 	"[name=noise-mode]":
@@ -257,7 +269,7 @@ export function analysisHelp(e: HTMLElement): string | undefined {
 	}
 	if (Object.hasOwn(byId, e.id)) return byId[e.id];
 	if (e.matches("nav button[data-mode='analysis']"))
-		return "Measure frequencies or decode up to two buses on the same record. Zoom preserves framing. A selection narrows CSV export to overlapping events.";
+		return "Measure frequency and noise or decode up to two buses on the same record. A waveform selection sets the Noise and FFT gate and limits decoder CSV export to overlapping events.";
 	if (e.matches("#dock button[data-pane='processing']"))
 		return "Adjust trace layout, scaling, filtering and capture trails without overwriting the recording.";
 	if (e.matches("#dock button[data-pane='expressions']"))

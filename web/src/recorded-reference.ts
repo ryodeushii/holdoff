@@ -1,3 +1,4 @@
+import "./recorded-reference.css";
 import {
 	type Alignment,
 	type Comparison,
@@ -57,6 +58,23 @@ export function recordedReference(
 		state = node("#base-state"),
 		values = node("#base-values"),
 		error = node("#base-error");
+	const sourceTools = document.createElement("section");
+	sourceTools.className = "comparison-sources";
+	sourceTools.setAttribute("aria-label", "Comparison sources");
+	const fromFile = document.createElement("button");
+	fromFile.id = "compare-reference-file";
+	fromFile.type = "button";
+	fromFile.textContent = "Open as reference";
+	fromFile.onclick = () => node("#load-base").click();
+	const fromHistory = document.createElement("button");
+	fromHistory.id = "compare-reference-history";
+	fromHistory.type = "button";
+	fromHistory.textContent = "From history";
+	fromHistory.setAttribute("aria-haspopup", "dialog");
+	fromHistory.onclick = () => node("#recorded-base").click();
+	const sourceHint = document.createElement("small");
+	sourceTools.append(sourceHint, fromFile, fromHistory);
+	error.before(sourceTools);
 	const file = node<HTMLInputElement>("#base-file"),
 		input = node<HTMLSelectElement>("#base-live"),
 		reference = node<HTMLSelectElement>("#base-ref"),
@@ -69,6 +87,13 @@ export function recordedReference(
 		post = node<HTMLSelectElement>("#base-post"),
 		progress = node("#base-progress"),
 		find = node<HTMLButtonElement>("#base-find");
+	const remove = node<HTMLButtonElement>("#base-clear");
+	remove.textContent = "Remove reference";
+	const referenceFields = [
+		...panel.querySelectorAll(".base-controls label"),
+		node("#base-envelope"),
+		progress,
+	];
 	const envelope = envelopeEditor(limit, invalidate);
 	let saved: Frame | undefined,
 		cached: Frame | undefined,
@@ -76,6 +101,7 @@ export function recordedReference(
 		ids = "",
 		first = 0,
 		span = 1;
+	let loading = 0;
 	function visible() {
 		return !!saved && view.value !== "xy";
 	}
@@ -96,19 +122,28 @@ export function recordedReference(
 	quota.onchange = post.onchange = disarm;
 	function mode() {
 		disarm();
-		pair.hidden = visible();
-		title.textContent = visible() ? "Recorded reference" : "XY plot";
-		canvas.toggleAttribute("data-recorded", visible());
+		const compare = visible();
+		sourceHint.textContent = compare
+			? "The tolerance check covers the whole frame, even when zoomed."
+			: saved
+				? "XY uses the current frame. Choose Overlay, Side by side or Signal − ref to compare with the loaded reference."
+				: "XY plots one signal against another. Load a reference to compare waveforms over time.";
+		for (const field of referenceFields)
+			field.toggleAttribute("hidden", !compare);
+		pair.hidden = compare;
+		title.textContent = compare ? "Recorded reference" : "XY plot";
+		canvas.toggleAttribute("data-recorded", compare);
 		canvas.setAttribute(
 			"aria-label",
-			visible()
+			compare
 				? "Recorded comparison in volts. Drag to select, shift-drag to pan."
 				: "XY plot",
 		);
-		stop.disabled = !visible();
-		find.hidden = !visible();
-		state.hidden = values.hidden = !visible();
+		stop.disabled = !compare;
+		find.hidden = !compare;
+		state.hidden = values.hidden = !compare;
 	}
+	mode();
 	function invalidate() {
 		cached = undefined;
 		result = undefined;
@@ -118,6 +153,7 @@ export function recordedReference(
 	function use(frame: Frame, restore?: SavedComparison) {
 		const live = current();
 		if (!live) return;
+		loading++;
 		saved = frame;
 		name.textContent = name.title = frame.name;
 		error.hidden = true;
@@ -183,20 +219,26 @@ export function recordedReference(
 		const source = file.files?.[0];
 		file.value = "";
 		if (!source) return;
+		const request = ++loading;
+		error.hidden = true;
 		try {
 			if (source.size > sessionMiB * 1024 * 1024)
 				throw Error(`Choose a session or CSV up to ${sessionMiB} MiB.`);
-			use(load(await source.text(), source.name).frame);
+			const contents = await source.text();
+			if (request === loading) use(load(contents, source.name).frame);
 		} catch (e) {
+			if (request !== loading) return;
 			error.hidden = false;
 			error.textContent = `Reference not loaded: ${e instanceof Error ? e.message : String(e)}`;
 		}
 	};
-	node("#base-clear").onclick = () => {
+	remove.onclick = () => {
+		loading++;
 		saved = undefined;
 		panel.hidden = error.hidden = true;
 		mode();
 		invalidate();
+		fromFile.focus();
 	};
 	view.onchange = () => {
 		mode();
@@ -238,10 +280,7 @@ export function recordedReference(
 	}
 	find.onclick = () => {
 		const i = result?.firstFailure;
-		if (i !== undefined && i >= 0) {
-			nav.cursor(i);
-			select(i, i + 1);
-		}
+		if (i !== undefined && i >= 0) select(i, i + 1);
 	};
 	function plot(
 		frame: Frame,
@@ -259,7 +298,9 @@ export function recordedReference(
 		stop.disabled = !stop.checked && (!!r.error || !r.compared);
 		state.dataset.fail = String(!!r.failures);
 		if (r.error !== undefined) {
+			title.textContent = "Recorded reference";
 			state.textContent = r.error;
+			state.removeAttribute("title");
 			values.textContent = "";
 			return;
 		}
@@ -269,7 +310,7 @@ export function recordedReference(
 				? "PASS"
 				: r.compared
 					? "Partial · no violations"
-					: "No overlap";
+					: "No overlap · check alignment and shift";
 		const summary = `${verdict} · ${r.compared}/${r.measured.length} · shift ${Number(r.shift.toPrecision(5))} µs${r.interpolated ? " · linear" : ""}`;
 		const active = frame.acquisition;
 		const baseline = saved?.acquisition;

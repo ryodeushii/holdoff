@@ -1,0 +1,90 @@
+.trigger-preview {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+	padding: 10px 0;
+	border-block: 1px solid var(--edge);
+	font-size: 13px;
+}
+
+.trigger-preview > strong {
+	font-size: 13px;
+}
+
+.trigger-preview-rows {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+	gap: 8px 16px;
+}
+
+.trigger-preview-rows:empty {
+	display: none;
+}
+
+.trigger-preview-row {
+	display: grid;
+	align-content: start;
+	gap: 5px;
+	min-width: 0;
+}
+
+.trigger-preview
+	:is(.trigger-preview-readout, .trigger-preview-axis, .trigger-preview-hint) {
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+.trigger-preview .trigger-preview-readout,
+.trigger-preview .trigger-preview-axis {
+	font-family: var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+
+.trigger-preview .trigger-preview-axis,
+.trigger-preview .trigger-preview-hint {
+	color: var(--muted);
+}
+
+.trigger-preview .trigger-preview-axis {
+	display: flex;
+	justify-content: space-between;
+	gap: 6px;
+}
+
+.trigger-preview-plot {
+	position: relative;
+	height: 17px;
+	margin-inline: 1px;
+}
+
+.trigger-preview-track,
+.trigger-preview-band,
+.trigger-preview-marker {
+	position: absolute;
+}
+
+.trigger-preview-track {
+	top: 8px;
+	border-top: 1px solid var(--muted);
+}
+
+.trigger-preview-band {
+	top: 3px;
+	bottom: 3px;
+	border: 1px solid var(--muted);
+	background: var(--panel);
+}
+
+.trigger-preview-band.is-video {
+	top: 6px;
+	bottom: 6px;
+	border-color: currentColor;
+	background: currentColor;
+}
+
+.trigger-preview-marker {
+	inset-block: 0;
+	border-left: 2px solid currentColor;
+	transform: translateX(-1px);
+}

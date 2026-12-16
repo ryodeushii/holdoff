@@ -1,9 +1,62 @@
+import { type ChannelQuality, qualityLimits } from "./capture-quality.ts";
 import type { LabUnavailableReason } from "./lab-data.ts";
+
+export const qualityMethod = [
+	"These checks use the original samples in this gate. They flag measurement risks, not pass/fail limits or accuracy bounds.",
+	"Codes 0 and 255 flag possible clipping. Codes 1 and 254 flag operation near the ADC rail. Clipping elsewhere in the signal chain may leave no rail hits.",
+	`Fewer than ${qualityLimits.minimumCodeSpan} ADC steps limit swing measurements: a one-code error changes a 16-step swing by about 6%. The code span reports observed steps, not effective ADC bits.`,
+	"The voltage per code includes probe scaling and the recorded fit, if applied. A two-point fit corrects gain and offset only. It does not establish accuracy, bandwidth, or timing.",
+	`The noise indicator estimates typical deviation from a straight line through neighboring samples. It needs ${qualityLimits.minimumTriplets} valid triplets. Gaps interrupt triplets.`,
+	`High noise is flagged when that estimate reaches ${qualityLimits.noiseFraction * 100}% of the 5th–95th percentile swing and at least one ADC step, if known. Fast signal changes can also raise the estimate.`,
+	"Timing uses the recorded sample interval and interpolated crossings. Interpolation does not improve the sample rate or correct channel and probe skew.",
+];
+
+export function qualityAdvice({
+	valid,
+	rails,
+	codeSpan,
+	lowResolution,
+	noise,
+	excessNoise,
+	missing,
+}: ChannelQuality) {
+	if (!valid) return "Move the gate to an interval with captured samples.";
+	const advice = [];
+	if (rails)
+		advice.push(
+			"Increase V/div or adjust the input offset, then capture again. Check amplitude and edge readings after recapture.",
+		);
+	else if (rails === undefined)
+		advice.push(
+			"Clipping and ADC resolution cannot be checked without raw codes.",
+		);
+	if (lowResolution && !rails)
+		advice.push(
+			codeSpan === 0
+				? "The signal stayed at one code. To measure a swing, gate the transition or use a smaller V/div without clipping."
+				: "Use a smaller V/div without clipping, or widen the gate to include both levels.",
+		);
+	if (excessNoise)
+		advice.push(
+			"Use a faster sample rate to distinguish edges from noise. To check noise alone, gate a stable level.",
+		);
+	else if (!noise)
+		advice.push(
+			"Include more uninterrupted samples to check for rapid variation.",
+		);
+	if (missing)
+		advice.push(
+			"Missing samples break pulses and cycles. Move or widen the gate to include complete events.",
+		);
+	return advice.join(" ");
+}
 
 export const labUnavailable: Record<LabUnavailableReason, string> = {
 	input: "This input has no captured samples. Select a captured input.",
+	samples:
+		"The gate has fewer than four valid samples on this input. Widen it or move it past gaps.",
 	levels:
-		"The gate needs at least four valid samples and enough separation between the estimated low and high levels. Include more of both levels or select another input.",
+		"The estimated low and high levels are too close. Raw captures need a swing greater than ¼ division. Include both levels or use a smaller V/div.",
 	rise: "The gate has no complete 10–90% rise lasting at least one sample interval. Include the whole rise. If it is too fast to resolve, use a faster sample rate.",
 	fall: "The gate has no complete 90–10% fall lasting at least one sample interval. Include the whole fall. If it is too fast to resolve, use a faster sample rate.",
 	"high-pulse":
@@ -22,6 +75,8 @@ export const labUnavailable: Record<LabUnavailableReason, string> = {
 		"No complete low pulse settled within 2% of the estimated low level for three consecutive samples. Include a low pulse with a settled plateau.",
 	reference:
 		"No reference is selected. Choose another captured input under Phase/delay reference. If none is listed, open or record a capture with both inputs.",
+	"reference-samples":
+		"The gate has fewer than four valid samples on the reference. Widen it or move it past gaps.",
 	"reference-levels":
 		"The reference has no resolvable low and high levels in this gate. Include more of both levels or choose another captured reference.",
 	"reference-edges":
@@ -39,12 +94,22 @@ export const labUnavailable: Record<LabUnavailableReason, string> = {
 const eventsTab =
 	"Find conditions in recorded samples or stop a live acquisition on a software match. This does not change the hardware trigger.";
 
+const hysteresisHelp =
+	"Set the voltage margin on each side of the threshold. Inside this band the previous state holds. Zero uses a single threshold.";
 const byId: Record<string, string> = {
 	"event-toggle": eventsTab,
 	"event-kind":
 		"Choose what to look for in each raw capture, such as a pulse, a late edge, contact bounce, or a protocol byte. Matches cannot span captures.",
 	"event-logic":
-		"AND requires the second input to be at the chosen level when the first edge occurs. OR matches either input’s edge.",
+		"AND requires all terms at the same sample. OR matches entry into any term. This is a software check within one capture.",
+	"event-logic-count":
+		"Choose two to four different recorded inputs. No condition can match across a gap.",
+	"event-logic-first":
+		"An edge is true on its crossing sample. A level stays true until the opposite threshold is crossed.",
+	"event-hysteresis": hysteresisHelp,
+	"event-other-hysteresis": hysteresisHelp,
+	"event-third-hysteresis": hysteresisHelp,
+	"event-guard-hysteresis": hysteresisHelp,
 	"event-channel":
 		"Choose the captured channel to test. For a timed sequence, this channel supplies the first edge; for analog settling, it is the response being measured.",
 	"event-direction":
@@ -100,7 +165,7 @@ const byId: Record<string, string> = {
 	"event-max-jitter-us":
 		"Match when two adjacent periods differ by more than this many µs. The estimate uses three crossings in the selected direction.",
 	"event-other-channel":
-		"For a timed sequence, choose the input for the following edge. For logic, choose the input that qualifies or independently matches the first input’s edge.",
+		"For a timed sequence, choose the input for the following edge. For logic, choose a different channel for the second condition.",
 	"event-other-edge":
 		"Choose the crossing direction for the second input. A timed sequence requires this edge to follow the first one.",
 	"event-other-state":
@@ -246,7 +311,7 @@ const labFields: Record<string, string> = {
 		"Choose which captured input to measure. The Lab uses original voltages, not display filters or offsets.",
 	reference:
 		"Choose a second captured input for phase and delay. The Lab compares rising midpoint crossings from the same capture.",
-	gate: "Measurements use the selected waveform interval, or the visible range when nothing is selected. The interval includes its start and excludes its end.",
+	gate: "Measurements use the selected waveform interval. Without a selection, they use the visible range with invalid boundary samples trimmed. The gate includes its start and excludes its end.",
 	metric:
 		"Choose which estimate to plot and summarize across up to 128 displayed frames with the same setup, inputs, and gate.",
 	clear:
@@ -302,8 +367,8 @@ const labFields: Record<string, string> = {
 	"audit-csv":
 		"Download the audit settings and a verdict with its reason for each checked frame.",
 	report:
-		"Download a text report with current gate readings, mask status, the selected metric’s frame statistics, and measurement methods.",
-	csv: "Download gate estimates and all observed points for the selected statistics metric, regardless of the frame evidence filter.",
+		"Download the gate estimates, unavailable reasons, capture quality, mask status, and the selected metric’s frame statistics.",
+	csv: "Download gate estimates, unavailable reasons, capture quality, and all observed points for the selected statistics metric.",
 };
 
 const metrics: Record<string, string> = {
@@ -490,6 +555,8 @@ export function labHelp(e: HTMLElement): string | undefined {
 	const panel = e.parentElement;
 	if (!panel) return undefined;
 	switch (panel.dataset.lab) {
+		case "quality":
+			return "Check for clipping, limited ADC resolution, and rapid variation in the gate. See the voltage conversion and calibration recorded for each selected input.";
 		case "gates":
 			return "Measure independent sample ranges on the current record. Cycle counts are separate from frame statistics.";
 		case "switching":

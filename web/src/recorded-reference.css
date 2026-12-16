@@ -1,0 +1,60 @@
+.comparison-sources {
+	display: none;
+}
+
+body[data-mode="compare"] .comparison-sources {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--edge);
+	background: var(--panel);
+}
+
+.comparison-sources small {
+	flex: 1 1 30ch;
+	min-inline-size: 0;
+	color: var(--muted);
+}
+
+body[data-mode="compare"] #record .bar > :is(#load-base, #recorded-base),
+#baseline [hidden] {
+	display: none;
+}
+
+#baseline :is(#base-state, #base-values),
+#base-error {
+	min-inline-size: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+#baseline .base-controls:last-child {
+	display: flex;
+	flex-wrap: wrap;
+}
+
+#base-name {
+	max-inline-size: min(30ch, 100%);
+}
+
+@media (max-width: 680px) {
+	#baseline #base-name,
+	#baseline #base-state,
+	#baseline #base-values {
+		flex-basis: 100%;
+		margin-inline-start: 0;
+	}
+
+	#baseline .base-controls {
+		gap: 4px 8px;
+	}
+}
+
+@media (pointer: coarse) {
+	:is(.comparison-sources, #baseline)
+		:is(button, select, input[type="number"]) {
+		min-block-size: 44px;
+	}
+}

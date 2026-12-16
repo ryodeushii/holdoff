@@ -11,7 +11,7 @@ import {
 	triggerCode,
 	validate,
 } from "./settings.ts";
-import { describeMode, triggerPackets } from "./trigger.ts";
+import { comparatorBand, describeMode, triggerPackets } from "./trigger.ts";
 
 // Calibration slots follow ADC mode, not the number of enabled inputs.
 function calibration(
@@ -73,8 +73,7 @@ function edgeCommands(
 	settings: Settings,
 ) {
 	const mid = triggerCode(settings);
-	const hi = Math.min(mid + 4, 228);
-	const lo = Math.max(mid - 4, 0);
+	const [lo, hi] = comparatorBand(mid);
 	const threshold = new Uint8Array(26);
 	threshold[0] = 7;
 	for (let i = 2; i < 18; i += 4) threshold.set([hi, hi, lo, lo], i);

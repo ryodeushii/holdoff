@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { query, send } from "../src/acquire.ts";
-import { probe } from "../src/probe.ts";
+import { factoryProbe, probe, setZeroOverride } from "../src/probe.ts";
 
 function scope() {
 	const endpoints = [
@@ -86,6 +86,32 @@ test("missing gain marker is not a calibrated result", async () => {
 	assert.equal(usb.opened, false);
 	assert.deepEqual(usb.reads, [...Array(21).fill(0x1580), 0x1600, 0x1b00]);
 });
+test("temporary shifts cannot replace factory reads and disappear on release", async () => {
+	const usb = scope(),
+		read = usb.controlTransferIn;
+	usb.controlTransferIn = function (setup, size) {
+		const packet = read.call(this, setup, size);
+		if (setup.value === 0x1b00) packet.data.setUint16(576, 0xfacf, true);
+		return packet;
+	};
+	setZeroOverride(usb, async ({ offset }) => {
+		const temporary = new DataView(offset.buffer.slice(0));
+		temporary.setUint16(120, 25000, true);
+		return temporary;
+	});
+	const trial = async (offset) =>
+		assert.equal(offset.getUint16(120, true), 25000);
+	await probe(usb, progress, trial);
+	await factoryProbe(usb, progress, async ({ offset }) =>
+		assert.equal(offset.getUint16(120, true), 0),
+	);
+	setZeroOverride(usb);
+	await probe(usb, progress, async (offset) =>
+		assert.equal(offset.getUint16(120, true), 0),
+	);
+	assert.equal(usb.opened, false);
+});
+
 test("generic FX2 and mismatched descriptors receive no requests", async () => {
 	for (const overrides of [
 		{ vendorId: 0x04b4, productId: 0x8613 },

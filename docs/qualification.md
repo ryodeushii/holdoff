@@ -170,6 +170,41 @@ The same shorted ×1 probes moved to CH1 and CH2 with the PSU off. Local records
 
 Constant means only code 128 was observed. At 0.5 V/div, CH2 returned only codes 126 and 128. Code 126 accounted for 11,585 of 32,748 valid samples going up and 5,068 of 32,748 going down. This is a change in code occupancy, not proof of analog noise or a defective input. Do not apply a fixed correction from these readings. The shorted-input test does not measure gain.
 
+### Native self-calibration and reversible zero trials
+
+The Windows program and installed DLLs are the same payloads identified in the [conversion audit](#windows-conversion-audit). The manual, §1.7, specifies a 20-minute warm-up, no input cables, and recalibration after a 5 °C ambient change. This is separate from adjusting a ×10 probe on the compensation output. The software does not know the power-on time or measure ambient temperature.
+
+- In `Scope.exe`, `0x430c10` saves the current selection, requests 4,096 samples, enables one input, selects row 5 and timebase index 6 and starts at DAC word 60,000. `0x454e35` dispatches between two algorithms. The `0x430650` path matches this unit's 12-row table and markers. The other path (`0x430020`) must not be assumed equivalent.
+- The loop checks ready bit 1, sleeping 6 ms between polls, with a timeout after 1,000 retries. It reads a frame and adds `255 − position` to the signed `CalAverage` result. A jump greater than 250 after integer truncation skips that update. It treats values below 0.5 as 0 and above 254.6 as 255. The low search subtracts from the DAC word until it reaches 0. The high search starts at that low endpoint and adds until it reaches 255.
+- For rows 5, 8 and 11 (0.1, 1 and 10 V/div), `0x4305c0` returns 72. Truncate 72 times the distance to the target, reduce the step to 20% rounded to nearest within seven codes of the target and use at least one DAC count. The loop advances through those rows for timebase indices 6, 7 and 8 (1 GS/s, 500 MS/s and 250 MS/s) before moving to the next selected input. Endpoint pairs start at byte `24 × (12 × channel + row) + 4 × slot`, using zero-based indices.
+- Completion sets `0xfbcf`. `0x430ea0` can write the 577-word table or discard and reread it, then restores acquisition settings. The temporary gain bypass at `0x437300` uses unity words. This is offset feedback from the input path. No independent known-voltage stimulus was identified. The separate gain table is not a measured gain reference.
+
+The browser models the vendor search offline against a linear response between saved endpoints. This checks convergence, **not** physical endpoint accuracy. It does not send the 60,000 seed, drive the input to either rail, bypass factory gain or issue a persistent write. The live comparison uses four frame means per setting, omits stale samples and tests each group at its most sensitive range. It shifts both endpoint words together by at most 256 DAC counts in a private copy. It compares all ranges in that group, then reacquires the sensitive range with original coefficients. A trial requires stable frame means, a repeatable reduction of more than half a code and no other range worsening by more than half a code. A check result is not traceable calibration. Recheck with the intended wiring, position and input combination before relying on it.
+
+#### Bare-input validation
+
+V1.00/E005, 2026-12-16. USB powered, all four BNC inputs bare, DC coupling, ×1, position 128. No external voltage source. The browser downloaded 1,154 offset and 578 gain bytes. The concatenated SHA-256 matched the corresponding slices of the pre-repair image before testing and on a fresh USB read after rollback. The backup and individual reports are private.
+
+The first attempt stopped on CH2 at 1 GS/s. Two subsequent runs measured +24.71 and +24.80 raw codes at 2 mV/div. The browser excludes the entire group if any factory frame mean exceeds ±24 codes or the four means span more than one code. It continues measuring other groups. A sample farther than 64 codes from center or a frame standard deviation above eight codes stops the scan. A deliberate Stop during a temporary shift returned without activating a profile.
+
+Each complete pass covered 144 settings: four inputs, three converter speeds and twelve ranges. Pass one accepted 11 of 36 shared DAC groups and excluded 11. Pass two accepted 12 and excluded 12. The same 11 groups improved in both runs. At the most sensitive range in each of those groups, absolute mean errors went from 0.74–1.85 codes to at most 0.10 codes across both passes.
+
+| Input | MS/s | V/div | Factory → trial, pass 1 (codes) | Factory → trial, pass 2 (codes) |
+| --- | ---: | ---: | ---: | ---: |
+| CH1 | 1000 | 0.2 | +1.28 → −0.03 | +1.30 → −0.02 |
+| CH1 | 1000 | 2 | +1.24 → −0.03 | +1.27 → −0.02 |
+| CH2 | 1000 | 0.2 | +1.14 → −0.01 | +1.25 → −0.03 |
+| CH2 | 1000 | 2 | +1.28 → −0.04 | +1.34 → −0.08 |
+| CH2 | 500 | 0.2 | +0.82 → −0.04 | +0.82 → −0.07 |
+| CH3 | 1000 | 0.2 | +1.43 → −0.03 | +1.53 → −0.05 |
+| CH3 | 1000 | 2 | +1.83 → −0.08 | +1.85 → −0.10 |
+| CH4 | 1000 | 0.2 | +1.08 → +0.03 | +1.23 → −0.01 |
+| CH4 | 1000 | 2 | +1.53 → −0.07 | +1.60 → −0.10 |
+| CH4 | 500 | 0.2 | +0.74 → −0.03 | +0.81 → −0.08 |
+| CH4 | 500 | 2 | +0.97 → −0.04 | +0.93 → −0.01 |
+
+A separate **Single** acquisition on CH3 at 1 GS/s, 0.2 V/div measured −0.4862 mV with pass two enabled and +11.56 mV after switching back to factory settings. These are nominal voltages, not a gain check. The checks do not establish temperature stability, long-term repeatability, other hardware positions or simultaneous-channel performance.
+
 ## Reproduce the offline analysis
 
 Use Node 24 or newer. The script uses the project's generated `web/src/profile.json`. If it is absent, use `pnpm run profile` from `web/`; the `--profile` branch emits static tables without opening USB. Run the analysis from the repository root. It opens only local files and does not request USB access.

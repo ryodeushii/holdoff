@@ -1,4 +1,4 @@
-import { type FftWindow, type Spectrum, spectrumBinPower } from "./spectrum.ts";
+import { type FftWindow, type Spectrum, spectrumBinPsd } from "./spectrum.ts";
 
 export interface SpectrumGate {
 	channel: string;
@@ -98,7 +98,7 @@ export function spectrumCsv(result: Spectrum, gate: SpectrumGate) {
 	];
 	for (let bin = 0; bin <= nyquist; ++bin) {
 		const widthHz = bin === 0 || bin === nyquist ? binHz / 2 : binHz;
-		const psd = spectrumBinPower(result, bin) / widthHz;
+		const psd = spectrumBinPsd(result, bin);
 		lines.push(
 			`${bin},${bin * binHz},${widthHz},${volts[bin]},${amplitudeUnit},${psd},${psdUnit},${Math.sqrt(psd)},${asdUnit},${context}`,
 		);

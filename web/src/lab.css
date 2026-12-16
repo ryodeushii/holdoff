@@ -83,6 +83,26 @@
 	color: var(--muted);
 	font-size: 10px;
 }
+.measurement-lab [data-lab="quality-state"] {
+	overflow-wrap: anywhere;
+}
+.measurement-lab [data-lab="quality-state"][data-warning="true"] {
+	color: var(--c4);
+}
+.lab-quality-reading {
+	margin-block: 8px;
+}
+.lab-quality-reading p {
+	margin-block: 4px;
+	overflow-wrap: anywhere;
+}
+.lab-quality-reading .lab-note:where(:empty) {
+	display: none;
+}
+.measurement-lab [data-lab="current-reason"] {
+	color: inherit;
+	overflow-wrap: anywhere;
+}
 .measurement-lab :is([data-lab="stats-note"], td[data-lab-unavailable]) {
 	text-decoration: underline dotted var(--muted);
 	text-underline-offset: 3px;

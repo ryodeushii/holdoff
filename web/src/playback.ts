@@ -1,3 +1,4 @@
+import "./playback.css";
 import type { VisitHistory } from "./audit.ts";
 import { describe, describeInputs } from "./controls.ts";
 import { type RecordingInfo, readRecord } from "./disk.ts";
@@ -75,6 +76,47 @@ export function playback(
 		generation = 0;
 	const pins = new Map<number, RawRecord>();
 	const faults = node<HTMLSelectElement>("#faults");
+	const transport = node(".history");
+	transport.setAttribute("role", "region");
+	transport.setAttribute("aria-label", "Frame navigation");
+	const seekBar = document.createElement("div");
+	seekBar.className = "playback-seek";
+	play.before(seekBar);
+	seekBar.append(play, prev, slider, next, position);
+	const jump = document.createElement("form");
+	jump.className = "playback-jump";
+	const jumpNumber = document.createElement("input");
+	jumpNumber.id = "playback-frame";
+	jumpNumber.type = "number";
+	jumpNumber.min = "1";
+	jumpNumber.step = "1";
+	jumpNumber.required = true;
+	const jumpLabel = document.createElement("label");
+	jumpLabel.htmlFor = jumpNumber.id;
+	jumpLabel.textContent = "Frame";
+	const jumpSubmit = document.createElement("button");
+	jumpSubmit.type = "submit";
+	jumpSubmit.textContent = "Go";
+	jumpSubmit.setAttribute("aria-label", "Go to frame");
+	jump.append(jumpLabel, jumpNumber, jumpSubmit);
+	jump.onsubmit = async (event) => {
+		event.preventDefault();
+		if (await seek(jumpNumber.valueAsNumber - 1)) jumpNumber.value = "";
+	};
+	const actions = document.createElement("div");
+	actions.className = "playback-actions";
+	pin.before(actions);
+	const analyze = document.createElement("button");
+	analyze.id = "playback-analyze";
+	analyze.type = "button";
+	analyze.textContent = "Analyze frame";
+	analyze.onclick = () => {
+		pause();
+		node('nav [data-mode="analysis"]').click();
+		node("#analysis .signal-mode select").focus();
+	};
+	actions.append(jump, pin, bookmarks, faults, analyze);
+	bookmarks.setAttribute("aria-label", "Pinned frames");
 	const retained: { record: RawRecord; sample: number }[] = [];
 	let historyRevision = 0;
 	function resetFaults(source?: RecordingInfo) {
@@ -118,10 +160,15 @@ export function playback(
 	function controls(active: boolean) {
 		busy = active;
 		faults.disabled = active;
-		const disabled = active || length() < 2;
+		const count = length();
+		const disabled = active || count < 2;
 		slider.disabled = play.disabled = disabled;
 		prev.disabled = disabled || index === 0;
-		next.disabled = disabled || index >= length() - 1;
+		next.disabled = disabled || index >= count - 1;
+		jump.hidden = count < 2;
+		jumpNumber.disabled = jumpSubmit.disabled = active;
+		jumpNumber.max = String(count);
+		jumpNumber.placeholder = String(index + 1);
 		play.textContent = playing ? "Pause" : "Play";
 		bookmarks.disabled = active || !pins.size;
 		pin.disabled = !current || (!pins.has(current.time) && pins.size >= 32);
@@ -152,7 +199,7 @@ export function playback(
 			: ring
 				? `${((ring.at(ring.length - 1).time - ring.at(0).time) / 1000).toFixed(1)} s · ${(ring.bytes / MiB).toFixed(2)} MiB`
 				: disk
-					? `${(disk.bytes / MiB).toFixed(2)} MiB on disk`
+					? `${(disk.bytes / MiB).toFixed(2)} MiB · ${disk.complete ? "Saved" : "Unfinished"}`
 					: "";
 		if (busy) controls(true);
 		paint(frame);
@@ -172,6 +219,7 @@ export function playback(
 		pause();
 		disk = ring = current = undefined;
 		resetFaults();
+		jumpNumber.value = "";
 		imported = { frame, view };
 		index = 0;
 		bookmarks.value = "";
@@ -218,6 +266,7 @@ export function playback(
 			imported = undefined;
 			disk = undefined;
 			ring = new HistoryRing(record, retention);
+			jumpNumber.value = "";
 			resetFaults();
 		} else if (ring) {
 			ring.push(record);
@@ -246,6 +295,7 @@ export function playback(
 			)
 				return false;
 			if (open) {
+				jumpNumber.value = "";
 				disk = source;
 				resetFaults(source);
 				ring = undefined;

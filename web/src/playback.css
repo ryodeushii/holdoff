@@ -1,0 +1,58 @@
+.playback-seek,
+.playback-actions,
+.playback-jump:not([hidden]) {
+	display: flex;
+	align-items: center;
+	gap: 4px 6px;
+}
+
+.playback-seek {
+	flex: 1 1 295px;
+	min-inline-size: 0;
+}
+
+.playback-actions {
+	flex-wrap: wrap;
+	min-inline-size: 0;
+}
+
+.playback-actions select {
+	max-inline-size: min(100%, 20ch);
+}
+
+.playback-jump label {
+	color: var(--muted);
+	font-size: 12px;
+}
+
+#playback-frame {
+	inline-size: 9ch;
+	background: var(--panel);
+	border: 1px solid var(--edge);
+	border-radius: 4px;
+	padding: 4px;
+	color: inherit;
+	font: 12px var(--mono);
+}
+
+#record .history :is(#position, #stamp, #usage) {
+	inline-size: auto;
+	min-inline-size: 0;
+	white-space: normal;
+}
+
+@media (max-width: 680px) {
+	.playback-actions {
+		flex-basis: 100%;
+	}
+}
+
+@media (pointer: coarse) {
+	#record .history :is(button, select, input) {
+		min-block-size: 44px;
+	}
+
+	#record .history :is(#prev, #next) {
+		min-inline-size: 44px;
+	}
+}

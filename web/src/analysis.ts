@@ -4,6 +4,8 @@ import { decodeChannel } from "./decode-channel.ts";
 import { type TimelineRow, timeline, timelineCsv } from "./decode-timeline.ts";
 import { decoderPair } from "./decoder-pair.ts";
 import type { DecoderConfig, DecoderView } from "./decoder-view.ts";
+import { NOISE_WINDOW } from "./noise.ts";
+import { createNoisePanel } from "./noise-panel.ts";
 import { spiClockEvidence, spiRoleGuidance } from "./protocol.ts";
 import { spectrogram } from "./spectrogram.ts";
 import {
@@ -196,6 +198,7 @@ export function createAnalysis(
 			<p>For a new capture, trigger on CS assertion (falling for active low, rising for active high). Leave pre-trigger space to see idle SCLK. Choose mode 0/1 for idle low or 2/3 for idle high. Modes 0/2 sample on the first edge, 1/3 on the second. Verify the mode and bit order against the peripheral’s data sheet.</p>
 		</details>
  		<div class="signal-summary"></div>
+		<div class="signal-noise-panel" hidden></div>
  		<p class="signal-spectrum-diagnostics" hidden></p>
  		<div class="signal-spectrum-plot" hidden>
  			<canvas class="signal-spectrum" role="img" aria-label="Signal amplitude in dBV versus frequency"></canvas>
@@ -279,6 +282,7 @@ export function createAnalysis(
 	const mode = optionList(
 		[
 			["FFT", "fft"],
+			["Noise", "noise"],
 			["Waterfall", "waterfall"],
 			["PWM", "pwm"],
 			["Manchester", "manchester"],
@@ -532,6 +536,12 @@ export function createAnalysis(
 
 	const summary = element(".signal-summary");
 	const empty = element(".signal-empty");
+	const noiseRoot = element(".signal-noise-panel");
+	const noisePanel = createNoisePanel(
+		noiseRoot,
+		{ number, hz, time },
+		downloadCsv,
+	);
 	const canvas = element<HTMLCanvasElement>(".signal-spectrum");
 	const plot = element(".signal-spectrum-plot");
 	const guides = element(".signal-frequency-guides");
@@ -942,7 +952,8 @@ export function createAnalysis(
 	function render() {
 		const kind = mode.value;
 		const waterfallMode = kind === "waterfall";
-		const spectral = kind === "fft" || waterfallMode;
+		const noiseView = kind === "noise";
+		const spectral = kind === "fft" || noiseView || waterfallMode;
 		if (!frame) return;
 		const setup = pair.update(spectral);
 		spiGuide.hidden = kind !== "spi";
@@ -950,6 +961,7 @@ export function createAnalysis(
 		inspectionPanel.hidden = true;
 		inspectionHint.hidden = true;
 		fftFields.hidden = !spectral;
+		if (taper.parentElement) taper.parentElement.hidden = noiseView;
 		if (block.parentElement) block.parentElement.hidden = !waterfallMode;
 		for (const group of [uartFields, i2cFields, spiFields])
 			group.hidden = group.dataset.fields !== kind;
@@ -963,7 +975,8 @@ export function createAnalysis(
 		}
 		spiCs.disabled = !cs.value;
 		const { data, labels, us, start, end } = frame;
-		summary.classList.toggle("signal-fft-summary", kind === "fft");
+		summary.classList.toggle("signal-fft-summary", kind === "fft" || noiseView);
+		if (!noiseView) noisePanel.clear();
 		if (kind !== "fft") {
 			chart = fftGate = fftSignal = undefined;
 			diagnostics.hidden = true;
@@ -984,6 +997,31 @@ export function createAnalysis(
 			rows = [];
 			events.hidden = true;
 			const signal = samples(source);
+			if (noiseView) {
+				const channel = source.value;
+				const unit = units[traceIndex(source)] ?? "V";
+				const gate = selection ? "Selection" : "Visible range";
+				const from = selection?.start ?? start;
+				const to = selection?.end ?? end;
+				noisePanel.update(signal, {
+					channel,
+					unit,
+					window: NOISE_WINDOW,
+					gate,
+					start: from,
+					end: to,
+					us,
+				});
+				const interval =
+					Number.isFinite(us) && us > 0
+						? ` ${time(from * us)}–${time(to * us)}`
+						: "";
+				status(
+					`${gate}${interval} · ${channel || "No channel"} · Analysis trace`,
+					signal ? "" : "Choose a captured input channel.",
+				);
+				return;
+			}
 			const window = taper.value as FftWindow;
 			if (waterfallMode) {
 				const result =
@@ -1246,7 +1284,7 @@ export function createAnalysis(
 				sameSamples &&
 				frame.start === start &&
 				frame.end === end &&
-				(mode.value !== "fft" || !gateChanged)
+				(!gateChanged || (mode.value !== "fft" && mode.value !== "noise"))
 			) {
 				if (gateChanged) updateExportScope();
 				if (!events.hidden) highlight();

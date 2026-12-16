@@ -88,6 +88,14 @@ test("period faults report interpolated periods and include both crossing bracke
 	assert.deepEqual(matches(input, { ...period, channel: 4 }), []);
 });
 
+test("period timing interpolates at the hysteresis switching threshold", () => {
+	const input = frame([0, 2, 0, 4, 0, 2], [], 2);
+	assert.deepEqual(matches(input, { ...period, hysteresisV: 0.5 }), [
+		{ start: 0, end: 4, detail: "Period 3.25 µs (below minimum)" },
+		{ start: 2, end: 6, detail: "Period 4.75 µs (above maximum)" },
+	]);
+});
+
 test("period limits are inclusive and each detected crossing starts the next period", () => {
 	const input = frame([0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 2], [], 0.1);
 	assert.deepEqual(matches(input, { ...period, minUs: 0.3, maxUs: 0.7 }), [
@@ -150,6 +158,106 @@ test("period validation requires an available input, finite threshold and ordere
 		() => validateCondition({ ...period, minUs: 5 }, [3]),
 		/maximum period.*at least the minimum period/,
 	);
+});
+
+test("software hysteresis rearms outside the band and never bridges missing samples", () => {
+	const c = { kind: "edge", ...edge(3), hysteresisV: 0.5 };
+	const input = frame([0, 1.5, 0.8, 1.6, 0.5, 1.7, NaN, 1.5, 0.4, 1.5]);
+	assert.deepEqual(matches(input, c), spans([1, 2], [9, 10]));
+	assert.deepEqual(
+		matches(frame([2, 0.5, 0.4, 1, 0.4, 1.5, 0.4]), {
+			...c,
+			slope: "falling",
+		}),
+		spans([2, 3], [6, 7]),
+	);
+	for (const hysteresisV of [-0.5, Infinity])
+		assert.throws(
+			() => validateCondition({ ...c, hysteresisV }, [3]),
+			/hysteresis/i,
+		);
+});
+
+test("AND logic detects entry into overlapping levels without inventing onset after a gap", () => {
+	const c = {
+		kind: "logic",
+		operator: "and",
+		first: { channel: 1, level: 1, state: "high", hysteresisV: 0.5 },
+		second: { channel: 2, level: 1, state: "low" },
+		additional: [{ channel: 3, level: 1, state: "high" }],
+	};
+	const input = chainFrame([
+		[0, 2, 1, 1, NaN, 2, 2, 2],
+		[2, 2, 0, 0, 0, 0, 2, 0],
+		[2, 2, 2, 2, 2, 2, 2, 2],
+	]);
+	validateCondition(c, input.channels);
+	assert.deepEqual(matches(input, c), spans([2, 3], [7, 8]));
+	assert.throws(() => validateCondition(c, [1, 2]), /CH3.*available/);
+	assert.throws(
+		() => validateCondition({ ...c, additional: [c.first] }, input.channels),
+		/different inputs/i,
+	);
+});
+
+test("AND logic requires simultaneous edges and samples every qualifying level", () => {
+	const input = chainFrame([
+		[0, 2, 0, 2, 0, 2, 0, 2],
+		[2, 0, 2, 2, 0, 0, 2, 0],
+		[2, 1, 1, 1, 1, 1, 0, 1],
+	]);
+	const c = {
+		kind: "logic",
+		operator: "and",
+		first: edge(1),
+		second: edge(2, "falling"),
+		additional: [{ channel: 3, level: 1, hysteresisV: 0.5, state: "high" }],
+	};
+	assert.deepEqual(matches(input, c), spans([1, 2]));
+});
+
+test("OR logic counts each edge or level entry once, even while another level stays active", () => {
+	const c = {
+		kind: "logic",
+		operator: "or",
+		first: { channel: 3, level: 1, state: "high" },
+		second: edge(4),
+	};
+	const input = frame([0, 2, 2, 2, NaN, 2, 0, 2], [0, 2, 0, 2, 0, 0, 0, 0]);
+	assert.deepEqual(matches(input, c), spans([1, 2], [3, 4], [7, 8]));
+	assert.match(describeCondition(c), /CH3.*or.*CH4/);
+});
+
+test("software hysteresis carries into pulse width, timeout and ordered sequence", () => {
+	const threshold = { channel: 3, level: 1, hysteresisV: 0.5 };
+	const input = frame([0, 1, 1.5, 0.75, 0.4, 1, 1.5, 0.75, 0.75]);
+	assert.deepEqual(
+		matches(input, {
+			...threshold,
+			kind: "pulse",
+			polarity: "positive",
+			width: { comparison: "above", us: 1 },
+		}),
+		spans([2, 4]),
+	);
+	assert.deepEqual(
+		matches(input, {
+			...threshold,
+			kind: "timeout",
+			state: "high",
+			durationUs: 2,
+		}),
+		spans([6, 9]),
+	);
+	const ordered = {
+		kind: "sequence",
+		first: { ...threshold, slope: "rising" },
+		second: { ...threshold, slope: "falling" },
+		minUs: 2,
+		maxUs: 2,
+	};
+	assert.deepEqual(matches(input, ordered), spans([2, 5]));
+	assert.deepEqual(matches(frame([0, 1, 1.5, NaN, 0.4]), ordered), []);
 });
 
 test("AND samples the other level at the edge; OR reports each edge sample once", () => {

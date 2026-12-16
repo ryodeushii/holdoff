@@ -118,6 +118,7 @@
 	color: var(--muted);
 }
 
+.event-editor-operand:not([hidden]),
 .event-editor-options:not([hidden]) {
 	display: flex;
 	flex: 1 1 100%;
