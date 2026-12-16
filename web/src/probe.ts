@@ -133,14 +133,14 @@ export function verifyOnce(device: USBDevice, check: () => Promise<void>) {
 	return session.fpga;
 }
 
-type Factory = { offset: DataView; gain: DataView; info: DataView };
+export type StoredTables = { offset: DataView; gain: DataView; info: DataView };
 const overrides = new WeakMap<
 	USBDevice,
-	(factory: Factory) => Promise<DataView>
+	(stored: StoredTables) => Promise<DataView>
 >();
 export function setZeroOverride(
 	device: USBDevice,
-	apply?: (factory: Factory) => Promise<DataView>,
+	apply?: (stored: StoredTables) => Promise<DataView>,
 ) {
 	if (apply) overrides.set(device, apply);
 	else overrides.delete(device);
@@ -150,24 +150,21 @@ export function probe(
 	progress: (text: string) => void,
 	capture?: (offset: DataView, gain: DataView) => Promise<void>,
 ) {
-	return factoryProbe(
+	return storedProbe(
 		device,
 		progress,
 		capture &&
-			(async (factory) => {
+			(async (stored) => {
 				const apply = overrides.get(device);
-				await capture(
-					apply ? await apply(factory) : factory.offset,
-					factory.gain,
-				);
+				await capture(apply ? await apply(stored) : stored.offset, stored.gain);
 			}),
 	);
 }
 
-export async function factoryProbe(
+export async function storedProbe(
 	device: USBDevice,
 	progress: (text: string) => void,
-	capture?: (factory: Factory) => Promise<void>,
+	capture?: (stored: StoredTables) => Promise<void>,
 ) {
 	let session = sessions.get(device);
 	if (session?.closing) {
@@ -180,12 +177,12 @@ export async function factoryProbe(
 	}
 	session.users++;
 	try {
-		const factory = await session.opening;
-		const { result } = factory;
+		const stored = await session.opening;
+		const { result } = stored;
 		if (capture) {
 			if (!result.offset || !result.gain)
 				throw new Error("Missing calibration marker. Capture refused.");
-			await capture(factory);
+			await capture(stored);
 		}
 		return result;
 	} finally {

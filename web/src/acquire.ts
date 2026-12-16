@@ -13,6 +13,15 @@ import {
 } from "./settings.ts";
 import { comparatorBand, describeMode, triggerPackets } from "./trigger.ts";
 
+const positionDacs = [0, 1, 2, 4] as const;
+
+export function positionCommand(ch: number, word: number) {
+	const dac = positionDacs[ch];
+	if (dac === undefined || !Number.isInteger(word) || word < 0 || word > 65535)
+		throw Error("Invalid position DAC command.");
+	return [dac, 0, word & 255, word >>> 8];
+}
+
 // Calibration slots follow ADC mode, not the number of enabled inputs.
 function calibration(
 	offset: DataView,
@@ -40,7 +49,7 @@ function calibration(
 		}
 		const position = channels[ch].position ?? 128;
 		const word = Math.trunc(((hi - lo) * position) / 255 + lo);
-		positions.push([[0, 1, 2, 4][ch], 0, word & 255, word >>> 8]);
+		positions.push(positionCommand(ch, word));
 	}
 	// The driver shares the first enabled trim across all interleaved lanes.
 	// Dual mode still uses each input's position for its own pair of lanes.
@@ -52,7 +61,7 @@ function calibration(
 			2 * ((owner * 12 + gainRow) * 6 + slot),
 			true,
 		);
-		// Scope.exe 2.2.7 uses unity for out-of-tolerance factory words.
+		// Scope.exe 2.2.7 uses unity for out-of-tolerance stored words.
 		const trim = Math.abs(stored - 1024) <= 180 ? stored : 1024;
 		amp.setUint16(2 + ch * 2, trim, true);
 		const input = slot === 1 && ch >= 2 ? (enabled[1] ?? owner) : owner;

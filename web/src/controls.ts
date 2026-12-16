@@ -1,3 +1,4 @@
+import { localCalibrationProfiles } from "./calibration-profiles.ts";
 import { node } from "./dom.ts";
 import { parseVolts } from "./level.ts";
 import { measure } from "./measure.ts";
@@ -28,8 +29,13 @@ import {
 	addCalibrationFit,
 	calibrationFit,
 	correction,
-	type VoltageCalibration,
+	type ExternalCalibration,
+	externalCalibration,
+	externalCorrection,
+	matchingProbeZero,
+	type ProbeZero,
 	validateCalibration,
+	withProbeZero,
 } from "./voltage-calibration.ts";
 
 function triggerSummary(s: Settings) {
@@ -49,19 +55,26 @@ function triggerSummary(s: Settings) {
 }
 
 export function describe(s: Settings) {
-	const suffix = ` · Calibration ${calibrationStatus(s)}`;
+	const suffix = ` · Two-point ${externalCalibrationStatus(s)}${s.calibration?.probeZero ? ` · Probe zero ${matchingInputs(s, matchingProbeZero)}` : ""}`;
 	if (s.roll) return `Roll · 25 kS/s · No trigger${suffix}`;
 	return `${timeLabel(s.timeUs)}/div${s.timeUs < 1 ? " (experimental)" : ""} · ${s.samples.toLocaleString("en-US")} pts · Trigger: ${triggerSummary(s)}${(s.pretrigger ?? 50) !== 50 ? ` · ${s.pretrigger}% pre` : ""}${suffix}`;
 }
 
-function calibrationStatus(s: Settings) {
-	if (!s.calibration) return "off";
+function externalCalibrationStatus(s: Settings) {
+	if (!s.calibration?.entries) return "off";
+	return matchingInputs(s, externalCorrection);
+}
+
+function matchingInputs(
+	s: Settings,
+	match: (s: Settings, index: number) => unknown,
+) {
 	let matches = 0,
 		enabled = 0;
 	for (const [i, input] of s.channels.entries()) {
 		if (!input.enabled) continue;
 		enabled++;
-		if (correction(s, i)) matches++;
+		if (match(s, i)) matches++;
 	}
 	return matches ? `${matches}/${enabled} inputs` : "unmatched";
 }
@@ -69,7 +82,7 @@ export function describeInputs(s: Settings) {
 	return s.channels.flatMap((c, i) =>
 		c.enabled
 			? [
-					`CH${i + 1} ${Number((c.volts * c.probe).toPrecision(5))} V/div ${c.ac ? "AC" : "DC"} ×${c.probe}${c.bandwidth ? " 20 MHz" : ""}${(c.position ?? 128) !== 128 ? ` Z${c.position}` : ""}${s.calibration ? (correction(s, i) ? " · corrected" : " · no fit") : ""}`,
+					`CH${i + 1} ${Number((c.volts * c.probe).toPrecision(5))} V/div ${c.ac ? "AC" : "DC"} ×${c.probe}${c.bandwidth ? " 20 MHz" : ""}${(c.position ?? 128) !== 128 ? ` Z${c.position}` : ""}${s.calibration?.entries ? (externalCorrection(s, i) ? " · two-point corrected" : " · no fit") : ""}${matchingProbeZero(s, i) ? " · probe zero" : ""}`,
 				]
 			: [],
 	);
@@ -123,7 +136,10 @@ export function suggest(frame: Frame, s: Settings) {
 	return result;
 }
 
-const calibrationStorage = "hantek.voltage-calibration.v1.";
+const calibrationProfiles = localCalibrationProfiles<ExternalCalibration>(
+	"hantek.voltage-calibration.v1.",
+	validateCalibration,
+);
 
 function inputLabel(
 	input: Omit<Settings["channels"][number], "enabled">,
@@ -154,8 +170,8 @@ function calibrationEditor(read: () => Settings, update: () => void) {
 		reference1 = node<HTMLInputElement>("#calibration-reference-1"),
 		reference2 = node<HTMLInputElement>("#calibration-reference-2");
 	const readings = [measured1, measured2, reference1, reference2];
-	let applied: VoltageCalibration | undefined;
-	let entries: VoltageCalibration["entries"] = [];
+	let applied: ExternalCalibration | undefined;
+	let entries: ExternalCalibration["entries"] = [];
 	let date = "";
 
 	for (const i of defaults.channels.keys())
@@ -201,7 +217,7 @@ function calibrationEditor(read: () => Settings, update: () => void) {
 			fits.append(row);
 		}
 	}
-	function restoreDraft(profile?: VoltageCalibration) {
+	function restoreDraft(profile?: ExternalCalibration) {
 		name.value = profile?.name ?? "";
 		reference.value = profile?.reference ?? "";
 		entries = profile?.entries ?? [];
@@ -212,21 +228,11 @@ function calibrationEditor(read: () => Settings, update: () => void) {
 	function selection() {
 		load.disabled = remove.disabled = !saved.value;
 	}
-	function localNames() {
-		return Object.keys(localStorage)
-			.filter((key) => key.startsWith(calibrationStorage))
-			.map((key) => key.slice(calibrationStorage.length));
-	}
 	function refreshSaved(selected = "") {
-		const names = localNames().sort();
-		saved.replaceChildren(
-			new Option(names.length ? "Select a profile" : "No local profiles", ""),
-		);
-		for (const name of names) saved.add(new Option(name, name));
-		saved.value = names.includes(selected) ? selected : "";
+		calibrationProfiles.refresh(saved, selected);
 		selection();
 	}
-	function readDraft(): VoltageCalibration {
+	function readDraft(): ExternalCalibration {
 		const profile = {
 			name: name.value.trim(),
 			date,
@@ -239,35 +245,24 @@ function calibrationEditor(read: () => Settings, update: () => void) {
 	saved.onchange = selection;
 	load.onclick = () =>
 		perform(() => {
-			const raw = localStorage.getItem(calibrationStorage + saved.value);
-			if (raw === null) throw new Error("Saved calibration profile not found.");
-			const profile: VoltageCalibration = JSON.parse(raw);
-			validateCalibration(profile);
+			const profile = externalCalibration(
+				calibrationProfiles.load(saved.value),
+			);
+			if (!profile)
+				throw new Error("No external two-point fit in this profile.");
 			restoreDraft(profile);
 			report("Draft loaded. The profile in use is unchanged.");
 		});
 	remove.onclick = () =>
 		perform(() => {
-			if (!confirm(`Remove the local copy of “${saved.value}”?`)) return;
-			localStorage.removeItem(calibrationStorage + saved.value);
+			if (!calibrationProfiles.remove(saved.value)) return;
 			refreshSaved();
 			report("Local copy removed. Draft and applied settings are unchanged.");
 		});
 	save.onclick = () =>
 		perform(() => {
-			const profile = readDraft(),
-				key = calibrationStorage + profile.name;
-			const existing = localStorage.getItem(key);
-			if (
-				existing !== null &&
-				!confirm(`Replace the local copy of “${profile.name}”?`)
-			)
-				return;
-			if (existing === null && localNames().length >= 16)
-				throw new Error(
-					"Remove a saved profile first. This browser holds up to 16.",
-				);
-			localStorage.setItem(key, JSON.stringify(profile));
+			const profile = readDraft();
+			if (!calibrationProfiles.save(profile)) return;
 			refreshSaved(profile.name);
 			report("Profile saved locally. Correction settings are unchanged.");
 		});
@@ -289,7 +284,7 @@ function calibrationEditor(read: () => Settings, update: () => void) {
 		perform(() => {
 			const proposed = read();
 			proposed.calibration = readDraft();
-			if (!proposed.channels.some((_, i) => correction(proposed, i)))
+			if (!proposed.channels.some((_, i) => externalCorrection(proposed, i)))
 				throw new Error(
 					"No fit matches the enabled inputs. Change the input settings or add a matching fit.",
 				);
@@ -300,7 +295,7 @@ function calibrationEditor(read: () => Settings, update: () => void) {
 	disable.onclick = () => {
 		applied = undefined;
 		update();
-		report("Correction disabled in this setup. Apply to commit.");
+		report("Two-point correction disabled in this setup. Apply to commit.");
 	};
 	for (const field of [name, reference, ...readings])
 		field.onkeydown = (event) => {
@@ -313,7 +308,7 @@ function calibrationEditor(read: () => Settings, update: () => void) {
 		get profile() {
 			return applied;
 		},
-		restore(profile: VoltageCalibration | undefined) {
+		restore(profile: ExternalCalibration | undefined) {
 			applied = profile;
 			restoreDraft(profile);
 			report("");
@@ -336,11 +331,14 @@ function calibrationEditor(read: () => Settings, update: () => void) {
 			}
 			addFit.disabled = !input;
 			disable.disabled = !applied;
-			const status = calibrationStatus(s);
-			badge.textContent = status;
-			const summary = applied
-				? `“${applied.name}” · ${applied.reference} · ${applied.date.slice(0, 10)}. ${status === "unmatched" ? "No enabled input matches; all inputs use nominal volts." : `${status} match; unmatched inputs use nominal volts.`}`
-				: "Correction off. All inputs use nominal volts.";
+			const status = externalCalibrationStatus(s);
+			badge.textContent = `Two-point ${status}`;
+			const external = applied
+				? `Two-point: “${applied.name}” · ${applied.reference} · ${applied.date.slice(0, 10)}. ${status === "unmatched" ? "No enabled input matches." : `${status} match.`}`
+				: "External two-point correction off.";
+			const summary = s.calibration?.probeZero
+				? `${external} Probe zero is separate (${matchingInputs(s, matchingProbeZero)}). Clear it in Hardware before taking uncorrected readings.`
+				: external;
 			if (active.textContent !== summary) active.textContent = summary;
 		},
 	};
@@ -451,6 +449,7 @@ export function editor(apply: (s: Settings) => void) {
 		return { enabled, scale, coupling, probe, position, bandwidth };
 	});
 	const calibration = calibrationEditor(read, update);
+	let probeZero: ProbeZero | undefined;
 	const updateTriggerPreview = mountTriggerPreview(node("#trigger-preview"));
 	function read(): Settings {
 		const roll = sweep.value === "Roll";
@@ -471,7 +470,7 @@ export function editor(apply: (s: Settings) => void) {
 			falling: edge.value === "fall",
 			auto: sweep.value === "Auto",
 		};
-		const profile = calibration.profile;
+		const profile = withProbeZero(calibration.profile, probeZero);
 		if (profile) settings.calibration = profile;
 		if (!roll) settings.pretrigger = Number(pre.value);
 		if (!roll && kind.value === "pulse")
@@ -571,7 +570,8 @@ export function editor(apply: (s: Settings) => void) {
 		}
 	}
 	function populate(s: Settings) {
-		calibration.restore(s.calibration);
+		probeZero = s.calibration?.probeZero;
+		calibration.restore(externalCalibration(s.calibration));
 		for (const [i, row] of rows.entries()) {
 			const c = s.channels[i];
 			row.enabled.checked = c.enabled;
@@ -601,7 +601,9 @@ export function editor(apply: (s: Settings) => void) {
 		update();
 	}
 	form.oninput = update;
-	node("#defaults").onclick = () => populate(defaults);
+	node("#defaults").onclick = () => {
+		populate({ ...defaults, calibration: withProbeZero(undefined, probeZero) });
+	};
 	form.onsubmit = (e) => {
 		e.preventDefault();
 		update();

@@ -1,4 +1,4 @@
-// One signed DAC shift per physical input, converter mode and factory row.
+// One signed DAC shift per physical input, converter mode and stored row.
 // A common shift of both endpoints preserves span. No EEPROM writer lives here.
 export const groups = [
 	[0, 1, 2, 3, 4, 5],
@@ -58,8 +58,8 @@ export function shiftedTable(original: DataView, deltas: readonly number[]) {
 	}
 	return copy;
 }
-// Windows 2.2.7 feedback rule, for offline endpoint simulation only. The live
-// trial stays near center and never commands the Windows 60000 starting word.
+// Only the offline model starts at 60000. Live searches bound each step
+// to the bracket around the previously stored endpoint.
 export function endpointStep(mean: number, high: boolean) {
 	if (!Number.isFinite(mean) || mean < 0 || mean > 255)
 		throw Error("Invalid normalized ADC mean.");

@@ -35,7 +35,7 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 
 **Bench status:** [Acquisition matrix](docs/hardware.md#channel-count-and-depth-matrix), edge repeatability, limiter reversal, four-channel history eviction and [finite CH3 loopback](docs/hardware.md#pattern-loopback) checked. Generator includes pulse faults and UART 8N1, with idle synchronization in Analyze. Longer endurance and independent calibration remain open. Obtain approval before further output runs.
 
-**Voltage conversion:** [v2 nominal scale and hardware zero](docs/qualification.md#windows-conversion-audit), reversible two-point fits, inverse trigger conversion and historical replay. Check physical threshold crossings against a controlled ramp and verify nonzero levels across ADC modes and all inputs. Keep estimated-voltage labels. Do not write calibration memory.
+**Voltage conversion:** [v2 nominal scale and hardware zero](docs/qualification.md#windows-conversion-audit), reversible two-point fits, inverse trigger conversion and historical replay. Check physical threshold crossings against a controlled ramp and verify nonzero levels across ADC modes and all inputs. Keep estimated-voltage labels. Voltage conversion and probe zero never write calibration memory.
 
 **PSU bench:** [CH3/CH4 positive DC comparison](docs/qualification.md#shorted-probes-and-positive-dc-sweep) covers ten voltage points. [Shorted-probe checks](docs/qualification.md#four-input-zero-comparison-on-v2) cover all twelve ranges on all four inputs. CH1/CH2 gain, negative polarity, resistor ratios, diode I–V and optocoupler delay under different pull-ups remain open. Record source limits and measured resistance. Do not treat a bench supply or an uncalibrated meter as a traceable standard.
 
@@ -45,14 +45,14 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 
 - Track the manufacturer’s self-calibration separately from probe compensation and external gain correction. Preserve the original offset and gain tables before trials. Validate identity, geometry, markers and integrity; never use another unit's calibration.
 - Display a conservative warm-up estimate, last successful check, local history, before/after residuals and optional due reminders. Require bare inputs, 20 minutes powered and stable temperature. Recheck after a 5 °C change. Never imply a temperature sensor or a required calendar interval.
-- Investigate the Windows DAC feedback loop, converter modes, ranges and signal source. Run a bounded temporary comparison, reject unstable or worse candidates and verify restoration. Keep factory, per-device zero and independent two-point calibration separate. Do not write firmware or EEPROM. Persistent device changes require a separate decision, validated rollback and explicit authorization.
+- Investigate the Windows DAC feedback loop, converter modes, ranges and signal source. Run a bounded temporary comparison, reject unstable or worse candidates and verify restoration. Keep stored self-calibration, temporary scope zero, probe zero and independent two-point correction separate. Never write firmware. Permanent offset changes require a qualified endpoint preview, verified rollback and separate explicit authorization.
 - Explain clipping, effective resolution, noise and unresolved measurements. Show sample distributions, noise density and evidence for periodic pickup or converter artifacts without treating them as diagnoses.
 - Preview level and hysteresis, explain waiting and add multi-input software logic. Distinguish sampled conditions from a physical trigger.
 - Audit recording, comparison, analysis, contextual help and responsive layout in shared Chrome. Keep the external checks above separate from offline verification.
 
 ### Release checks
 
-- [Calibration Center](docs/qualification.md#bare-input-validation) passed two full bare-input comparisons and an interrupted trial on V1.00/E005. Eleven groups improved in both passes. Only current-session results can drive volatile shifts. No EEPROM or firmware write path. Leave excluded groups at factory offsets; multi-input accuracy and gain still require external checks.
+- [Calibration Center](docs/qualification.md#bare-input-validation) passed two full bare-input comparisons and an interrupted trial on V1.00/E005. Eleven groups improved in both passes. Only current-session results can drive volatile shifts. The separate [endpoint preview and guarded offset save](docs/qualification.md#persistent-scope-offsets) need physical qualification. Do not equate center-only results with endpoint or persistence tests. Leave excluded groups at stored offsets; multi-input accuracy and gain still require external checks.
 - [Trigger and measurement controls](README.md#acquisition-controls) show comparator bands, gate quality and missing-value explanations. [Logic events](README.md#events) combine two to four sampled inputs with hysteresis. Noise analysis distinguishes density estimates from candidate interference.
 - Chrome replay covered archive import, exact seek and resume, Analyze, a hysteretic OR match, unresolved frequency, recorded overlays and XY at desktop and 390 px widths.
 
@@ -98,7 +98,7 @@ Keep the source repository private. Check [plan eligibility](https://docs.github
 
 One transport owns the scope at a time. Each frame carries raw ADC codes, applied settings, probe scaling, calibration provenance, sample interval, trigger position, sequence and timing quality. Preserve recorded settings when live controls change. Stop or mark recording gaps when queues fill. A display may skip stale frames; a recording must never silently discard them.
 
-Do not put firmware programming, EEPROM writes or a raw vendor command console in the app. Narrow operations to tested hardware profiles. Never identify a model from a shared USB ID alone. Require an explicit action to enable generator output. Stop on cancellation and report unknown output state if shutdown fails. Never resume output on reconnect or session restore.
+No firmware programming, arbitrary EEPROM writes or raw vendor command console. The only permitted persistent operation is a separately confirmed, verified self-calibration offset change or rollback on the supported board and firmware. Narrow operations to tested hardware profiles. Never identify a model from a shared USB ID alone. Require an explicit action to enable generator output. Stop on cancellation and report unknown output state if shutdown fails. Never resume output on reconnect or session restore.
 
 Use `requestDevice` and `claimInterface`, then `controlTransferIn`/`controlTransferOut` and `transferIn`/`transferOut` for approved operations. Check capabilities at runtime. Offer replay when WebUSB is unavailable.
 

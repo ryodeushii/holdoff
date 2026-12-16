@@ -83,12 +83,26 @@ const tips: Record<string, string> = {
 	verify: check,
 	forget:
 		"Release USB and clear any temporary zero shifts. This does not erase check history.",
+	"endpoint-backup":
+		"Select the backup of the stored tables from this unit. Preview checks both tables before moving any DAC.",
+	"endpoint-run":
+		"Measure both endpoints around the stored values and compare zero error across all ranges sharing each pair. Preview never writes EEPROM.",
+	"endpoint-cancel":
+		"Stop at the next safe boundary. Do not disconnect power. Stopping a permanent write may require recovery.",
+	"endpoint-save":
+		"Verify a proposed offset update against two fresh full EEPROM reads. Review does not write anything.",
+	"endpoint-restore":
+		"Check the previous backup and this browser’s most recent save receipt. Only the exact prior offsets can be restored.",
+	"endpoint-confirm":
+		"Type the operation and digest prefix shown above. A new review is required if the scope data changes.",
+	"endpoint-commit":
+		"Permanently change the reviewed offset pairs. Keep USB power connected through both complete readbacks.",
 	"zero-read":
-		"Check both factory markers, simulate the endpoint search offline and load this scope’s local history. No settings are written.",
+		"Check both stored calibration markers, simulate the endpoint search offline and load this scope’s local history. No settings are written.",
 	"zero-backup":
 		"Save the original offset and gain tables together. Verify the SHA-256 before continuing. This is not a full EEPROM image.",
 	"zero-start":
-		"Measure each bare input at twelve ranges and three converter speeds. A shift is eligible only after a repeat check with factory offsets.",
+		"Measure each bare input at twelve ranges and three converter speeds. A shift is eligible only after a repeat check with stored offsets.",
 	"zero-stop":
 		"Cancel the trial and wait for any active temporary shift to be removed before changing connections.",
 	"zero-remind":
@@ -98,7 +112,7 @@ const tips: Record<string, string> = {
 	"zero-use":
 		"Use only accepted shifts from the current check for future acquisitions. Recheck external gain fits first.",
 	"zero-reset":
-		"The next acquisition uses original factory offsets. No table is written to the scope.",
+		"The next acquisition uses original stored offsets. No table is written to the scope.",
 	"zero-date":
 		"Review a previous measurement. Selecting a date does not apply its shifts.",
 	"install-app":

@@ -29,9 +29,29 @@
 	font: 12px / 1.5 var(--mono);
 	color: var(--c3);
 }
+#endpoint-center summary,
 #zero-history summary {
 	cursor: pointer;
 	padding: 8px 0;
+}
+#endpoint-center label {
+	flex-wrap: wrap;
+}
+#endpoint-center input {
+	min-width: 0;
+	max-width: 100%;
+}
+#endpoint-approval {
+	border-left: 3px solid var(--c4);
+	padding-left: 12px;
+}
+#endpoint-status,
+#endpoint-results {
+	font: 12px / 1.5 var(--mono);
+}
+#endpoint-results {
+	max-height: 28vh;
+	overflow: auto;
 }
 #zero-results {
 	overflow: auto;

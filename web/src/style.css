@@ -1489,6 +1489,7 @@ dialog select,
 dialog input[type="number"],
 dialog :is(#level, #alternate-level),
 .calibration-fields input,
+.probe-zero input[data-name],
 #generator-form :is(select, input[type="number"]) {
 	background: var(--base);
 	border: 1px solid #49453e;
@@ -1638,8 +1639,57 @@ dialog :is(#level, #alternate-level),
 #calibration-fits:empty {
 	display: none;
 }
-#calibration-message[data-error="true"] {
+#calibration-message[data-error="true"],
+.probe-zero [data-message][data-error="true"] {
 	color: #ff9288;
+}
+.probe-zero {
+	border-block-start: 1px solid var(--edge);
+	margin-block-start: 16px;
+	padding-block-start: 12px;
+}
+.probe-zero h3 {
+	margin: 0;
+}
+.probe-zero-inputs {
+	border: 0;
+	margin: 0 0 8px;
+	padding: 0;
+	min-inline-size: 0;
+}
+#probe-zero .probe-zero-inputs legend {
+	color: var(--muted);
+	padding: 0;
+}
+#probe-zero .probe-zero-inputs label,
+.probe-zero-confirm {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 5px;
+}
+.probe-zero-confirm {
+	margin-block-end: 8px;
+}
+.probe-zero :is([data-active], [data-message]) {
+	overflow-wrap: anywhere;
+}
+.probe-zero [data-message]:empty {
+	display: none;
+}
+#probe-zero details summary {
+	cursor: pointer;
+}
+.probe-zero details .calibration-actions + .calibration-actions {
+	margin-block-start: 8px;
+}
+#probe-zero details .calibration-actions label {
+	display: grid;
+	gap: 4px;
+	flex: 1 1 130px;
+	min-inline-size: 0;
+}
+.probe-zero details :is(input, select) {
+	min-inline-size: 0;
 }
 #config #trigger-fields .timing[hidden] {
 	display: none;

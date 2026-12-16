@@ -1,6 +1,7 @@
 import "./zero-center.css";
 import { node } from "./dom.ts";
-import { factoryProbe, setZeroOverride } from "./probe.ts";
+import { setZeroOverride, storedProbe } from "./probe.ts";
+import { selfCalibration } from "./self-calibration.ts";
 import { ranges } from "./settings.ts";
 import { download } from "./switch-replay.ts";
 import {
@@ -22,7 +23,7 @@ type Board = {
 	history: Check[];
 	device: USBDevice;
 };
-type Exclusive = (
+export type Exclusive = (
 	work: (device: USBDevice, signal: AbortSignal) => Promise<void>,
 ) => Promise<void>;
 const button = (id: string) => node<HTMLButtonElement>(`#zero-${id}`);
@@ -48,6 +49,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		requested = false;
 	let connected: USBDevice | undefined,
 		since = 0;
+	const updateEndpoints = selfCalibration(exclusive, stop, forget);
 	function message(text: string) {
 		status.textContent = text;
 	}
@@ -55,17 +57,18 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		const minutes = Math.floor((performance.now() - since) / 60000);
 		node("#zero-warm").textContent = connected
 			? `Observed for ${minutes} min in this tab · ${minutes >= 20 ? "20 min elapsed" : "Allow 20 min from power-on"}. Actual power-on time unknown.`
-			: "Read the factory tables to identify the connected scope.";
+			: "Read the stored tables to identify the connected scope.";
 	}
 	window.setInterval(() => {
 		if (hardware.open) warm();
 	}, 30000);
 	function update() {
 		read.disabled = blocked || busy;
+		updateEndpoints(board?.key, blocked || busy || active, bare.checked);
 		backup.disabled = !board || busy;
 		start.disabled =
 			blocked || busy || active || !bare.checked || !board || !requested;
-		bare.disabled = busy;
+		bare.disabled = busy || blocked;
 		cancel.disabled = !busy;
 		use.disabled = blocked || busy || active || !verified;
 		reset.disabled = blocked || busy || !active;
@@ -74,7 +77,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		const last = board?.history[0];
 		const due = remind.checked && (!last || Date.now() - last.date >= 30 * day);
 		node("#zero-board").textContent = board
-			? `${board.key.slice(0, 12)} · ${active ? "Verified shifts active in this tab" : "Factory offsets"} · Last check: ${last ? new Date(last.date).toLocaleString() : "none here"}${due ? " · Recheck due" : ""}`
+			? `${board.key.slice(0, 12)} · ${active ? "Verified shifts active in this tab" : "Stored offsets"} · Last check: ${last ? new Date(last.date).toLocaleString() : "none here"}${due ? " · Recheck due" : ""}`
 			: "";
 		node("#device").textContent = active
 			? "Device · Zero"
@@ -124,7 +127,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 								: "Excluded",
 				])
 					row.insertCell().textContent = String(value);
-				row.title = `Factory frame means: ${result.before[i].frames.map((v) => v.toFixed(2)).join(", ")}`;
+				row.title = `Stored frame means: ${result.before[i].frames.map((v) => v.toFixed(2)).join(", ")}`;
 			}
 		}
 		rows.append(table);
@@ -159,7 +162,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		update();
 		try {
 			await exclusive(async (device, signal) => {
-				await factoryProbe(device, message, async ({ info, offset, gain }) => {
+				await storedProbe(device, message, async ({ info, offset, gain }) => {
 					const key = await fingerprint(info, offset, gain),
 						digest = await fingerprint(offset, gain);
 					signal.throwIfAborted();
@@ -247,7 +250,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 						saved = false;
 					}
 					message(
-						`Factory offsets restored. ${count} of ${cells} groups improved. ${excluded} excluded for drift or offset. ${count ? "Use verified shifts to apply them until release or reload." : "No shift meets the acceptance criteria."}${saved ? "" : " History could not be saved."}`,
+						`Stored offsets restored. ${count} of ${cells} groups improved. ${excluded} excluded for drift or offset. ${count ? "Use verified shifts to apply them until release or reload." : "No shift meets the acceptance criteria."}${saved ? "" : " History could not be saved."}`,
 					);
 				});
 			});
@@ -311,7 +314,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		setZeroOverride(device, async ({ info, offset, gain }) => {
 			if ((await fingerprint(info, offset, gain)) !== key)
 				throw Error(
-					"Scope or factory calibration changed. Release device and retry.",
+					"Scope or stored calibration changed. Release device and retry.",
 				);
 			return shiftedTable(offset, shifts);
 		});
@@ -325,7 +328,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		if (board && !busy && !blocked) {
 			setZeroOverride(board.device);
 			active = false;
-			message("Next acquisition will use the original factory tables.");
+			message("Next acquisition will use the calibration stored on the scope.");
 			update();
 		}
 	};

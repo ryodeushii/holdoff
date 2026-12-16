@@ -29,6 +29,7 @@ import { library } from "./library.ts";
 import { continuousOutput, type OutputState } from "./output.ts";
 import { decodeFrame, playback } from "./playback.ts";
 import { filter, probe } from "./probe.ts";
+import { assertProbeZeroMatches, mountProbeZero } from "./probe-zero.ts";
 import { pulseGuide } from "./pulse-guide.ts";
 import { demo, type Frame, load, sessionMiB, type View } from "./record.ts";
 import {
@@ -58,7 +59,7 @@ import {
 	snapshot,
 	testDraft,
 } from "./workspace.ts";
-import { zeroCenter } from "./zero-center.ts";
+import { type Exclusive, zeroCenter } from "./zero-center.ts";
 
 const button = (id: string) => node<HTMLButtonElement>(`#${id}`);
 const run = button("run"),
@@ -302,6 +303,7 @@ async function runSweep(
 			device,
 			(text) => report(text, "Connecting"),
 			async (offset, gain) => {
+				await assertProbeZeroMatches(settings, offset, gain);
 				await sweep(
 					device,
 					offset,
@@ -352,7 +354,7 @@ async function runSweep(
 function switchingOutput() {
 	return outputDrive.state === "Starting" || outputDrive.state === "Stopping";
 }
-const updateZeroCenter = zeroCenter(async (work) => {
+const calibrationSession: Exclusive = async (work) => {
 	if (
 		controller ||
 		!available ||
@@ -375,16 +377,24 @@ const updateZeroCenter = zeroCenter(async (work) => {
 		controller = undefined;
 		controls();
 	}
-}, stop);
+};
+const updateZeroCenter = zeroCenter(calibrationSession, stop);
+const updateProbeZero = mountProbeZero(
+	node("#probe-zero"),
+	() => settings,
+	configure,
+	calibrationSession,
+	stop,
+);
 function controls() {
 	const name = node("#name");
 	name.hidden = running;
 	if (!running) name.textContent = displayed?.name ?? "";
 	const busy = !!controller;
-	updateZeroCenter(
-		selected,
-		!available || busy || finite !== "Off" || outputDrive.state !== "Off",
-	);
+	const calibrationBlocked =
+		!available || busy || finite !== "Off" || outputDrive.state !== "Off";
+	updateZeroCenter(selected, calibrationBlocked);
+	updateProbeZero(calibrationBlocked);
 	run.textContent = busy ? "Stop" : "Run";
 	run.dataset.busy = String(busy);
 	run.disabled =
@@ -773,6 +783,8 @@ async function start(
 								await capture(samples.raw, 0, true);
 							}
 						} else {
+							await assertProbeZeroMatches(s, offset, gain);
+							session.signal.throwIfAborted();
 							// A timed wait can expire without any trigger. Keep that outcome in History.
 							if (diskSeconds !== undefined || diskDestination)
 								writer = await createRecording(

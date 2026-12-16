@@ -1,0 +1,232 @@
+import { node } from "./dom.ts";
+import { type EndpointResult, endpointTrial } from "./endpoint-trial.ts";
+import { changedCells } from "./offset-plan.ts";
+import {
+	type Operation,
+	offsetTransaction,
+	type Review,
+} from "./offset-store.ts";
+import { storedProbe } from "./probe.ts";
+import { ranges } from "./settings.ts";
+import type { Exclusive } from "./zero-center.ts";
+import { address, fingerprint } from "./zero-model.ts";
+
+function showResults(root: HTMLElement, results: EndpointResult[]) {
+	root.replaceChildren();
+	for (const row of results) {
+		const { ch, slot, indices } = address(row.cell);
+		const detail = document.createElement("details"),
+			head = document.createElement("summary");
+		head.textContent = `CH${ch + 1} · ${[1000, 500, 250][slot]} MS/s · ${ranges[indices[indices.length - 1]]} V/div base · ${row.original.lo}–${row.original.hi} → ${row.proposed.lo}–${row.proposed.hi}`;
+		detail.append(head);
+		for (const [i, index] of indices.entries()) {
+			const p = document.createElement("p");
+			p.textContent = `${ranges[index]} V/div · ${row.before[i].mean.toFixed(2)} → ${row.after[i].mean.toFixed(2)} codes from zero`;
+			detail.append(p);
+		}
+		root.append(detail);
+	}
+}
+
+export function selfCalibration(
+	exclusive: Exclusive,
+	stop: () => void,
+	clearScope: () => void,
+) {
+	const file = node<HTMLInputElement>("#endpoint-backup"),
+		phrase = node<HTMLInputElement>("#endpoint-confirm");
+	const preview = node<HTMLButtonElement>("#endpoint-run"),
+		save = node<HTMLButtonElement>("#endpoint-save"),
+		restore = node<HTMLButtonElement>("#endpoint-restore"),
+		commit = node<HTMLButtonElement>("#endpoint-commit"),
+		cancel = node<HTMLButtonElement>("#endpoint-cancel");
+	const status = node("#endpoint-status"),
+		results = node("#endpoint-results"),
+		confirm = node("#endpoint-approval");
+	const dialog = node<HTMLDialogElement>("#hardware");
+	let board: string | undefined,
+		blocked = true,
+		bare = false,
+		busy = false;
+	let candidate: Extract<Operation, { kind: "save" }> | undefined;
+	let pending: { review: Review; operation: Operation } | undefined;
+	function message(text: string) {
+		status.textContent = text;
+	}
+	function render() {
+		const locked = blocked || busy || !board;
+		preview.disabled = locked || !bare || !file.files?.length;
+		save.disabled = preview.disabled || !candidate;
+		restore.disabled = locked || !file.files?.length;
+		file.disabled = locked;
+		confirm.hidden = !pending;
+		phrase.disabled = locked;
+		commit.disabled =
+			locked ||
+			!pending ||
+			pending.review.phrase !== phrase.value ||
+			(pending.operation.kind === "save" && !bare);
+		cancel.disabled = !busy;
+	}
+	function invalidate() {
+		pending = undefined;
+		phrase.value = "";
+		render();
+	}
+	function reset() {
+		candidate = undefined;
+		results.replaceChildren();
+		file.value = "";
+		invalidate();
+	}
+	async function run(action: "preview" | "save" | "restore" | "commit") {
+		const selected = file.files?.[0],
+			key = board;
+		if (busy || blocked || !key || !selected) return;
+		if (selected.size !== 1732) {
+			message("Select the 1,732-byte stored calibration backup.");
+			return;
+		}
+		const approval = action === "commit" ? pending : undefined;
+		const operation =
+			approval?.operation ??
+			(action === "restore" ? { kind: "restore" as const } : candidate);
+		if (action === "commit" && !approval) return;
+		if (operation?.kind !== "restore" && !bare) return;
+		const typed = phrase.value;
+		busy = true;
+		invalidate();
+		if (action === "preview") {
+			candidate = undefined;
+			results.replaceChildren();
+		}
+		let attempted = false;
+		try {
+			await exclusive(async (device, signal) => {
+				const backup = new Uint8Array(await selected.arrayBuffer());
+				signal.throwIfAborted();
+				await storedProbe(device, message, async (tables) => {
+					const { info, offset, gain } = tables;
+					if ((await fingerprint(info, offset, gain)) !== key)
+						throw Error("Stored calibration changed. Read the tables again.");
+					signal.throwIfAborted();
+					if (action === "preview") {
+						if (
+							(await fingerprint(offset, gain)) !==
+							(await fingerprint(new DataView(backup.buffer)))
+						)
+							throw Error("Backup does not match this scope.");
+						const trial = await endpointTrial(
+							device,
+							offset,
+							gain,
+							signal,
+							message,
+						);
+						signal.throwIfAborted();
+						if (!trial.results.length) {
+							message(
+								"No verified endpoint improvements. Stored calibration unchanged.",
+							);
+							return;
+						}
+						const changes = changedCells(offset, trial.offset);
+						if (
+							changes.length !== trial.results.length ||
+							!changes.every((cell) =>
+								trial.results.some((row) => row.cell === cell),
+							)
+						)
+							throw Error("Preview does not match measured groups.");
+						showResults(results, trial.results);
+						candidate = { kind: "save", offset: trial.offset, key };
+						message(
+							`${changes.length} verified pairs. Review the low/high DAC words and residuals. Nothing saved to the scope.`,
+						);
+						return;
+					}
+					if (!operation) throw Error("Run a new preview first.");
+					message("Checking firmware, backup and two complete EEPROM reads…");
+					const review = await offsetTransaction(
+						device,
+						tables,
+						signal,
+						operation,
+						backup,
+						localStorage,
+						approval
+							? {
+									review: approval.review,
+									phrase: typed,
+									progress(text) {
+										attempted = true;
+										message(text);
+									},
+								}
+							: undefined,
+					);
+					if (!approval) {
+						signal.throwIfAborted();
+						pending = { review, operation };
+						node("#endpoint-challenge").textContent =
+							`${review.kind === "save" ? "Save new offsets" : "Restore previous offsets"} · ${review.cells.length} pairs · ${review.from.slice(0, 12)} → ${review.to.slice(0, 12)}. Type ${review.phrase} to authorize this EEPROM change.`;
+						commit.textContent =
+							review.kind === "save"
+								? "Save to scope"
+								: "Restore previous calibration";
+						message(
+							`Backup verified · SHA-256 ${review.backup}. No write yet.`,
+						);
+						return;
+					}
+					clearScope();
+					message(
+						"Verified the complete EEPROM twice. Read stored tables again. Power-cycle before checking persistence and re-zeroing probes.",
+					);
+				});
+			});
+		} catch (error) {
+			if (attempted) clearScope();
+			message(error instanceof Error ? error.message : String(error));
+		} finally {
+			busy = false;
+			render();
+		}
+	}
+	file.onchange = () => {
+		invalidate();
+		message("");
+	};
+	phrase.oninput = render;
+	preview.onclick = () => void run("preview");
+	save.onclick = () => void run("save");
+	restore.onclick = () => void run("restore");
+	commit.onclick = () => void run("commit");
+	cancel.onclick = stop;
+	dialog.addEventListener("cancel", (e) => {
+		if (busy) {
+			e.preventDefault();
+			stop();
+		}
+	});
+	dialog.addEventListener("close", () => {
+		if (busy) stop();
+		else message("");
+		reset();
+	});
+	return (
+		key: string | undefined,
+		unavailable: boolean,
+		confirmed: boolean,
+	) => {
+		blocked = unavailable;
+		bare = confirmed;
+		if (board !== key) {
+			board = key;
+			reset();
+			if (!busy) message("");
+		}
+		if (!bare && pending?.operation.kind === "save") invalidate();
+		render();
+	};
+}

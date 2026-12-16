@@ -30,7 +30,7 @@ The standalone Hantek driver and both bundled Windows driver variants match `04b
 5. Verify a single-channel capture against a known low-voltage signal before testing other channels or triggers.
 6. Check voltage scaling and timing independently. Keep generator testing separate from acquisition.
 
-Do not write calibration data or FPGA flash. Do not grant broad USB access to generic Cypress devices.
+Do not write calibration data during diagnosis or touch FPGA flash. The [offset-only self-calibration](qualification.md#persistent-scope-offsets) is a separate, experimental operation. Do not grant broad USB access to generic Cypress devices.
 
 ## Boot header diagnosis
 

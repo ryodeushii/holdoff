@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { query, send } from "../src/acquire.ts";
-import { factoryProbe, probe, setZeroOverride } from "../src/probe.ts";
+import { probe, setZeroOverride, storedProbe } from "../src/probe.ts";
 
 function scope() {
 	const endpoints = [
@@ -86,7 +86,7 @@ test("missing gain marker is not a calibrated result", async () => {
 	assert.equal(usb.opened, false);
 	assert.deepEqual(usb.reads, [...Array(21).fill(0x1580), 0x1600, 0x1b00]);
 });
-test("temporary shifts cannot replace factory reads and disappear on release", async () => {
+test("temporary shifts cannot replace stored reads and disappear on release", async () => {
 	const usb = scope(),
 		read = usb.controlTransferIn;
 	usb.controlTransferIn = function (setup, size) {
@@ -102,7 +102,7 @@ test("temporary shifts cannot replace factory reads and disappear on release", a
 	const trial = async (offset) =>
 		assert.equal(offset.getUint16(120, true), 25000);
 	await probe(usb, progress, trial);
-	await factoryProbe(usb, progress, async ({ offset }) =>
+	await storedProbe(usb, progress, async ({ offset }) =>
 		assert.equal(offset.getUint16(120, true), 0),
 	);
 	setZeroOverride(usb);

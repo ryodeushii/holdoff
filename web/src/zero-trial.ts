@@ -103,7 +103,7 @@ export async function zeroTrial(
 			}
 			return readings;
 		};
-		const before = await scan(original, "Factory");
+		const before = await scan(original, "Stored");
 		const delta = candidate(before, cell, original);
 		let after: Observation[] = [];
 		let accepted = false;
@@ -118,7 +118,7 @@ export async function zeroTrial(
 				after = await scan(trial, "Temporary shift");
 			} finally {
 				s.channels[ch].volts = ranges[indices[0]];
-				progress(cell, `${label} · Restoring factory zero`);
+				progress(cell, `${label} · Restoring stored zero`);
 				restored = await read(original, s, new AbortController().signal);
 			}
 			signal.throwIfAborted();
@@ -131,6 +131,6 @@ export async function zeroTrial(
 		results.push({ cell, delta, before, after, accepted });
 	}
 	signal.throwIfAborted();
-	progress(cells, "Factory settings restored.");
+	progress(cells, "Stored settings restored.");
 	return results;
 }

@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { describeInputs, suggest } from "../src/controls.ts";
-import { defaults, timing } from "../src/settings.ts";
+import { assertProbeZeroMatches, observeProbeZero } from "../src/probe-zero.ts";
+import {
+	captureLayout,
+	defaults,
+	timing,
+	voltsAtCode,
+	voltsPerCode,
+} from "../src/settings.ts";
 import {
 	addCalibrationFit,
+	addProbeZero,
 	correction,
 	validateCalibration,
+	withProbeZero,
 } from "../src/voltage-calibration.ts";
+import { fingerprint } from "../src/zero-model.ts";
+
+const tableFingerprint = "a".repeat(64);
 
 const input = { ...defaults.channels[2], position: 128, bandwidth: false };
 const entry = {
@@ -57,6 +69,134 @@ test("fits match only their physical channel and exact acquisition conditions", 
 		gain: 0.75,
 		offset: 0.125,
 	});
+});
+
+test("a saved probe zero corrects only the matching setup and preserves external gain", () => {
+	const ground = voltsAtCode(defaults, 2, 132);
+	const zero = addProbeZero(
+		undefined,
+		defaults,
+		[[2, ground]],
+		tableFingerprint,
+	);
+	const combined = withProbeZero(profile, zero);
+	const saved = JSON.parse(JSON.stringify(combined));
+	validateCalibration(saved);
+	const settings = { ...defaults, calibration: saved };
+	assert.ok(Math.abs(voltsAtCode(settings, 2, 132)) < 1e-12);
+	assert.equal(
+		voltsPerCode(settings, 2),
+		voltsPerCode({ ...defaults, calibration: profile }, 2),
+	);
+	assert.match(describeInputs(settings)[0], /probe zero/);
+	assert.deepEqual(correction({ ...settings, timeUs: 100 }, 2), {
+		gain: 0.75,
+		offset: 0.125,
+	});
+	for (const override of [
+		{ ac: true },
+		{ bandwidth: true },
+		{ position: 127 },
+		{ probe: 10 },
+	]) {
+		const channels = settings.channels.with(2, { ...input, ...override });
+		assert.equal(correction({ ...settings, channels }, 2), undefined);
+	}
+	assert.equal(correction(settings, 3), undefined);
+	assert.deepEqual(withProbeZero(combined, undefined), profile);
+	assert.equal(
+		withProbeZero(withProbeZero(undefined, zero), undefined),
+		undefined,
+	);
+});
+
+test("re-zeroing one selected channel retains another grounded input in the profile", () => {
+	const first = addProbeZero(
+		undefined,
+		defaults,
+		[
+			[2, 0.02],
+			[3, -0.03],
+		],
+		tableFingerprint,
+	);
+	const next = addProbeZero(first, defaults, [[2, 0.01]], tableFingerprint);
+	assert.deepEqual(
+		next.entries.map(({ channel, observed }) => [channel, observed]),
+		[
+			[2, 0.01],
+			[3, -0.03],
+		],
+	);
+	const channels = defaults.channels.with(2, { ...input, ac: true });
+	assert.throws(
+		() =>
+			addProbeZero(
+				first,
+				{ ...defaults, channels },
+				[[2, 0.02]],
+				tableFingerprint,
+			),
+		/enabled DC/,
+	);
+	assert.throws(
+		() => addProbeZero(first, defaults, [[2, 0.5]], tableFingerprint),
+		/one division/,
+	);
+});
+
+test("live probe zero cannot use different scope tables, even when currently unmatched", async () => {
+	const offset = new DataView(new Uint8Array([0x40, 0x11]).buffer);
+	const gain = new DataView(new Uint8Array([0x00, 0x04]).buffer);
+	const zero = addProbeZero(
+		undefined,
+		defaults,
+		[[2, 0.02]],
+		await fingerprint(offset, gain),
+	);
+	const settings = { ...defaults, calibration: withProbeZero(undefined, zero) };
+	await assertProbeZeroMatches(settings, offset, gain);
+	gain.setUint8(0, 1);
+	await assert.rejects(
+		assertProbeZeroMatches(settings, offset, gain),
+		/Clear probe zero/,
+	);
+	await assert.rejects(
+		assertProbeZeroMatches({ ...settings, timeUs: 100 }, offset, gain),
+		/Clear probe zero/,
+	);
+	assert.deepEqual(correction(settings, 2), { gain: 1, offset: -0.02 });
+});
+
+test("ground measurement reads selected physical lanes and rejects clipping, noise and drift", () => {
+	const settings = { ...defaults, samples: 4096 };
+	const { bytes, stride } = captureLayout(settings);
+	const data = new Uint8Array(bytes);
+	const frame = new DataView(data.buffer);
+	function fill(ground, noisy = false) {
+		for (let i = 16; i < settings.samples; i++) {
+			data[i * stride] = 0; // Unselected CH3 may still carry a signal.
+			data[i * stride + 1] = ground + (noisy ? (i % 2 ? 8 : -8) : 0);
+		}
+	}
+	const observe = observeProbeZero(settings, [3]);
+	fill(131);
+	for (let i = 0; i < 3; i++) assert.equal(observe(frame, false), undefined);
+	assert.deepEqual(observe(frame, false), [[3, voltsAtCode(settings, 3, 131)]]);
+	assert.throws(
+		() => observeProbeZero(settings, [3])(frame, true),
+		/CH4.*clipping/,
+	);
+	fill(131, true);
+	assert.throws(
+		() => observeProbeZero(settings, [3])(frame, false),
+		/CH4.*noisy/,
+	);
+	const observeDrift = observeProbeZero(settings, [3]);
+	fill(131);
+	observeDrift(frame, false);
+	fill(133);
+	assert.throws(() => observeDrift(frame, false), /CH4.*unstable/);
 });
 
 test("input summaries distinguish corrected and unmatched enabled channels", () => {

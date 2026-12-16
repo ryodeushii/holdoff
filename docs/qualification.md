@@ -83,7 +83,7 @@ The CH4 compensation step above was **2.131–2.154 V** after applying the origi
 
 After subtracting the last direct-split gain at each frequency, the nominal 1 kΩ / 1 kΩ divider gave **0.49916–0.50056** from 1 to 100 kHz. This agrees with the nominal ratio within 0.17%, but neither resistor nor loading was measured independently. It is not an absolute gain reference. The [probe checks](../web/src/probe.ts) recognize offset/gain markers, and [acquisition](../web/src/acquire.ts) applies stored trims. Markers do not establish trim validity. The [recording format](../web/src/record.ts) identifies converted values as estimated volts.
 
-**Disposition:** Keep estimated voltage and nominal timing labels. Relative measurements alone do not justify changing factory trims or timebase calibration. The v2 nominal conversion below comes from the vendor read path, not a fit to this unit.
+**Disposition:** Keep estimated voltage and nominal timing labels. Relative measurements alone do not justify changing stored trims or timebase calibration. The v2 nominal conversion below comes from the vendor read path, not a fit to this unit.
 
 **Equipment still needed:** A traceable DC voltage calibrator or precision source verified with a calibrated DMM, and characterized probe attenuation and terminations. Measure offset and both-polarity gain across ranges, channels and applicable ADC modes. Check AC response separately with a calibrated source. Use an independent oscillator and counter for the sample timebase. Record reference uncertainties and repeatability before reporting accuracy.
 
@@ -179,17 +179,19 @@ The Windows program and installed DLLs are the same payloads identified in the [
 - For rows 5, 8 and 11 (0.1, 1 and 10 V/div), `0x4305c0` returns 72. Truncate 72 times the distance to the target, reduce the step to 20% rounded to nearest within seven codes of the target and use at least one DAC count. The loop advances through those rows for timebase indices 6, 7 and 8 (1 GS/s, 500 MS/s and 250 MS/s) before moving to the next selected input. Endpoint pairs start at byte `24 × (12 × channel + row) + 4 × slot`, using zero-based indices.
 - Completion sets `0xfbcf`. `0x430ea0` can write the 577-word table or discard and reread it, then restores acquisition settings. The temporary gain bypass at `0x437300` uses unity words. This is offset feedback from the input path. No independent known-voltage stimulus was identified. The separate gain table is not a measured gain reference.
 
-The browser models the vendor search offline against a linear response between saved endpoints. This checks convergence, **not** physical endpoint accuracy. It does not send the 60,000 seed, drive the input to either rail, bypass factory gain or issue a persistent write. The live comparison uses four frame means per setting, omits stale samples and tests each group at its most sensitive range. It shifts both endpoint words together by at most 256 DAC counts in a private copy. It compares all ranges in that group, then reacquires the sensitive range with original coefficients. A trial requires stable frame means, a repeatable reduction of more than half a code and no other range worsening by more than half a code. A check result is not traceable calibration. Recheck with the intended wiring, position and input combination before relying on it.
+The basic zero trial models the vendor search offline against a linear response between saved endpoints. This checks convergence, **not** physical endpoint accuracy. It does not send the 60,000 seed, drive the input to either rail, bypass stored gain or issue a persistent write. The live comparison uses four frame means per setting, omits stale samples and tests each group at its most sensitive range. It shifts both endpoint words together by at most 256 DAC counts in a private copy. It compares all ranges in that group, then reacquires the sensitive range with original coefficients. A trial requires stable frame means, a repeatable reduction of more than half a code and no other range worsening by more than half a code. A check result is not traceable calibration. Recheck with the intended wiring, position and input combination before relying on it.
 
 #### Bare-input validation
 
+**Provenance:** The owner ran self-calibration roughly two years before these checks. The offset table is that previous user calibration, not a known factory baseline. Matching the pre-repair image establishes preservation, not manufacturing origin or accuracy. The gain table's origin is unknown. Restoring the backup restores the previous state only.
+
 V1.00/E005, 2026-12-16. USB powered, all four BNC inputs bare, DC coupling, ×1, position 128. No external voltage source. The browser downloaded 1,154 offset and 578 gain bytes. The concatenated SHA-256 matched the corresponding slices of the pre-repair image before testing and on a fresh USB read after rollback. The backup and individual reports are private.
 
-The first attempt stopped on CH2 at 1 GS/s. Two subsequent runs measured +24.71 and +24.80 raw codes at 2 mV/div. The browser excludes the entire group if any factory frame mean exceeds ±24 codes or the four means span more than one code. It continues measuring other groups. A sample farther than 64 codes from center or a frame standard deviation above eight codes stops the scan. A deliberate Stop during a temporary shift returned without activating a profile.
+The first attempt stopped on CH2 at 1 GS/s. Two subsequent runs measured +24.71 and +24.80 raw codes at 2 mV/div. The browser excludes the entire group if any baseline frame mean exceeds ±24 codes or the four means span more than one code. It continues measuring other groups. A sample farther than 64 codes from center or a frame standard deviation above eight codes stops the scan. A deliberate Stop during a temporary shift returned without activating a profile.
 
 Each complete pass covered 144 settings: four inputs, three converter speeds and twelve ranges. Pass one accepted 11 of 36 shared DAC groups and excluded 11. Pass two accepted 12 and excluded 12. The same 11 groups improved in both runs. At the most sensitive range in each of those groups, absolute mean errors went from 0.74–1.85 codes to at most 0.10 codes across both passes.
 
-| Input | MS/s | V/div | Factory → trial, pass 1 (codes) | Factory → trial, pass 2 (codes) |
+| Input | MS/s | V/div | Stored → trial, pass 1 (codes) | Stored → trial, pass 2 (codes) |
 | --- | ---: | ---: | ---: | ---: |
 | CH1 | 1000 | 0.2 | +1.28 → −0.03 | +1.30 → −0.02 |
 | CH1 | 1000 | 2 | +1.24 → −0.03 | +1.27 → −0.02 |
@@ -203,7 +205,23 @@ Each complete pass covered 144 settings: four inputs, three converter speeds and
 | CH4 | 500 | 0.2 | +0.74 → −0.03 | +0.81 → −0.08 |
 | CH4 | 500 | 2 | +0.97 → −0.04 | +0.93 → −0.01 |
 
-A separate **Single** acquisition on CH3 at 1 GS/s, 0.2 V/div measured −0.4862 mV with pass two enabled and +11.56 mV after switching back to factory settings. These are nominal voltages, not a gain check. The checks do not establish temperature stability, long-term repeatability, other hardware positions or simultaneous-channel performance.
+A separate **Single** acquisition on CH3 at 1 GS/s, 0.2 V/div measured −0.4862 mV with pass two enabled and +11.56 mV after switching back to the stored calibration. These are nominal voltages, not a gain check. The checks do not establish temperature stability, long-term repeatability, other hardware positions or simultaneous-channel performance.
+
+### Persistent scope offsets
+
+**Status: experimental, not physically qualified.** The previous bare-input measurements are center shifts, not endpoint-search or write results. Never use a probe-zero measurement, two-point voltage fit or a different device’s table as scope self-calibration data.
+
+The installer and SDK are not interchangeable. `Scope.exe` passes 577 words at `0x430f13` and requests a reread at `0x430f2e`. Installed 2.2.7 `HTHardDll.dll` (SHA-256 prefix `c8045d9da953`) reads at `0x10005850` and writes at `0x100058d0` without adjusting the words. Its position path `0x10006320 → 0x10006240` interpolates and sends the DAC word directly, with 20 ms settling. The x86 SDK copy at `0x10005a60` instead adds five to the first 576 words on write. Do not apply that bias.
+
+The installed DLL splits 1,154 bytes into 1,024 and 130. The running FX2 firmware handles vendor/device OUT `A2` at `0x02b5`, with the absolute EEPROM byte address in `wValue`, index zero. It consumes up to 64 bytes per control packet and programs bytes individually with I²C acknowledgement polling (`0x108b → 0x0ee5 → 0x1055`). A successful USB transfer or intact marker does not prove a complete write. This is not the generic FX2 loader or Vend_Ax.
+
+**Preview** measures a stable baseline, then brackets low and high transitions with unity gain, no more than 256 DAC counts either side of the stored endpoints. It repeats the boundaries, checks improvement at center with the stored gain across the affected ranges, and rechecks the old setting. It attempts to restore normal settings even on Stop. This bounded method is not identical to the vendor sweep. No accepted changes means no save. Reconnect if volatile restoration fails.
+
+**Review** requires the original 1,732-byte backup. It checks V1.00, E005, the supported C2 header and program records, two full matching 8 KiB reads and the current table identity. A typed confirmation is tied to the proposed full image. The app repeats the checks in a new USB session before committing. Only changed four-byte endpoint pairs in the 36 base groups are eligible. It never writes either marker, the gain table, other rows, firmware or boot header. It checks each pair immediately and compares the entire image twice afterward.
+
+**Recovery** requires the previous backup and the same browser origin’s latest receipt. The receipt records the intended pairs and pre/post image hashes before writing. Keep both; clearing site data can remove rollback evidence. On interruption, keep USB power connected, stop other clients and do not retry. Read stored tables, select the pre-change backup and use **Review restore**. Each affected byte must be either the old or intended value and the rest of EEPROM must match. Unknown damage requires independent inspection. Restoration also needs typed confirmation. Neither operation is atomic.
+
+**Physical release gates:** confirm warm, bare inputs; compare repeated endpoint previews with center-only results; obtain separate authorization for a specific write; check two complete readbacks, cold boot, offsets, gain preservation and Windows compatibility. Test restoration separately with approval. Probe zero requires grounded tips, not open BNC inputs.
 
 ## Reproduce the offline analysis
 

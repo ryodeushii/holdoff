@@ -390,7 +390,7 @@
       <div class="calibration-actions">
         <button type="button" id="calibration-save">Save locally</button>
         <button type="button" id="calibration-apply">Use draft profile</button>
-        <button type="button" id="calibration-disable">Disable correction</button>
+        <button type="button" id="calibration-disable">Disable two-point correction</button>
       </div>
       <p id="calibration-message" role="status"></p>
     </details>
@@ -461,8 +461,9 @@
   <button id="verify">Check connection</button><button id="forget">Release device</button>
   <section id="zero-center" aria-labelledby="zero-title">
     <h3 id="zero-title">Calibration Center</h3>
+    <p>Scope zero · Stored offsets may come from an earlier self-calibration. A backup preserves those values, not factory defaults.</p>
     <p id="zero-warm"></p>
-    <button id="zero-read">Read factory tables</button>
+    <button id="zero-read">Read stored tables</button>
     <button id="zero-backup" disabled>Download backup</button>
     <p id="zero-board"></p>
     <label><input id="zero-remind" type="checkbox" disabled> Remind me after 30 days on this browser</label>
@@ -474,9 +475,26 @@
     <progress id="zero-progress" hidden max="36" value="0"></progress>
     <p id="zero-status" role="status"></p>
     <button id="zero-use" disabled>Use verified shifts</button>
-    <button id="zero-reset" disabled>Use factory settings</button>
+    <button id="zero-reset" disabled>Use stored settings</button>
     <details id="zero-history"><summary>Checks and before / after</summary><select aria-label="Zero check date" id="zero-date"></select><p id="zero-detail"></p><div id="zero-results"></div></details>
+    <details id="endpoint-center">
+      <summary>Advanced · Scope self-calibration and restore</summary>
+      <p>Experimental. Read stored tables first and turn off temporary shifts. For a new search, confirm bare inputs above and choose the backup you just downloaded. Preview tests both ends of each range in RAM. It does not write EEPROM.</p>
+      <label>Stored backup (.bin)<input id="endpoint-backup" type="file" accept=".bin" disabled></label>
+      <button id="endpoint-run" disabled>Preview self-calibration</button>
+      <button id="endpoint-cancel" disabled>Stop</button>
+      <p id="endpoint-status" role="status"></p>
+      <div id="endpoint-results"></div>
+      <p>Saving replaces only the accepted offset pairs. A power loss can leave a partial update. Keep this browser’s site data and the previous backup for rollback. Neither review button writes to the scope.</p>
+      <button id="endpoint-save" disabled>Review save</button>
+      <button id="endpoint-restore" disabled>Review restore</button>
+      <section id="endpoint-approval" hidden>
+        <label><span id="endpoint-challenge"></span><input id="endpoint-confirm" autocomplete="off" spellcheck="false"></label>
+        <button id="endpoint-commit" disabled>Save to scope</button>
+      </section>
+    </details>
   </section>
+  <section id="probe-zero"></section>
   <p id="offline-status" role="status" hidden></p>
   <button type="button" id="install-app" hidden>Install app</button>
   <div class="actions"><button data-close>Close</button></div>
