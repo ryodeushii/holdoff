@@ -634,7 +634,8 @@ body[data-mode="compare"] .xy {
 @media (max-width: 850px) {
 	.dim,
 	kbd,
-	footer span:last-child {
+	footer > span:last-child,
+	footer .shortcuts {
 		display: none;
 	}
 	header,
@@ -1581,7 +1582,11 @@ dialog :is(#level, #alternate-level),
 		border-top: 1px solid var(--edge);
 	}
 	body[data-mode="analysis"] #record .work {
+		flex: 1 0 auto;
 		min-height: 890px;
+	}
+	body[data-mode="analysis"] .work > :is(.scope, aside) {
+		flex: none;
 	}
 }
 @media (min-width: 821px) and (max-width: 960px) {

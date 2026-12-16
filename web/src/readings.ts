@@ -24,6 +24,7 @@ export function readings(root: HTMLElement) {
 			const row = body.insertRow(),
 				th = document.createElement("th");
 			th.textContent = label;
+			row.dataset.readingKey = key;
 			row.append(th);
 			cells.set(
 				key,

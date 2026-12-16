@@ -1,0 +1,233 @@
+const byId: Record<string, string> = {
+	math: "Apply quick arithmetic to recorded inputs on trace M. Use the Math panel to enter an expression or edit M2 and M3.",
+	info: "Shows the active display processing and capture settings. Display processing does not overwrite recorded samples.",
+	"power-voltage":
+		"Choose the recorded voltage across a grounded load. The calculator multiplies this voltage by the shunt current to find power.",
+	"power-high":
+		"Choose the recorded voltage at the shunt's high terminal, measured relative to the common circuit reference.",
+	"power-low":
+		"Choose the recorded voltage at the shunt's low terminal. Use Common ground only if that terminal is at the circuit reference.",
+	"power-ohms":
+		"Enter the shunt resistance in ohms. For example, 100 mV across a 0.1 Ω shunt is 1 A.",
+	"power-direction":
+		"Set which direction through the shunt counts as positive current. Choose the direction into the load to make power delivered to it positive.",
+	"power-gate":
+		"The readings use original recorded voltages in the waveform selection, or the visible range if nothing is selected.",
+	"power-rms":
+		"Reports the root mean square of valid current samples in amperes. Current direction does not affect RMS.",
+	"power-mean":
+		"Averages the valid instantaneous power samples in watts. Positive and negative power can cancel.",
+	"power-net":
+		"Integrates signed power over time in joules. Gaps between valid samples are not bridged.",
+	"power-positive":
+		"Reports energy from the positive portions of the power trace, in joules.",
+	"power-negative":
+		"Reports energy from the negative portions of the power trace, in joules.",
+	"power-coverage":
+		"Shows how many samples contributed to current and power, and how many adjacent sample pairs contributed to energy.",
+	"power-plot":
+		"Replace M, M2 and M3 with full-record traces for current, power and cumulative energy.",
+	"power-export":
+		"Export voltage, current, power and energy samples from the selection or visible range. Cumulative energy starts at zero in each valid segment.",
+};
+
+const displayFields: Record<string, string> = {
+	mode: "Raw uses one capture. Averaging reduces repeat-to-repeat noise, while Envelope shows the minimum and maximum across aligned, triggered captures.",
+	depth:
+		"Set how many consecutive triggered captures to combine for Average or Envelope, from 2 to 16.",
+	persistence:
+		"Keep up to 16 earlier captures as fading trails, so occasional changes remain visible. Set 0 to turn trails off.",
+	layout:
+		"Stacked separates traces into lanes. Overlay puts them in the same plot area for direct comparison.",
+	filter:
+		"Apply a digital low-pass to the displayed inputs to reduce high-frequency content. This does not change the hardware bandwidth or recorded samples.",
+	cutoffHz:
+		"Set the digital filter's −3 dB frequency in hertz. The filter is bypassed at or above half the sample rate.",
+	channel:
+		"Choose which physical channel to edit. The settings below are stored separately for each channel.",
+	deskewNs:
+		"Shift the displayed trace in nanoseconds using linear interpolation. Enter a positive value to advance a late trace.",
+	gain: "Magnify the trace vertically without changing sample values. At 2×, each vertical division represents half as many units.",
+	invert:
+		"Reverse the sign of the voltage before applying the transducer factor and offset.",
+	factor:
+		"Multiply the signed voltage by this number to get the display quantity before offset. For a sensor that outputs 1 V per 10 kPa, enter 10 with unit kPa.",
+	offset:
+		"Add this amount in display units after multiplying by the transducer factor. Use it to correct a sensor's zero reading.",
+	unit: "Enter the unit shown for the converted trace, such as kPa. The transducer factor and offset set the conversion; the unit name does not.",
+};
+
+const modes: Record<string, string> = {
+	fft: "Measure frequency content after removing DC. The FFT uses the waveform selection if present, otherwise the visible range.",
+	waterfall:
+		"See how frequency content changes over the visible range. Time runs left to right, and brighter colors show larger amplitudes.",
+	pwm: "Measure frequency and duty cycle from complete pulses in the visible range. Set which logic level counts as active.",
+	manchester:
+		"Recover bits from mid-bit transitions. Set the bit rate and choose whether a rising or falling transition represents 1.",
+	onewire:
+		"Decode standard-speed 1-Wire traffic from a reset pulse. Include the reset in the view and capture at 1 MS/s or faster.",
+	lin: "Decode LIN headers and responses. Match the bit rate, response length and checksum to the bus.",
+	can: "Decode Classic CAN from one trace. Set the bit rate and dominant level to match the captured signal; CAN FD is not supported.",
+	uart: "Decode a non-inverted UART signal with eight data bits, no parity and one stop bit (8N1).",
+	i2c: "Decode START, address, data and ACK/NACK from separate clock and data traces.",
+	spi: "Decode eight-bit transfers from SCLK and at least one data line. Assign CS if captured to establish byte boundaries.",
+};
+
+// The generated fields have no identifiers; these entries follow their label order.
+const analysisFields: Record<string, readonly string[]> = {
+	fft: [
+		"Choose the input or math trace to analyze. Peak readings use that trace's units.",
+		"Taper the ends of the sample interval to reduce leakage into neighboring frequencies. Hann is a good starting point; rectangular gives narrower peaks but more leakage when cycles do not fit the interval.",
+		"Set the number of samples in each waterfall time slice. More samples separate closer frequencies but make brief changes harder to see.",
+	],
+	uart: [
+		"Choose the captured UART receive signal. It should idle high and go low at the start of a byte.",
+		"Enter the UART baud rate, such as 115200. The capture needs at least four samples per bit.",
+		"Set the logic threshold in RX trace units. Samples at or above it count as 1.",
+	],
+	i2c: [
+		"Choose the I²C clock trace. The decoder reads SDA on rising SCL edges.",
+		"Choose the I²C data trace, separate from SCL. Changes on SDA while SCL is high identify START and STOP conditions.",
+		"Set one logic threshold for SCL and SDA, in each trace's units. Samples at or above it count as 1.",
+	],
+	spi: [
+		"Choose the captured SPI clock. The SPI mode tells the decoder which edge to sample on.",
+		"Choose the controller-to-peripheral data line. Leave it Off if only the other data line was captured.",
+		"Choose the peripheral-to-controller data line. Leave it Off if only the other data line was captured.",
+		"Choose the chip-select trace to establish byte boundaries. Without CS, the decoder starts on the first sampling edge after a gap, which may be mid-byte.",
+		"Modes 0 and 1 idle low; 2 and 3 idle high. Modes 0 and 2 sample the first edge, and 1 and 3 sample the second.",
+		"Choose which bit the device sends first in each byte: most significant (MSB) or least significant (LSB).",
+		"Choose the CS level during a transfer. For active-low CS, the decoder reads clock edges while CS is low.",
+		"Set one logic threshold for all assigned SPI lines, in each trace's units. Samples at or above it count as 1.",
+	],
+	bus: [
+		"Choose the trace that carries the bus signal or pulses. Decoding uses the displayed trace values.",
+		"Set the logic threshold in the selected trace's units. Samples at or above it count as 1.",
+		"Enter the nominal bit rate in bits per second. The capture needs at least eight samples per bit.",
+		"Choose which pulse level counts toward PWM on-time. Choose Low for a signal that is active when low.",
+		"Set whether the captured CAN signal is high or low for a dominant bit (logical 0).",
+		"Choose which Manchester mid-bit transition represents 1. The opposite transition represents 0.",
+		"Auto uses edges one bit apart to establish Manchester alignment. Choose Mid-bit only if the first edge in the capture segment is at mid-bit.",
+		"Set the number of LIN response data bytes, excluding the checksum byte. Match the length expected for the decoded frame ID.",
+		"Enhanced includes the protected identifier in the LIN checksum; Classic covers only the data. Diagnostic IDs 60 and 61 always use Classic.",
+	],
+};
+
+const analysisTargets: Record<string, string> = {
+	"[data-fields='search'] input":
+		"Filter decoded events by text such as an ID, byte value or NACK. Every space-separated term must match; capitalization does not matter.",
+	"[data-fields='search'] button":
+		"Export matching events to CSV. With a selection, include events that overlap it even if they extend beyond it or are outside the current view.",
+	".spi-guide > summary":
+		"Check signal assignments and the estimated clock rate, sampling edge and samples per bit. This evidence does not set the SPI mode or change any settings.",
+	".spi-clock":
+		"Estimates clock rate from recurring edge intervals in the visible range, omitting pauses and other rates. Sparse sampling makes the estimate less reliable.",
+	".signal-fft-summary":
+		"Bin spacing is the distance between displayed bins; 1/T reflects the actual capture duration. A longer gate separates nearby frequencies better than a finer bin grid alone.",
+	"canvas.signal-spectrum":
+		"In FFT, the vertical axis shows peak amplitude in decibels relative to one trace unit; click a bin to place the active marker. In Waterfall, read time left to right and frequency bottom to top.",
+	".signal-spectrum-diagnostics":
+		"Compares RMS inside the strongest peak's main lobe with RMS outside it. The outside reading includes distortion and leakage, not just noise.",
+	".signal-frequency select":
+		"Choose whether M1 or M2 moves when you click the FFT plot or enter a target frequency.",
+	".signal-frequency input":
+		"Enter a target in hertz to read the nearest FFT bin. Use Up or Down to move one bin, or hold Shift to move ten.",
+	".signal-frequency button":
+		"Remove both frequency markers and clear the frequency difference, band power and band RMS readings.",
+	".signal-frequency-readings > span":
+		"Marker readings show the nearest bin's frequency and peak amplitude. Δf is the absolute separation between M1 and M2.",
+	".signal-band-power":
+		"Estimates power and RMS between the two marker bins, including both endpoints and excluding DC. Leakage outside those bins is not counted.",
+	".signal-harmonics > summary":
+		"Estimate harmonics at multiples of the dominant peak, up to H10 when resolvable. dBc is the level relative to that peak, not an absolute amplitude.",
+	".signal-harmonics button":
+		"Export harmonic estimates for the current FFT gate, with frequencies, peak amplitudes and levels relative to H1.",
+	".signal-results > button[data-event]":
+		"Select this event's time range in the waveform. UART, I²C and SPI byte rows can also show the samples used to decode their bits.",
+	".signal-bits h3":
+		"Inspect how this byte was decoded. Each row lists the sample time and the measured values used to decide its logic levels.",
+	".signal-bits .signal-inspection-summary":
+		"Shows the threshold and bit timing used for this byte. UART reads near bit centers; I²C and SPI use clock edges.",
+	".signal-bits button[data-sample]":
+		"Select the exact sample in the waveform that the decoder used for this bit decision.",
+	".signal-byte-range":
+		"Select the whole byte again after inspecting a single sample.",
+};
+
+const mathTargets: Record<string, string> = {
+	"button[data-slot]":
+		"Choose which math trace to edit. Each slot keeps its own draft and applied formula.",
+	"input[data-division]":
+		"Set the value of one vertical grid division in the formula's result units. Leave it blank for automatic scaling.",
+	"button[data-fit]":
+		"Reset the selected math trace to automatic vertical scaling without changing its formula.",
+	"button[data-clear-math]":
+		"Turn off M, M2 and M3 and clear their drafts and manual scales. Saved formula presets are kept.",
+	"select[data-math-library]":
+		"Load an example or a preset saved in this browser into the draft. It does not change the plotted trace until you apply it.",
+	".math-preset input":
+		"Name a formula so you can reuse it later in this browser. Selecting an existing preset lets you rename or update it.",
+	"button[data-math-save]":
+		"Save this draft formula to the browser's library or update the selected preset without changing the plotted trace.",
+	"button[data-math-forget]":
+		"Delete the selected formula from this browser's library. The current draft and applied trace are kept.",
+	".math-source textarea":
+		"Write a formula using recorded inputs CH1–CH4, pinned references REF1–REF4, or quantities like 0.1Ω. For example, CH1 / 0.1Ω converts shunt voltage to current.",
+	".math-completions > button":
+		"Insert this input, reference or function at the caret. Tab inserts the first suggestion.",
+	".math-preview canvas, [data-math-summary]":
+		"Preview the draft across the full record, independent of the waveform selection. Gaps mark samples where the formula could not return a value.",
+	".math-unit":
+		"Shows the unit derived from the formula. Dividing volts by ohms, for example, gives amperes.",
+	"button[data-math-apply]":
+		"Replace the selected math trace with this draft. Ctrl+Enter or Command+Enter applies it from the expression field.",
+	"button[data-math-remove]":
+		"Turn off the selected math trace without changing the other slots or deleting any saved preset.",
+	"#power-panel > summary":
+		"Calculate current, power and energy from a shunt and a recorded load voltage. The readouts use original input samples, before display processing.",
+};
+
+function targetHelp(e: HTMLElement, targets: Record<string, string>) {
+	for (const selector in targets) {
+		if (e.matches(selector)) return targets[selector];
+	}
+}
+
+export function analysisHelp(e: HTMLElement): string | undefined {
+	if (e.matches("label")) {
+		e = (e as HTMLLabelElement).control ?? e;
+	}
+	if (Object.hasOwn(byId, e.id)) return byId[e.id];
+	if (e.matches("nav button[data-mode='analysis']"))
+		return "Measure signal frequencies or decode digital traffic from a capture. Decoders work on the visible waveform and can export matching events from the full record.";
+	if (e.matches("#dock button[data-pane='processing']"))
+		return "Adjust trace layout, scaling, filtering and capture trails without overwriting the recording.";
+	if (e.matches("#dock button[data-pane='expressions']"))
+		return "Create up to three derived traces from recorded channels, a pinned reference or quantities with units.";
+	if (e.matches(".processing-editor :is(input, select)[name]")) {
+		const name = (e as HTMLInputElement | HTMLSelectElement).name;
+		return Object.hasOwn(displayFields, name) ? displayFields[name] : undefined;
+	}
+	if (e.closest("#expressions")) return targetHelp(e, mathTargets);
+	if (!e.closest("#analysis")) return;
+	if (e.matches(".signal-mode select")) {
+		const { value } = e as HTMLSelectElement;
+		return Object.hasOwn(modes, value) ? modes[value] : undefined;
+	}
+	if (e.matches(".signal-field > :is(input, select)")) {
+		const label = e.parentElement;
+		const group = label?.parentElement?.dataset.fields;
+		if (group && Object.hasOwn(analysisFields, group)) {
+			let index = 0;
+			for (
+				let sibling = label?.previousElementSibling;
+				sibling;
+				sibling = sibling.previousElementSibling
+			) {
+				if (sibling.matches("label.signal-field")) index++;
+			}
+			return analysisFields[group][index];
+		}
+	}
+	return targetHelp(e, analysisTargets);
+}

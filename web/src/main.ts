@@ -813,3 +813,4 @@ save.onclick = () => {
 };
 settingsBar();
 controls();
+void import("./help.ts");

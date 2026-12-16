@@ -31,6 +31,8 @@ If the probe finds neither ID, compare `lsusb` before and after connection. Shar
 
 ## Web oscilloscope
 
+Hover over a control, move to it with Tab, or hold it on a touchscreen for a short explanation. Press Escape to dismiss the tip. Measurement names and SwitchLab table columns also have definitions.
+
 Install the native build prerequisites above and Node 24 or newer. From `web/`, run `pnpm install --frozen-lockfile` and `pnpm dev`. The build uses Cargo to generate protocol tables from the pinned Rust driver. Open the local URL in Chromium. A production build (`pnpm build`) generates `web/dist/` for a static HTTPS server. No local USB daemon is required.
 
 For offline use, open the production build and wait for **Available offline** in **Device**. Reload once before disconnecting the network. The browser caches the app on that origin, separately from recordings. Install it from the browser menu or the install button when available. When **Device** reports **Update ready**, stop acquisition and output before closing all app tabs to activate the new version.
