@@ -272,7 +272,7 @@ The warm bare-input run took approximately 550 seconds. Eight sensitive groups p
 
 Across all three visits, the four groups' mean absolute error at 2 mV/div fell from 8.09 to 0.53 raw code. Across their 24 settings (72 comparisons) it fell from 2.18 to 0.19 code. The worst single increase was 0.26 code. Figures use displayed readings rounded to hundredths. This tests zero, not gain or long-term temperature stability.
 
-Chrome started with no selected pairs and disabled review. Adding a second group invalidated the one-pair review. Reviewing the four selected groups matched the stored backup and proposed `51880e368060 → 5bb83e90ca4c`. No write was performed.
+Chrome started with no selected pairs and disabled review. Adding a second group invalidated the one-pair review. Reviewing the four selected groups matched the stored backup and proposed `51880e368060 → 5bb83e90ca4c`. After separate authorization, the save passed both complete EEPROM readbacks. An independent comparison of the freshly downloaded 1,732 bytes (`0e82135fe837…`) against the previous backup (`3ff5b430759d…`) with just the four approved deltas applied matched exactly. All spans, earlier corrections, markers and gain bytes were preserved. Power-cycle persistence and post-restart zero measurements for this second save remain pending.
 
 #### Endpoint preview results
 
