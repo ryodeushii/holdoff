@@ -13,7 +13,11 @@ import {
 	simulateEndpoints,
 	stable,
 } from "../src/zero-model.ts";
-import { centerPreview, zeroTrial } from "../src/zero-trial.ts";
+import {
+	centerPreview,
+	selectedCenterOffsets,
+	zeroTrial,
+} from "../src/zero-trial.ts";
 
 function factory() {
 	const table = new DataView(new ArrayBuffer(1154));
@@ -67,10 +71,48 @@ test("center preview retests identical words, excluding drift and secondary rang
 			repeat = text.startsWith("Pass 2/");
 		},
 	);
-	assert.deepEqual(attempts, [11987, 11987]);
-	assert.deepEqual(changedCells(t, preview.offset), [0]);
-	assert.equal(preview.offset.getUint16(address(0).at + 2, true), 44987);
+	assert.deepEqual(attempts, [11987, 11987, 11987]);
+	const final = preview.at(-1);
+	assert.deepEqual(
+		final.filter((r) => r.accepted).map((r) => r.cell),
+		[0],
+	);
+	const offset = selectedCenterOffsets(t, final, new Set([0]));
+	assert.deepEqual(changedCells(t, offset), [0]);
+	assert.equal(offset.getUint16(address(0).at + 2, true), 44987);
+	assert.throws(
+		() => selectedCenterOffsets(t, final, new Set([0, 9])),
+		/Unverified/,
+	);
 	assert.deepEqual(t, factory());
+});
+test("opposite drift on later passes cannot hide behind the first reading; selection preserves other eligible pairs", async () => {
+	const t = factory();
+	let pass = 0;
+	const runs = await centerPreview(
+		t,
+		async (table, s) => {
+			if (s.timeUs !== 0.25 || s.channels[s.source].volts !== 0.002)
+				return four(0);
+			const drift = [0, 0.75, -0.75][pass];
+			if (table === t) return four(4 + (s.source === 0 ? drift : 0));
+			return four(s.source === 1 ? drift : 0);
+		},
+		new AbortController().signal,
+		(text) => {
+			pass = Number(text[5]) - 1;
+		},
+	);
+	const final = runs.at(-1);
+	assert.deepEqual(
+		final.filter((r) => r.accepted).map((r) => r.cell),
+		[18, 27],
+	);
+	assert.deepEqual(
+		changedCells(t, selectedCenterOffsets(t, final, new Set([27]))),
+		[27],
+	);
+	assert.deepEqual(selectedCenterOffsets(t, final, new Set()), t);
 });
 test("stopping the repeat pass restores the original words and yields no save plan", async () => {
 	const t = factory(),

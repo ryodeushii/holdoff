@@ -15,20 +15,23 @@ import { railEstimate } from "./rail-estimate.ts";
 import { ranges } from "./settings.ts";
 import type { Exclusive } from "./zero-center.ts";
 import { address, fingerprint, type Result } from "./zero-model.ts";
-import { centerPreview, sampler } from "./zero-trial.ts";
+import { centerPreview, sampler, selectedCenterOffsets } from "./zero-trial.ts";
 
 function showCenter(
 	root: HTMLElement,
-	first: Result[],
-	repeat: Result[],
+	passes: Result[][],
 	stored: DataView,
+	select: (cells: ReadonlySet<number>) => void,
 ) {
+	const repeat = passes[passes.length - 1];
+	const choices = new Map<number, HTMLInputElement>();
 	const excluded = document.createElement("details"),
 		summary = document.createElement("summary");
 	summary.textContent = `Unchanged groups · ${repeat.filter((row) => !row.accepted).length}`;
 	excluded.append(summary);
 	for (const row of repeat) {
-		const prior = first[row.cell];
+		const visits = passes.map((pass) => pass[row.cell]);
+		const failed = visits.findIndex((v) => !v.accepted);
 		const { ch, slot, indices, at } = address(row.cell);
 		const detail = document.createElement("details"),
 			head = document.createElement("summary");
@@ -36,18 +39,31 @@ function showCenter(
 			hi = stored.getUint16(at + 2, true);
 		const outcome = row.accepted
 			? `${lo}–${hi} → ${lo + row.delta}–${hi + row.delta} · shift ${row.delta > 0 ? "+" : ""}${row.delta} · span ${hi - lo}`
-			: prior.accepted
-				? "Not repeatable"
-				: prior.delta
-					? "Failed first check"
-					: "No eligible shift";
-		head.textContent = `CH${ch + 1} · ${[1000, 500, 250][slot]} MS/s · ${ranges[indices[0]]}–${ranges[indices[indices.length - 1]]} V/div · ${outcome}`;
+			: `Pass ${failed + 1} · ${visits[failed].delta ? "Failed verification" : failed ? "Not repeatable" : "No eligible shift"}`;
+		const label = `CH${ch + 1} · ${[1000, 500, 250][slot]} MS/s · ${ranges[indices[0]]}–${ranges[indices[indices.length - 1]]} V/div`;
+		if (row.accepted) {
+			const choice = document.createElement("label"),
+				box = document.createElement("input");
+			box.type = "checkbox";
+			choices.set(row.cell, box);
+			box.onchange = () => {
+				const selected = new Set<number>();
+				for (const [cell, input] of choices)
+					if (input.checked) selected.add(cell);
+				select(selected);
+			};
+			choice.append(box, `Include ${label}`);
+			root.append(choice);
+		}
+		head.textContent = row.accepted
+			? `3 passes · ${outcome}`
+			: `${label} · ${outcome}`;
 		detail.append(head);
 		for (const [i, index] of indices.entries()) {
 			const p = document.createElement("p");
 			const reading = (r: Result) =>
 				`${r.before[i].mean.toFixed(2)} → ${r.after[i]?.mean.toFixed(2) ?? "not tested"}`;
-			p.textContent = `${ranges[index]} V/div · zero error in codes · first ${reading(prior)} · repeat ${reading(row)}`;
+			p.textContent = `${ranges[index]} V/div · zero error in codes · ${visits.map((v, n) => `${n + 1}: ${reading(v)}`).join(" · ")}`;
 			detail.append(p);
 		}
 		(row.accepted ? root : excluded).append(detail);
@@ -130,6 +146,10 @@ export function selfCalibration(
 		const locked = blocked || busy || !board;
 		preview.disabled = locked || !bare || !file.files?.length;
 		center.disabled = preview.disabled;
+		for (const box of results.querySelectorAll<HTMLInputElement>(
+			'input[type="checkbox"]',
+		))
+			box.disabled = preview.disabled;
 		save.disabled = preview.disabled || !candidate;
 		restore.disabled = locked || !file.files?.length;
 		file.disabled = locked;
@@ -193,8 +213,6 @@ export function selfCalibration(
 							(await fingerprint(new DataView(backup.buffer)))
 						)
 							throw Error("Backup does not match this scope.");
-						let next: DataView;
-						let measured: number[];
 						if (action === "center") {
 							const trial = await centerPreview(
 								offset,
@@ -203,28 +221,55 @@ export function selfCalibration(
 								message,
 							);
 							signal.throwIfAborted();
-							showCenter(results, trial.first, trial.repeat, offset);
-							next = trial.offset;
-							measured = trial.repeat
-								.filter((row) => row.accepted)
-								.map((row) => row.cell);
-						} else {
-							const trial = await endpointTrial(
-								device,
-								offset,
-								gain,
-								signal,
-								message,
+							const final = trial[trial.length - 1];
+							const eligible = final.filter((r) => r.accepted).length;
+							showCenter(results, trial, offset, (selected) => {
+								candidate = undefined;
+								invalidate();
+								if (!bare || blocked || busy || key !== board) return;
+								if (selected.size) {
+									const offsetPlan = selectedCenterOffsets(
+										offset,
+										final,
+										selected,
+									);
+									const changed = changedCells(offset, offsetPlan);
+									if (
+										changed.length !== selected.size ||
+										changed.some((c) => !selected.has(c))
+									)
+										throw Error(
+											"Selection does not match the proposed changes.",
+										);
+									candidate = { kind: "save", offset: offsetPlan, key };
+								}
+								message(
+									`${selected.size} of ${eligible} selected. Review the selection before saving. Nothing written.`,
+								);
+								render();
+							});
+							message(
+								eligible
+									? `${eligible} groups passed all three checks. Select groups to review. Nothing written.`
+									: "No repeatable center improvements. Stored calibration unchanged.",
 							);
-							signal.throwIfAborted();
-							showResults(results, trial.results);
-							showChecks(results, trial.checks);
-							next = trial.offset;
-							measured = trial.results.map((row) => row.cell);
+							return;
 						}
+						const trial = await endpointTrial(
+							device,
+							offset,
+							gain,
+							signal,
+							message,
+						);
+						signal.throwIfAborted();
+						showResults(results, trial.results);
+						showChecks(results, trial.checks);
+						const next = trial.offset;
+						const measured = trial.results.map((row) => row.cell);
 						if (!measured.length) {
 							message(
-								`No verified ${action === "center" ? "center" : "endpoint"} improvements. Stored calibration unchanged.`,
+								"No verified endpoint improvements. Stored calibration unchanged.",
 							);
 							return;
 						}
@@ -326,6 +371,10 @@ export function selfCalibration(
 		}
 		if (!bare) {
 			candidate = undefined;
+			if (results.querySelector('input[type="checkbox"]')) {
+				results.replaceChildren();
+				message("Bare-input confirmation cleared. Run a new preview.");
+			}
 			if (pending?.operation.kind === "save") invalidate();
 		}
 		render();

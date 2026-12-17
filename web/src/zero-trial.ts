@@ -85,13 +85,29 @@ export async function centerPreview(
 	signal: AbortSignal,
 	message: (text: string) => void,
 ) {
-	const active = AbortSignal.any([signal, AbortSignal.timeout(8 * 60_000)]);
-	const progress = (pass: number) => (done: number, text: string) =>
-		message(`Pass ${pass}/2 · ${done}/${cells} · ${text}`);
-	const first = await scanGroups(original, read, active, progress(1));
-	const repeat = await scanGroups(original, read, active, progress(2), first);
-	const shifts = repeat.map((row) => (row.accepted ? row.delta : 0));
-	return { first, repeat, offset: shiftedTable(original, shifts) };
+	const active = AbortSignal.any([signal, AbortSignal.timeout(16 * 60_000)]);
+	const passes: Result[][] = [];
+	for (let n = 1; n <= 3; n++) {
+		const progress = (done: number, text: string) =>
+			message(`Pass ${n}/3 · ${done}/${cells} · ${text}`);
+		passes.push(await scanGroups(original, read, active, progress, passes));
+	}
+	return passes;
+}
+
+export function selectedCenterOffsets(
+	original: DataView,
+	final: Result[],
+	selected: ReadonlySet<number>,
+) {
+	const shifts = Array<number>(cells).fill(0);
+	for (const cell of selected) {
+		const row = final[cell];
+		if (!row?.accepted || row.cell !== cell || !row.delta)
+			throw Error("Unverified center correction.");
+		shifts[cell] = row.delta;
+	}
+	return shiftedTable(original, shifts);
 }
 
 async function scanGroups(
@@ -99,7 +115,7 @@ async function scanGroups(
 	read: Sample,
 	signal: AbortSignal,
 	progress: (done: number, message: string) => void,
-	first?: Result[],
+	passes: Result[][] = [],
 ) {
 	const changes = Array<number>(cells).fill(0);
 	shiftedTable(original, changes);
@@ -134,14 +150,18 @@ async function scanGroups(
 		};
 		const before = await scan(original, "Stored");
 		const estimate = candidate(before, cell, original);
-		const previous = first?.[cell];
+		const prior = passes.map((pass) => pass[cell]);
+		const previous = prior[0];
 		// Retest the exact correction, never a freshly fitted replacement.
 		let delta = estimate;
 		if (previous) {
 			delta =
-				previous.accepted &&
 				Math.sign(estimate) === Math.sign(previous.delta) &&
-				before.every((b, i) => Math.abs(b.mean - previous.before[i].mean) <= 1)
+				prior.every(
+					(p) =>
+						p.accepted &&
+						before.every((b, i) => Math.abs(b.mean - p.before[i].mean) <= 1),
+				)
 					? previous.delta
 					: 0;
 		}
@@ -164,10 +184,9 @@ async function scanGroups(
 			signal.throwIfAborted();
 			accepted =
 				improved(before, after) &&
-				(!previous ||
-					after.every(
-						(a, i) => Math.abs(a.mean - previous.after[i].mean) <= 1,
-					)) &&
+				prior.every((p) =>
+					after.every((a, i) => Math.abs(a.mean - p.after[i].mean) <= 1),
+				) &&
 				Math.abs(restored.mean - before[0].mean) <= 1 &&
 				stable(restored) &&
 				Math.abs(restored.mean) > Math.abs(after[0].mean) + 0.5;
