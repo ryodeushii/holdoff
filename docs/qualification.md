@@ -241,6 +241,19 @@ Two subsequent warm scans each covered all 144 settings with stored offsets, aft
 
 At 2 mV/div and 1 GS/s the warm signed means were +14.64/+14.56 (CH1), +24.06/+24.33 (CH2), +17.42/+17.02 (CH3) and +23.03/+22.17 (CH4). In each warm scan ten sensitive groups failed baseline limits and the other two failed correction verification. Warm-up alone did not resolve this. Compare bare and shorted inputs at the same rates with longer records of frame means before changing the stability limits or proposing another correction.
 
+#### Grounded probe comparison
+
+With CH3 and CH4 each connected to a ×1 probe shorted to its own ground clip and CH1/CH2 still bare, normal acquisition used stored offsets, not the bare-input calibration wizard. A 12-frame sweep covered 2–100 mV/div at all three rates. A second sweep reversed channel order and collected 96 separate 4,096-sample frames per input and rate at 2 mV/div. The following values are signed raw codes relative to 128. Bare values average the two earlier warm scans; the later measurements were sequential, not simultaneous.
+
+| Input | Earlier bare, 1 GS/s | Later, 1 GS/s | Later, 500 MS/s | Later, 250 MS/s |
+| --- | ---: | ---: | ---: | ---: |
+| CH1 bare control | 14.60 | 14.95 | 8.06 | 5.90 |
+| CH2 bare control | 24.20 | 24.37 | 8.03 | 0.35 |
+| CH3 shorted probe | 17.22 | 17.34 | 6.52 | 7.36 |
+| CH4 shorted probe | 22.60 | 23.41 | 16.32 | 4.95 |
+
+Grounding did not remove the large rate-dependent offsets. At 250 MS/s all four means moved upward relative to the earlier scans, including both bare controls. These readings cannot isolate the probe contribution from changes over time. Within each 96-frame sequence (2.3–7.6 seconds), the peak-to-peak spread of frame means was 1.85–4.86 codes. Six consecutive non-overlapping 16-frame block means per sequence had spreads of 0.27–0.75 code. This supports testing longer averaging, not relaxing absolute offset limits: a stable mean can still be far from zero. No shifts were applied or saved.
+
 #### Endpoint preview results
 
 Three initial RAM-only previews with warm, bare inputs produced no eligible changes. The first detailed run found twelve low transitions where four frame means disagreed on which side of 0.5 they lay. For example, CH1 at 1 GS/s on the 1 V/div base row gave 0.500, 0.499, 0.499 and 0.500 at DAC 12121. Those are means of normalized ADC codes, not voltage noise measurements.
