@@ -289,6 +289,19 @@ At 2 mV/div, signed errors on the four newly corrected groups changed between th
 
 Mean absolute error fell from 1.80 to 0.99 codes between these scans, still above the 0.53-code warm preview. The tab had observed the device for only two minutes by the repeat. This establishes persistence, not thermal stability. Time and channel order changed together; repeat after warm-up before attributing the difference to temperature.
 
+#### Timed warm repeat after the second restart
+
+At 24 minutes of observed connection, a fresh download matched the post-write digest for both tables. Using stored offsets only, the same 144-setting sweep and reverse-order 2 mV/div check finished by minute 27. Mean absolute error across the first 33 corrected settings was 0.027 raw code and across the additional 24 was 0.201, for 0.100 across all 57 (0.237 shortly after restart).
+
+| Corrected input at 2 mV/div | MS/s | Forward (codes) | Reverse (codes) |
+| --- | ---: | ---: | ---: |
+| CH1 | 1000 | +0.116 | −0.100 |
+| CH1 | 500 | +0.712 | +0.662 |
+| CH3 | 500 | +0.224 | −0.356 |
+| CH4 | 250 | +1.290 | +1.283 |
+
+Across these four settings the warm mean absolute errors were 0.586 and 0.600 codes, close to the 0.53-code RAM preview. This is a short repeatability check, not a temperature sweep or gain validation. Uncorrected settings still show substantial offsets: CH2 at 1 GS/s and 2 mV/div measured +24.97 and +25.19 codes. No new shifts were applied or saved.
+
 #### Endpoint preview results
 
 Three initial RAM-only previews with warm, bare inputs produced no eligible changes. The first detailed run found twelve low transitions where four frame means disagreed on which side of 0.5 they lay. For example, CH1 at 1 GS/s on the 1 V/div base row gave 0.500, 0.499, 0.499 and 0.500 at DAC 12121. Those are means of normalized ADC codes, not voltage noise measurements.
