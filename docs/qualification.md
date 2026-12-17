@@ -348,6 +348,19 @@ Only **Diagnose large offsets** now requests the single-input maximum of 65,536 
 
 CH2 fitted −70 DAC counts in all runs. CH4 fitted −68, −67 and −67. Across nine visits per input, mean error at 2 mV/div fell from +25.22 to +0.90 codes on CH2 and +23.20 to +0.57 on CH4. The estimates are based on rounded displayed readings. Save controls stayed disabled. Stored settings were restored and a fresh table download matched the pre-test digest. The test does not qualify a permanent change or prove stability across temperatures and power cycles.
 
+#### Large-offset repeat after power cycling
+
+The first available post-reconnect download matched both stored tables. At the first successful table read Chrome reported 104 minutes of observed connection. No cold-start measurement was obtained; this experiment compares warm runs across a power cycle, not temperature dependence. The first independent full-depth sweep estimated −69 counts on CH2 and −68 on CH4. Both passed three visits at 1 GS/s.
+
+A separate test held the previous cycle’s CH2 −70 and CH4 −67 estimates fixed. Each visit used 65,536 samples per frame, tested the shift at 5 mV/div before 2 mV/div, checked all six shared ranges and reacquired the original center. Times are relative to the first baseline download, not power-on. Values are signed errors at 2 mV/div in raw codes.
+
+| Input | First fixed check | Minute 10 | Minute 20 |
+| --- | ---: | ---: | ---: |
+| CH2 | 24.17 → 0.77 | 25.03 → 0.82 | 24.79 → 0.90 |
+| CH4 | 22.47 → 0.75 | 23.08 → 0.70 | 23.05 → 0.73 |
+
+All six fixed checks passed. Across the six shared ranges, no absolute mean error increased and the largest between-visit spread of corrected means was 0.135 code or less. A fresh independent sweep after minute 20 fitted −69 and −67 respectively; both passed all three visits. Both stored tables still matched after restoration. No EEPROM write was performed. To test startup drift, arrange USB access before power cycling and timestamp the first acquisition against reconnection.
+
 #### Endpoint preview results
 
 Three initial RAM-only previews with warm, bare inputs produced no eligible changes. The first detailed run found twelve low transitions where four frame means disagreed on which side of 0.5 they lay. For example, CH1 at 1 GS/s on the 1 V/div base row gave 0.500, 0.499, 0.499 and 0.500 at DAC 12121. Those are means of normalized ADC codes, not voltage noise measurements.
