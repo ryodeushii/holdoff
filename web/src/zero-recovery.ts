@@ -1,4 +1,4 @@
-import { ranges } from "./settings.ts";
+import { maxSamples, ranges } from "./settings.ts";
 import {
 	address,
 	cells,
@@ -64,6 +64,8 @@ async function visit(
 ) {
 	const { ch, slot, indices } = address(row.cell);
 	const settings = zeroSettings(ch, slot);
+	// Use a consistent integration window for the sweep, trial and restoration.
+	settings.samples = maxSamples(1);
 	const shifts = Array<number>(cells).fill(0);
 	const shifted = (delta: number) => {
 		shifts[row.cell] = delta;

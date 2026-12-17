@@ -332,6 +332,22 @@ Three independent runs on the warm bare scope identified only CH2 and CH4 at 1 G
 
 CH4 estimates were −68, −69 and −69 counts. Its 2 mV/div error fell from roughly +23 to +0.28…+1.24 codes. Runs one and two passed. On the final visit of run three, restoration returned +22.91 versus +23.14 before the shift, within one code, but the restored block spread failed the stability check. Neither input passed every independent run. These estimates are not qualified for permanent calibration. Save controls stayed disabled and a fresh download matched the pre-test tables.
 
+#### Frame variation, settling and interference
+
+With bare inputs, DC ×1 and stored calibration, two 512-frame sequences per input at 1 GS/s and 2 mV/div used 4,096 samples per record. One sequence used normal rearming, the other added 0–16 ms of varying delay. Each lasted 23–30 seconds. The last 64 frame means differed from the first 64 by −0.56 to +0.02 code. This is short-term evidence only. Host arm and completion times are not ADC sample timestamps; do not concatenate these records for spectral analysis.
+
+After twelve separate 5 → 2 mV/div transitions per input, the first four frame means averaged +0.05 code on CH2 and +0.34 on CH4 relative to the final sixteen of 32. For the first sixteen versus the last sixteen, differences were +0.10 and +0.05. The sign varied between transitions. This does not support a fixed settling correction.
+
+Six separate continuous 65,536-sample captures per input at 50 kS/s (1.31 seconds each, different ADC mode) were averaged in non-overlapping 25-sample bins. After subtracting each record mean, the strongest mean sinusoidal projection on a 1–500 Hz integer grid was 50 Hz: 0.108 code peak on CH2 and 0.149 on CH4. This is consistent with mains pickup, not proof of its source or its amplitude in 1 GS/s mode.
+
+In 512 full-depth frames per input at 1 GS/s, compare the first 4,080 valid samples with 16 contiguous windows of that size from the **same** frame. Using 65,280 samples reduced the standard deviation of frame means from 0.998 to 0.600 code on CH2 and 0.938 to 0.592 on CH4. Mean offsets changed by less than 0.04 code. Across eight non-overlapping 64-frame checks per input, the worst spread of four 16-frame block means fell from 1.066 to 0.496 on CH2 and 0.977 to 0.317 on CH4. Longer integration improves repeatability but does not remove a DC offset.
+
+#### Full-depth diagnostic verification
+
+Only **Diagnose large offsets** now requests the single-input maximum of 65,536 samples throughout its baseline, sweep, trial and restoration. Three independent warm runs each completed three visits on CH2 and CH4 at 1 GS/s; the other ten groups were below the diagnostic threshold. All six channel runs passed, compared with four of six at 4,096 samples. This is a small comparison, not a measured failure probability.
+
+CH2 fitted −70 DAC counts in all runs. CH4 fitted −68, −67 and −67. Across nine visits per input, mean error at 2 mV/div fell from +25.22 to +0.90 codes on CH2 and +23.20 to +0.57 on CH4. The estimates are based on rounded displayed readings. Save controls stayed disabled. Stored settings were restored and a fresh table download matched the pre-test digest. The test does not qualify a permanent change or prove stability across temperatures and power cycles.
+
 #### Endpoint preview results
 
 Three initial RAM-only previews with warm, bare inputs produced no eligible changes. The first detailed run found twelve low transitions where four frame means disagreed on which side of 0.5 they lay. For example, CH1 at 1 GS/s on the 1 V/div base row gave 0.500, 0.499, 0.499 and 0.500 at DAC 12121. Those are means of normalized ADC codes, not voltage noise measurements.
