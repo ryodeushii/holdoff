@@ -235,7 +235,11 @@ Read-only review matched the backup and both full EEPROM reads. The proposed ima
 
 After a USB power cycle the scope enumerated as `04b5:6cde`. The SHA-256 of the entire 1,732-byte table download matched the post-write download. This was a table check, not another full firmware read. With bare inputs and no overrides, a fresh scan measured all 144 single-input settings. Across the 33 corrected settings, mean absolute zero error was approximately 0.035 raw code and the maximum was 0.16 (CH2, 500 MS/s, 0.5 V/div). No group qualified for a further shift.
 
-All 12 groups sharing the 2–100 mV/div ranges were excluded by the drift or offset limits. This excludes 72 settings as groups; it does not mean every individual setting failed. CH2 at 1 GS/s and 2 mV/div read +24.77 codes with a 1.59-code spread. The warm-up interval after reconnect was not established. Repeat after a timed warm-up before attributing these offsets to calibration.
+All 12 groups sharing the 2–100 mV/div ranges were excluded by the drift or offset limits. This excludes 72 settings as groups; it does not mean every individual setting failed. CH2 at 1 GS/s and 2 mV/div read +24.77 codes with a 1.59-code spread. The warm-up interval after reconnect was not established. 
+
+Two subsequent warm scans each covered all 144 settings with stored offsets, after the tab had observed the device for 163 minutes. Mean absolute error across the 33 corrected settings was 0.028 and 0.031 raw code, with a maximum of 0.10 on each pass. The only additional group passing ordinary single-pass checks was CH2 at 500 MS/s, 2–10 V/div (trial shifts −20 and −19). Neither was retained.
+
+At 2 mV/div and 1 GS/s the warm signed means were +14.64/+14.56 (CH1), +24.06/+24.33 (CH2), +17.42/+17.02 (CH3) and +23.03/+22.17 (CH4). In each warm scan ten sensitive groups failed baseline limits and the other two failed correction verification. Warm-up alone did not resolve this. Compare bare and shorted inputs at the same rates with longer records of frame means before changing the stability limits or proposing another correction.
 
 #### Endpoint preview results
 
