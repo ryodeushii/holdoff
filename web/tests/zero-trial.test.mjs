@@ -8,8 +8,10 @@ import {
 	fingerprint,
 	improved,
 	observe,
+	observeBlocks,
 	shiftedTable,
 	simulateEndpoints,
+	stable,
 } from "../src/zero-model.ts";
 import { centerPreview, zeroTrial } from "../src/zero-trial.ts";
 
@@ -24,6 +26,26 @@ function factory() {
 	return table;
 }
 const four = (mean) => observe(Array(4).fill(mean));
+test("block averaging separates frame scatter from drift without masking unsafe frames", () => {
+	const frames = Array.from({ length: 64 }, (_, i) => (i % 2 ? 13 : 17));
+	const clean = observeBlocks(frames);
+	assert.equal(clean.mean, 15);
+	assert.equal(clean.spread, 0);
+	assert.ok(stable(clean));
+	assert.equal(
+		stable(observeBlocks(frames.map((x, i) => (i >= 48 ? x + 1.1 : x)))),
+		false,
+	);
+	const spike = frames.slice();
+	spike[0] = 25;
+	assert.equal(stable(observeBlocks(spike)), false);
+	spike[0] = -25;
+	spike[1] = 55;
+	assert.equal(stable(observeBlocks(spike)), false);
+	assert.throws(() => observeBlocks(frames.slice(0, 63)), /Incomplete/);
+	assert.throws(() => observeBlocks(frames.slice(0, 4)), /Incomplete/);
+	assert.throws(() => observeBlocks(frames.with(5, NaN)));
+});
 test("center preview retests identical words, excluding drift and secondary range regressions", async () => {
 	const t = factory(),
 		attempts = [];

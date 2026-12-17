@@ -127,12 +127,16 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 								: "Excluded",
 				])
 					row.insertCell().textContent = String(value);
-				row.title = `Stored frame means: ${result.before[i].frames.map((v) => v.toFixed(2)).join(", ")}`;
+				const { blocks, frames } = result.before[i];
+				row.title = `${blocks ? "16-frame block means" : "Stored frame means"}: ${(blocks ?? frames).map((v) => v.toFixed(2)).join(", ")} · individual frame range ${Math.min(...frames).toFixed(2)} to ${Math.max(...frames).toFixed(2)} codes`;
 			}
 		}
 		rows.append(table);
+		const averaging = check.results.some((r) => r.before.some((v) => v.blocks))
+			? " At 2 and 5 mV/div, spread compares four 16-frame averages. Individual frames must stay within ±24 codes."
+			: "";
 		node("#zero-detail").textContent =
-			`Mean error in raw codes relative to 128. ${check.results.filter((r) => r.accepted).length} of ${cells} groups improved. A dash means no stable correction was proposed. History is read-only.`;
+			`Mean error in raw codes relative to 128.${averaging} ${check.results.filter((r) => r.accepted).length} of ${cells} groups improved. A dash means no stable correction was proposed. History is read-only.`;
 	}
 	function history() {
 		dates.replaceChildren(

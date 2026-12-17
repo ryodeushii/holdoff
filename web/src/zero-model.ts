@@ -10,6 +10,7 @@ export type Observation = {
 	mean: number;
 	spread: number;
 	frames: readonly number[];
+	blocks?: readonly number[];
 };
 export type Result = {
 	cell: number;
@@ -102,6 +103,25 @@ export function observe(samples: readonly number[]): Observation {
 		spread: Math.max(...samples) - Math.min(...samples),
 		frames: samples,
 	};
+}
+export const blockFrames = 16;
+export function observeBlocks(frames: readonly number[]): Observation {
+	if (frames.length !== 4 * blockFrames)
+		throw Error("Incomplete zero measurement.");
+	const blocks = [];
+	for (let start = 0; start < frames.length; start += blockFrames) {
+		let sum = 0;
+		for (let i = start; i < start + blockFrames; i++) {
+			const value = frames[i];
+			if (!Number.isFinite(value) || Math.abs(value) > 64)
+				throw Error("Input is not near zero. Disconnect all inputs and retry.");
+			sum += value;
+		}
+		blocks.push(sum / blockFrames);
+	}
+	// Spread measures drift between blocks. Keep every individual mean for
+	// the absolute limit in stable(), even when excursions cancel out.
+	return { ...observe(blocks), frames, blocks };
 }
 export function stable(reading: Observation) {
 	return reading.spread <= 1 && reading.frames.every((v) => Math.abs(v) <= 24);

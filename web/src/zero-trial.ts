@@ -2,11 +2,13 @@ import { acquire } from "./acquire.ts";
 import { captureWindow, defaults, ranges, type Settings } from "./settings.ts";
 import {
 	address,
+	blockFrames,
 	candidate,
 	cells,
 	improved,
 	type Observation,
 	observe,
+	observeBlocks,
 	type Result,
 	shiftedTable,
 	stable,
@@ -18,7 +20,7 @@ export type Sample = (
 	signal: AbortSignal,
 ) => Promise<Observation>;
 
-// Four independent frame means, not four samples from the same acquisition.
+// Only the two most sensitive ranges showed >1 code of frame variation.
 export function sampler(device: USBDevice, gain: DataView): Sample {
 	return async (table, s, signal) => {
 		const local = new AbortController();
@@ -26,6 +28,8 @@ export function sampler(device: USBDevice, gain: DataView): Sample {
 		signal.throwIfAborted();
 		signal.addEventListener("abort", abort, { once: true });
 		const means: number[] = [];
+		const averaged = s.channels[s.source].volts <= 0.005;
+		const count = averaged ? 4 * blockFrames : 4;
 		try {
 			await acquire(
 				device,
@@ -53,13 +57,13 @@ export function sampler(device: USBDevice, gain: DataView): Sample {
 					if (squares / (endSample - firstSample) - mean * mean > 64)
 						throw Error("Input is too noisy to establish zero.");
 					means.push(mean);
-					if (means.length === 4) local.abort();
+					if (means.length === count) local.abort();
 				},
 				() => {},
 				s,
 			);
 			signal.throwIfAborted();
-			return observe(means);
+			return averaged ? observeBlocks(means) : observe(means);
 		} finally {
 			signal.removeEventListener("abort", abort);
 		}
