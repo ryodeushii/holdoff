@@ -272,7 +272,22 @@ The warm bare-input run took approximately 550 seconds. Eight sensitive groups p
 
 Across all three visits, the four groups' mean absolute error at 2 mV/div fell from 8.09 to 0.53 raw code. Across their 24 settings (72 comparisons) it fell from 2.18 to 0.19 code. The worst single increase was 0.26 code. Figures use displayed readings rounded to hundredths. This tests zero, not gain or long-term temperature stability.
 
-Chrome started with no selected pairs and disabled review. Adding a second group invalidated the one-pair review. Reviewing the four selected groups matched the stored backup and proposed `51880e368060 → 5bb83e90ca4c`. After separate authorization, the save passed both complete EEPROM readbacks. An independent comparison of the freshly downloaded 1,732 bytes (`0e82135fe837…`) against the previous backup (`3ff5b430759d…`) with just the four approved deltas applied matched exactly. All spans, earlier corrections, markers and gain bytes were preserved. Power-cycle persistence and post-restart zero measurements for this second save remain pending.
+Chrome started with no selected pairs and disabled review. Adding a second group invalidated the one-pair review. Reviewing the four selected groups matched the stored backup and proposed `51880e368060 → 5bb83e90ca4c`. After separate authorization, the save passed both complete EEPROM readbacks. An independent comparison of the freshly downloaded 1,732 bytes (`0e82135fe837…`) against the previous backup (`3ff5b430759d…`) with just the four approved deltas applied matched exactly. All spans, earlier corrections, markers and gain bytes were preserved. After a USB power cycle the new download matched the post-write SHA-256 exactly.
+
+#### Second restart measurements
+
+Normal acquisition used stored offsets without overrides or trial shifts. All 144 single-input settings were measured with bare inputs, 64 frames each at 2 and 5 mV/div and four elsewhere. Mean absolute zero error was 0.034 raw code across the original 33 corrected settings, 0.517 across the additional 24 and 0.237 across all 57. No new offsets were written.
+
+At 2 mV/div, signed errors on the four newly corrected groups changed between the initial scan and a 64-frame repeat in reverse channel order:
+
+| Input | MS/s | First (codes) | Repeat (codes) |
+| --- | ---: | ---: | ---: |
+| CH1 | 1000 | −3.12 | −1.35 |
+| CH1 | 500 | −1.11 | −0.82 |
+| CH3 | 500 | +1.29 | +0.13 |
+| CH4 | 250 | +1.69 | +1.64 |
+
+Mean absolute error fell from 1.80 to 0.99 codes between these scans, still above the 0.53-code warm preview. The tab had observed the device for only two minutes by the repeat. This establishes persistence, not thermal stability. Time and channel order changed together; repeat after warm-up before attributing the difference to temperature.
 
 #### Endpoint preview results
 
