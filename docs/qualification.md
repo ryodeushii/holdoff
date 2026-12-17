@@ -361,6 +361,21 @@ A separate test held the previous cycle’s CH2 −70 and CH4 −67 estimates fi
 
 All six fixed checks passed. Across the six shared ranges, no absolute mean error increased and the largest between-visit spread of corrected means was 0.135 code or less. A fresh independent sweep after minute 20 fitted −69 and −67 respectively; both passed all three visits. Both stored tables still matched after restoration. No EEPROM write was performed. To test startup drift, arrange USB access before power cycling and timestamp the first acquisition against reconnection.
 
+#### First minutes after reconnect
+
+On the next restart the first WebUSB frame was armed 26.6 seconds after Linux created the USB device node. That timestamps host access, not power-on. All inputs were bare. With stored settings, the first 64-frame means at 2 mV/div were +23.35 codes on CH2 and +23.75 on CH4. After 20 minutes they were +25.10 and +22.63. Neither time off power nor internal temperature was measured, so this is not a controlled cold soak.
+
+The fixed RAM checks used the same shifts, shared ranges and full-depth records as the previous experiment. Visits began after the initial baseline and at 5, 10 and 20 minutes from its start. Each cell shows signed error before and after the shift at 2 mV/div.
+
+| Input | First visit | Minute 5 | Minute 10 | Minute 20 |
+| --- | ---: | ---: | ---: | ---: |
+| CH2 −70 | 24.94 → 1.08 | 24.82 → 1.14 | 24.98 → 0.83 | 24.75 → 0.89 |
+| CH4 −67 | 23.55 → 0.64 | 22.90 → 0.36 | 23.45 → 0.54 | 22.78 → 0.06 |
+
+All eight checks passed, including restoration. Both stored tables matched after the final visit. The corrections remained useful during this restart. They do not establish gain accuracy or justify writing the shifts to EEPROM.
+
+The [Linux startup recorder](../README.md#record-startup-drift-on-linux) removes the browser permission delay for future baseline tests. Its separate warm `--now` run captured 256 frames and reproduced the last browser means within 0.12 code on both inputs at both ranges, with matching tables. The Rust driver limits records to 16,384 samples; these are not full-depth correction trials.
+
 #### Endpoint preview results
 
 Three initial RAM-only previews with warm, bare inputs produced no eligible changes. The first detailed run found twelve low transitions where four frame means disagreed on which side of 0.5 they lay. For example, CH1 at 1 GS/s on the 1 V/div base row gave 0.500, 0.499, 0.499 and 0.500 at DAC 12121. Those are means of normalized ADC codes, not voltage noise measurements.

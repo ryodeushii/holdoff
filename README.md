@@ -29,6 +29,20 @@ Use stable Rust with Cargo and a C toolchain. Install `libusb` and `pkgconf` on 
 
 If the probe finds neither ID, compare `lsusb` before and after connection. Share only the changed line, without serial numbers. Do not load firmware based on a USB ID alone.
 
+### Record startup drift on Linux
+
+For a known 6204BD (6000 / V1.00 / E005), leave the inputs bare, release the scope in Chrome and connect only one scope. Replace `001:114` with the current zero-padded bus and device numbers from the probe. Use a new output directory for each run.
+
+```bash
+mkdir -p captures
+run=$(mktemp -d captures/startup-XXXXXX)
+cargo run --locked --release --bin cold_start -- --arm 001:114 >"$run/frames.csv" 2> >(tee "$run/run.log" >&2)
+```
+
+Wait for **Armed** before disconnecting. Reconnect the same scope on the same USB bus within an hour. Do not reopen it in Chrome until **Complete**. The recorder checks the stored table digest before and after reconnect and after acquisition. It configures acquisition in RAM, without generator, firmware or EEPROM writes. Use `--now` instead of `--arm` for one visit without unplugging.
+
+Visits start at 0, 1, 5, 10 and 20 minutes from settled USB detection, not power-on. Each records 64 frames per range on CH2 then CH4, DC, 2 then 5 mV/div, 1 GS/s. CSV times are host milliseconds from the logged origin. The driver accepts 16,384 samples and drops the first 16 on untriggered reads. Compare signed mean ADC errors and within-frame noise, not absolute volts. This baseline does not replace the [65,536-sample browser test](docs/qualification.md#full-depth-diagnostic-verification) or qualify a correction.
+
 ## Web oscilloscope
 
 Hover over a control, move to it with Tab, or hold it on a touchscreen for a short explanation. Press Escape to dismiss the tip. Measurement names and SwitchLab table columns also have definitions.
