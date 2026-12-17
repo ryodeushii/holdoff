@@ -302,6 +302,26 @@ At 24 minutes of observed connection, a fresh download matched the post-write di
 
 Across these four settings the warm mean absolute errors were 0.586 and 0.600 codes, close to the 0.53-code RAM preview. This is a short repeatability check, not a temperature sweep or gain validation. Uncorrected settings still show substantial offsets: CH2 at 1 GS/s and 2 mV/div measured +24.97 and +25.19 codes. No new shifts were applied or saved.
 
+#### CH2 position and interleaving diagnostics
+
+With bare inputs, stored gain and normal acquisition, a CH2 sweep used position 128 → 120 → 136 → 128, 32 frames per step. At 1 GS/s the initial mean errors at 2, 5 and 10 mV/div were +25.14, +9.82 and +4.51 raw codes. At 2 mV/div the four sample-index classes modulo four averaged +23.74, +25.96, +26.76 and +24.09 codes. Reversing the step order and scanning all channels still gave +24.34 and +24.82 at CH2 center. One interleaved class cannot explain the common displacement.
+
+The three modes select different stored pairs and gain trims. The 2 mV/div response between positions 120 and 136 measured 0.301, 0.316 and 0.337 codes per DAC count at 1 GS/s, 500 MS/s and 250 MS/s respectively. A second CH2 experiment used normal vertical positions that produce the same DAC words across modes. Each visit used 64 frames, repeating in reverse order. Entries are mean ADC code minus 128, **not** voltage errors relative to a moved trace.
+
+| Rate | Center word | At center | Word 28798 (position) | Word 28840 (position) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 GS/s | 28881 | +24.92 | +1.03 (96) | +12.33 (112) |
+| 500 MS/s | 28830 | +8.68 | −0.61 (115) | +11.98 (132) |
+| 250 MS/s | 28810 | +0.78 | −2.29 (123) | +10.64 (141) |
+
+The cross-mode spread fell from 24.14 codes at the stored centers to 3.31 and 1.69 codes at matched words (computed before rounding). This implicates the mode-specific center mapping, but changing position also changes the FPGA correction term. At 1 GS/s, position 96 expects −25 codes relative to 128, so the apparent +1.03 is still about +26 codes from that position's expected zero. Moving the trace does not calibrate it. Do not copy words between modes, infer an absolute voltage from this test or relax the individual-frame limit. Position returned to 128 and a fresh calibration download matched the post-write digest.
+
+Repeating the matched-word sequence with the three CH2 gain trims set to unity (1024) in a private RAM copy removed the position-dependent digital correction. In descending rate order, mean center readings were +22.77, +8.59 and +0.91 codes. At word 28798 they were −1.40, −0.50 and −2.15; at 28840 they were +9.88, +11.80 and +11.18. With unity trim the cross-mode spread was therefore 21.86 codes at the stored centers but under two codes at each matched word. Restoring stored gain and normal center at 1 GS/s returned +24.93 codes. Both stored tables still matched.
+
+The installed `HTHardDll.dll` 2.2.7 function at `0x10006320` selects word offsets 0, 2 and 4 for converter modes 1, 2 and 4. The 2 mV/div branch at `0x10006793` reads row 5 and calculates `center = trunc((lo + hi + 1) / 2)` and `delta = trunc((hi - center) × 0.02 + 0.5)`. The common tail at `0x10006637` interpolates `trunc(center - delta + 2 × delta × position / 255)`. With this unit's CH2 pairs at position 128 the results are 28881, 28830 and 28810, matching the browser. This is a static calculation, not a Windows USB trace.
+
+The CH2 displacement is largely associated with the selected center word, not the FPGA trim alone. The interpolation matches the installed driver; the measurements cannot distinguish a prior calibration error from a change in analog response.
+
 #### Endpoint preview results
 
 Three initial RAM-only previews with warm, bare inputs produced no eligible changes. The first detailed run found twelve low transitions where four frame means disagreed on which side of 0.5 they lay. For example, CH1 at 1 GS/s on the 1 V/div base row gave 0.500, 0.499, 0.499 and 0.500 at DAC 12121. Those are means of normalized ADC codes, not voltage noise measurements.
