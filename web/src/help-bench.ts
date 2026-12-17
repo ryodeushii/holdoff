@@ -87,6 +87,8 @@ const tips: Record<string, string> = {
 		"Select the backup of the stored tables from this unit. Preview checks both tables before moving any DAC.",
 	"center-preview":
 		"Shift both DAC words equally. Retest the exact shift across every shared range on two more passes. Select only the groups you want to review. Only repeatable improvements reach review. No EEPROM write.",
+	"zero-recovery":
+		"Check large 2 mV/div offsets using a separate 5 mV/div sweep. Tests temporary positions and restores stored settings. Never changes the stored tables.",
 	"endpoint-run":
 		"Measure both endpoints around the stored values and compare zero error across all ranges sharing each pair. Preview never writes EEPROM.",
 	"endpoint-cancel":

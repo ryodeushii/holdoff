@@ -13,6 +13,7 @@ import {
 	simulateEndpoints,
 	stable,
 } from "../src/zero-model.ts";
+import { diagnoseOffsets } from "../src/zero-recovery.ts";
 import {
 	centerPreview,
 	selectedCenterOffsets,
@@ -30,6 +31,95 @@ function factory() {
 	return table;
 }
 const four = (mean) => observe(Array(4).fill(mean));
+async function recoveryFixture(alter = () => undefined, sign = 1) {
+	const original = factory(),
+		stop = new AbortController(),
+		steps = [];
+	let visit = 0;
+	const rows = await diagnoseOffsets(
+		original,
+		async (table, s, signal) => {
+			if (s.source !== 0 || s.timeUs !== 0.25) return four(0);
+			const volts = s.channels[0].volts;
+			const delta = table.getUint16(address(0).at, true) - 12000;
+			if (delta) steps.push(delta);
+			const custom = alter({ volts, delta, visit, stop, signal });
+			return custom ?? four(((sign * 10 + delta / 8) * 0.005) / volts);
+		},
+		stop.signal,
+		(text) => {
+			visit = Number(text[5]);
+		},
+	);
+	assert.deepEqual(original, factory());
+	return { row: rows[0], steps };
+}
+test("diagnostics estimate either polarity from 5 mV/div and retest a fixed shift across all ranges", async () => {
+	for (const sign of [-1, 1]) {
+		const { row, steps } = await recoveryFixture(undefined, sign);
+		assert.equal(row.estimate, -80 * sign);
+		assert.equal(row.failure, undefined);
+		assert.deepEqual(
+			steps.slice(0, 3),
+			[32, 64, 96].map((n) => -n * sign),
+		);
+		assert.deepEqual(steps.slice(3), Array(18).fill(-80 * sign));
+		assert.deepEqual(
+			row.visits.map((v) => v.restored.mean),
+			Array(3).fill(25 * sign),
+		);
+	}
+});
+test("reject nonmonotone response, missing crossing, unsafe reference and third-pass drift", async () => {
+	const failure = async (alter) => (await recoveryFixture(alter)).row.failure;
+	assert.match(
+		await failure(({ delta }) => (delta ? four(11) : undefined)),
+		/Unexpected/,
+	);
+	assert.match(
+		await failure(({ volts, delta }) =>
+			volts === 0.005 ? four(11 + delta * 0.08) : undefined,
+		),
+		/No zero crossing/,
+	);
+	assert.match(
+		await failure(({ volts }) => (volts === 0.005 ? four(25) : undefined)),
+		/outside limits/,
+	);
+	assert.match(
+		await failure(({ volts, visit, delta }) =>
+			visit === 3 && delta && volts === 0.002 ? four(1.5) : undefined,
+		),
+		/drifted/,
+	);
+	assert.match(
+		await failure(({ volts, delta }) =>
+			volts === 0.1 && delta ? four(2) : undefined,
+		),
+		/Insufficient/,
+	);
+});
+test("recovery reports which trial range failed even if its mean is near zero", async () => {
+	const { row } = await recoveryFixture(({ volts, delta }) =>
+		volts === 0.002 && delta ? observe([-1, 1, 0, 0]) : undefined,
+	);
+	assert.match(row.failure, /2 mV\/div trial · spread 2\.000 > 1/);
+	assert.equal(row.visits[0].restored.mean, 25);
+});
+test("abort during recovery sweep restores original center using a separate signal", async () => {
+	let restored = false;
+	await assert.rejects(
+		recoveryFixture(({ delta, stop, signal, volts }) => {
+			if (delta) {
+				stop.abort();
+				signal.throwIfAborted();
+			}
+			if (stop.signal.aborted) restored = !signal.aborted && volts === 0.002;
+		}),
+		{ name: "AbortError" },
+	);
+	assert.ok(restored);
+});
 test("block averaging separates frame scatter from drift without masking unsafe frames", () => {
 	const frames = Array.from({ length: 64 }, (_, i) => (i % 2 ? 13 : 17));
 	const clean = observeBlocks(frames);

@@ -322,6 +322,16 @@ The installed `HTHardDll.dll` 2.2.7 function at `0x10006320` selects word offset
 
 The CH2 displacement is largely associated with the selected center word, not the FPGA trim alone. The interpolation matches the installed driver; the measurements cannot distinguish a prior calibration error from a change in analog response.
 
+#### Large-offset diagnostic
+
+This is a RAM-only experiment, not a way to override the normal ±24-code save limit. The stored 2 mV/div reading screens for offsets of at least 20 codes in magnitude. It must have at most one code of block spread and agree with 2.5 times the 5 mV/div error to within three codes. The fitted data come only from the 5 mV/div range. That range and all other reference ranges must pass the normal stability limits.
+
+Shift both DAC words together toward zero in steps of 32 counts, at most 128 counts from stored. Stop on an unstable reading, a slope outside 0.075–0.18 code per count or a missing crossing. Interpolate only between measurements straddling zero. Test the estimate at 5 mV/div before 2 mV/div and require residuals within one and two codes respectively. Check all six ranges for regressions, restore the original words and require the baseline to repeat within one code. Later visits test the identical shift, not a new fit. Baseline and trial means must each agree within one code across all three visits. No result can enter the normal shift or EEPROM review workflow.
+
+Three independent runs on the warm bare scope identified only CH2 and CH4 at 1 GS/s above the screening threshold. CH2 estimates were −72, −72 and −71 DAC counts. Its 2 mV/div error fell from roughly +25 codes to +0.68…+1.20 across the measured visits. Runs one and three passed all three visits. Run two rejected the 2 mV/div trial on visit two despite a +0.84 mean; the original report did not distinguish excessive spread from an individual-frame excursion. The diagnostic now reports the failed trial range and limit.
+
+CH4 estimates were −68, −69 and −69 counts. Its 2 mV/div error fell from roughly +23 to +0.28…+1.24 codes. Runs one and two passed. On the final visit of run three, restoration returned +22.91 versus +23.14 before the shift, within one code, but the restored block spread failed the stability check. Neither input passed every independent run. These estimates are not qualified for permanent calibration. Save controls stayed disabled and a fresh download matched the pre-test tables.
+
 #### Endpoint preview results
 
 Three initial RAM-only previews with warm, bare inputs produced no eligible changes. The first detailed run found twelve low transitions where four frame means disagreed on which side of 0.5 they lay. For example, CH1 at 1 GS/s on the 1 V/div base row gave 0.500, 0.499, 0.499 and 0.500 at DAC 12121. Those are means of normalized ADC codes, not voltage noise measurements.

@@ -15,8 +15,41 @@ import { railEstimate } from "./rail-estimate.ts";
 import { ranges } from "./settings.ts";
 import type { Exclusive } from "./zero-center.ts";
 import { address, fingerprint, type Result } from "./zero-model.ts";
+import { diagnoseOffsets, type RecoveryCheck } from "./zero-recovery.ts";
 import { centerPreview, sampler, selectedCenterOffsets } from "./zero-trial.ts";
 
+function showRecovery(root: HTMLElement, rows: RecoveryCheck[]) {
+	for (const row of rows) {
+		const { ch, slot, indices } = address(row.cell);
+		const detail = document.createElement("details"),
+			head = document.createElement("summary");
+		const last = row.visits[row.visits.length - 1];
+		head.textContent = `CH${ch + 1} · ${[1000, 500, 250][slot]} MS/s · ${last.before[0].mean.toFixed(2)} codes · ${row.failure ?? "Repeated 3 times"}`;
+		detail.append(head);
+		const line = (text: string) => {
+			const p = document.createElement("p");
+			p.textContent = text;
+			detail.append(p);
+		};
+		if (row.points.length)
+			line(
+				`5 mV/div sweep (DAC shift: codes) · ${row.points.map((p) => `${p.shift}: ${p.mean.toFixed(2)}`).join(" · ")}`,
+			);
+		if (row.estimate !== undefined)
+			line(`Test shift ${row.estimate} DAC counts · diagnostic only`);
+		for (const [n, v] of row.visits.entries()) {
+			line(
+				`Pass ${n + 1} · stored → trial (codes) · restored ${v.restored?.mean.toFixed(2) ?? "not shifted"}`,
+			);
+			for (const i of indices)
+				if (v.before[i])
+					line(
+						`${ranges[i] * 1000} mV/div · ${v.before[i].mean.toFixed(2)} → ${v.after[i]?.mean.toFixed(2) ?? "not tested"} · spread ${v.before[i].spread.toFixed(2)} → ${v.after[i]?.spread.toFixed(2) ?? "—"}`,
+					);
+		}
+		root.append(detail);
+	}
+}
 function showCenter(
 	root: HTMLElement,
 	passes: Result[][],
@@ -125,6 +158,7 @@ export function selfCalibration(
 		phrase = node<HTMLInputElement>("#endpoint-confirm");
 	const preview = node<HTMLButtonElement>("#endpoint-run"),
 		center = node<HTMLButtonElement>("#center-preview"),
+		recovery = node<HTMLButtonElement>("#zero-recovery"),
 		save = node<HTMLButtonElement>("#endpoint-save"),
 		restore = node<HTMLButtonElement>("#endpoint-restore"),
 		commit = node<HTMLButtonElement>("#endpoint-commit"),
@@ -146,6 +180,7 @@ export function selfCalibration(
 		const locked = blocked || busy || !board;
 		preview.disabled = locked || !bare || !file.files?.length;
 		center.disabled = preview.disabled;
+		recovery.disabled = preview.disabled;
 		for (const box of results.querySelectorAll<HTMLInputElement>(
 			'input[type="checkbox"]',
 		))
@@ -174,9 +209,10 @@ export function selfCalibration(
 		invalidate();
 	}
 	async function run(
-		action: "preview" | "center" | "save" | "restore" | "commit",
+		action: "preview" | "center" | "recovery" | "save" | "restore" | "commit",
 	) {
-		const measuring = action === "preview" || action === "center";
+		const measuring =
+			action === "preview" || action === "center" || action === "recovery";
 		const selected = file.files?.[0],
 			key = board;
 		if (busy || blocked || !key || !selected) return;
@@ -213,6 +249,20 @@ export function selfCalibration(
 							(await fingerprint(new DataView(backup.buffer)))
 						)
 							throw Error("Backup does not match this scope.");
+						if (action === "recovery") {
+							const checks = await diagnoseOffsets(
+								offset,
+								sampler(device, gain),
+								signal,
+								message,
+							);
+							signal.throwIfAborted();
+							showRecovery(results, checks);
+							message(
+								`${checks.filter((r) => !r.failure).length} of ${checks.length} groups passed all three diagnostic checks. Stored settings restored. No save available.`,
+							);
+							return;
+						}
 						if (action === "center") {
 							const trial = await centerPreview(
 								offset,
@@ -342,6 +392,7 @@ export function selfCalibration(
 	phrase.oninput = render;
 	preview.onclick = () => void run("preview");
 	center.onclick = () => void run("center");
+	recovery.onclick = () => void run("recovery");
 	save.onclick = () => void run("save");
 	restore.onclick = () => void run("restore");
 	commit.onclick = () => void run("commit");

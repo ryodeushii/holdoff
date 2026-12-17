@@ -479,10 +479,12 @@
     <details id="zero-history"><summary>Checks and before / after</summary><select aria-label="Zero check date" id="zero-date"></select><p id="zero-detail"></p><div id="zero-results"></div></details>
     <details id="endpoint-center">
       <summary>Advanced · Scope self-calibration and restore</summary>
-      <p>Experimental. Turn off temporary shifts, read stored tables, confirm bare inputs above and choose the backup you just downloaded. Both previews run in RAM. Center correction tests the same shift in three passes without changing span. Allow up to 16 minutes. Only groups you select enter review. Endpoint search measures each end separately.</p>
+      <p>Experimental. Turn off temporary shifts, read stored tables, confirm bare inputs above and choose the backup you just downloaded. All tests run in RAM. Center correction tests the same shift in three passes without changing span. Allow up to 16 minutes. Only groups you select enter review. Endpoint search measures each end separately.</p>
       <label>Stored backup (.bin)<input id="endpoint-backup" type="file" accept=".bin" disabled></label>
       <button id="center-preview" disabled>Preview center correction</button>
       <button id="endpoint-run" disabled>Preview endpoint search</button>
+      <button id="zero-recovery" disabled>Diagnose large offsets</button>
+      <p>Large offsets: estimate zero at 5 mV/div, then check 2–100 mV/div three times. Diagnostic only. Results cannot be applied or saved.</p>
       <button id="endpoint-cancel" disabled>Stop</button>
       <p id="endpoint-status" role="status"></p>
       <div id="endpoint-results"></div>

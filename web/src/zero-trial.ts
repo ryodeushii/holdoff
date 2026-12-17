@@ -110,6 +110,18 @@ export function selectedCenterOffsets(
 	return shiftedTable(original, shifts);
 }
 
+export function zeroSettings(ch: number, slot: number): Settings {
+	return {
+		...defaults,
+		auto: true,
+		samples: 4096,
+		level: 0,
+		source: ch,
+		timeUs: [0.25, 0.5, 1][slot],
+		channels: defaults.channels.map((c, i) => ({ ...c, enabled: ch === i })),
+	};
+}
+
 async function scanGroups(
 	original: DataView,
 	read: Sample,
@@ -122,15 +134,7 @@ async function scanGroups(
 	const results: Result[] = [];
 	for (let cell = 0; cell < cells; cell++) {
 		const { ch, slot, indices } = address(cell);
-		const s: Settings = {
-			...defaults,
-			auto: true,
-			samples: 4096,
-			level: 0,
-			source: ch,
-			timeUs: [0.25, 0.5, 1][slot],
-			channels: defaults.channels.map((c, i) => ({ ...c, enabled: ch === i })),
-		};
+		const s = zeroSettings(ch, slot);
 		const label = `CH${ch + 1} · ${[1000, 500, 250][slot]} MS/s`;
 		const scan = async (table: DataView, stage: string) => {
 			const readings: Observation[] = [];
