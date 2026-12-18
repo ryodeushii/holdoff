@@ -376,6 +376,20 @@ All eight checks passed, including restoration. Both stored tables matched after
 
 The [Linux startup recorder](../README.md#record-startup-drift-on-linux) removes the browser permission delay for future baseline tests. Its separate warm `--now` run captured 256 frames and reproduced the last browser means within 0.12 code on both inputs at both ranges, with matching tables. The Rust driver limits records to 16,384 samples; these are not full-depth correction trials.
 
+#### Cold start after several hours off
+
+On 2026-12-18 the operator reported several hours without power. The [Linux recorder](../README.md#record-startup-drift-on-linux) ran five separate `--now` visits with stored settings. The first CH2 frame started 11.4 seconds after the USB device node appeared, CH4 at 17.1 seconds. Each visit took about 12 seconds, in column order. Each value is the mean of 64 frame means minus ADC code 128 at 1 GS/s. All 1,280 frames had the expected length and both tables matched before and after each visit.
+
+| Visit | CH2 2 mV/div | CH2 5 mV/div | CH4 2 mV/div | CH4 5 mV/div |
+| --- | ---: | ---: | ---: | ---: |
+| First | 22.581 | 9.746 | 24.726 | 9.836 |
+| 1 min | 24.857 | 9.668 | 23.745 | 9.421 |
+| 5 min | 24.390 | 9.642 | 23.843 | 9.360 |
+| 10 min | 23.975 | 9.527 | 23.220 | 9.247 |
+| 20 min | 24.644 | 9.763 | 22.851 | 9.348 |
+
+At 2 mV/div the first-to-last changes were +2.06 codes on CH2 and −1.88 on CH4. Neither input drifted monotonically. Warm-up did not remove the large offset. One start without temperature measurements cannot establish a thermal correction. No shifts were applied. A separate cold run must measure the fixed shifts directly rather than subtracting warm results from this baseline.
+
 #### Endpoint preview results
 
 Three initial RAM-only previews with warm, bare inputs produced no eligible changes. The first detailed run found twelve low transitions where four frame means disagreed on which side of 0.5 they lay. For example, CH1 at 1 GS/s on the 1 V/div base row gave 0.500, 0.499, 0.499 and 0.500 at DAC 12121. Those are means of normalized ADC codes, not voltage noise measurements.
