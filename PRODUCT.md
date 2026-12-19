@@ -232,7 +232,7 @@ Load a known-good session, CSV or [local recording frame](README.md#workstation-
 
 ### Cursors and gates
 
-- Tap to place a tracking cursor. Drag the line to move it. Drag empty plot space in either direction to create a selection. Use the same interactions for mouse, touch and stylus. Provide a magnified view above the finger, larger touch targets, sample stepping and an explicit pan tool.
+- Tap to place a tracking cursor. Drag the line to move it. Drag empty plot space in either direction to create a selection. Use the same interactions for mouse, touch and stylus. Provide a magnified view above the finger, larger touch targets, sample stepping, two-finger zoom and pan on the time axis, and an explicit pan tool.
 - Label the earlier boundary A and the later one B. Show both times, Δt, reciprocal interval, sample count, and each trace's A, B, B−A and average slope. Use the reference period for phase only when known. Reciprocal interval is not a measured frequency. Show no reading at a boundary past the final sample.
 - Allow moving a locked pair without changing separation. Offer vertical time cursors, horizontal voltage thresholds, crosshair and waveform tracking. Snap to samples, rising or falling edges, peaks or zero crossings. Make any interpolation explicit.
 - Measure the half-open interval [A, B). Keep it pinned when zooming or panning. Show min, max, peak-to-peak, mean, RMS and population standard deviation. Estimate frequency and duty only from complete cycles. Update during drags, including for math traces. Clear restores visible-range measurements.
