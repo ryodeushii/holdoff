@@ -145,7 +145,8 @@
 	background: var(--panel);
 }
 @media (pointer: coarse) {
-	.measurement-lab :is(select, summary) {
+	.measurement-lab :is(select, input[type="number"], summary, button),
+	.measurement-lab label:has(> input[type="checkbox"]) {
 		min-height: 40px;
 	}
 }

@@ -119,6 +119,8 @@ Warm graphite surfaces, quiet graticule, high-contrast traces and stable tabular
 
 Keyboard alternatives, visible focus, HiDPI support and reduced motion are baseline requirements. Never intercept measurement shortcuts while editing a value. Show disconnected, armed, triggered, timed-out, stopped and replay states distinctly.
 
+**Devices.** Design for a desktop with a mouse and for a touch tablet in either orientation. On tablets keep a fixed frame, stable control positions and targets of at least 40 px. Phones are the lowest priority: the tablet layout only degrades to a phone screen. A phone needs a separate design before it counts as supported, and iPhones cannot connect because Safari has no WebUSB.
+
 Study PicoScope for measurement workflows, Saleae Logic for trace navigation, Tektronix and Keysight for direct manipulation, WaveForms for combining instruments, and Linear and Raycast for command access. Compare two or three original layouts against the same real capture before committing to one.
 
 Offer automatic signal detection and an explicit autoset preview. Keep the unprocessed data available when applying interpolation, averaging or filters. Label derived traces and never draw continuity across missing data. The [pulse lesson](README.md#web-oscilloscope) uses an approved recording of the scope’s own compensation output.

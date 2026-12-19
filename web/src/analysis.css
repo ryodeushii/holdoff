@@ -368,6 +368,18 @@
 	cursor: default;
 }
 
+@media (pointer: coarse) {
+	.signal-field :is(select, input) {
+		height: 40px;
+	}
+	.signal-action {
+		min-height: 40px;
+	}
+	.signal-analysis summary {
+		padding-block: 11px;
+	}
+}
+
 .signal-harmonics summary {
 	width: fit-content;
 	font: 600 13px / 1.4 var(--mono);

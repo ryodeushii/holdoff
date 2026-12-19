@@ -426,7 +426,8 @@ footer {
 	white-space: nowrap;
 }
 
-@media (min-width: 821px) and (min-height: 560px) {
+/* Fixed frame: the page never scrolls; the plot and the side panel scroll inside. */
+@media (min-width: 821px), (min-width: 600px) and (min-height: 800px) {
 	body {
 		height: 100dvh;
 		overflow: hidden;
@@ -434,6 +435,10 @@ footer {
 	#record:not([hidden]) {
 		flex: 1 1 auto;
 		min-height: 0;
+	}
+	#dock:not([hidden]) {
+		display: flex;
+		flex-direction: column;
 	}
 }
 @media (min-width: 821px) {
@@ -448,16 +453,19 @@ footer {
 	#dock[data-pane="readings"]:has(#metrics th:nth-child(5):not([hidden])) {
 		width: min(46vw, var(--panel-width, 440px));
 	}
-	#dock:not([hidden]) {
-		display: flex;
-		flex-direction: column;
-	}
 }
 @media (min-width: 821px) and (max-width: 1100px) {
+	#dock {
+		width: min(40vw, var(--panel-width, 520px));
+	}
 	#dock[data-pane="readings"]:not(
 		:has(#metrics th:nth-child(5):not([hidden]))
 	) {
-		width: min(46vw, var(--panel-width, 300px));
+		width: min(46vw, var(--panel-width, 320px));
+	}
+	.dock-tabs button {
+		flex: 1 1 auto;
+		padding-inline: 2px;
 	}
 }
 @media (max-width: 1279px) {
@@ -469,7 +477,8 @@ footer {
 }
 @media (max-width: 1100px) {
 	header strong span,
-	nav kbd {
+	nav kbd,
+	#trace-title {
 		display: none;
 	}
 }
@@ -505,18 +514,11 @@ footer {
 	.stage {
 		flex-direction: column;
 	}
-	.content {
-		flex: none;
-		overflow: visible;
-	}
 	#record .work,
 	body[data-mode="compare"] #record .work {
 		display: flex;
 		flex: none;
 		flex-direction: column;
-	}
-	#record .graph {
-		min-height: max(320px, 46dvh);
 	}
 	body[data-mode="compare"] .xy {
 		border-top: 1px solid var(--edge);
@@ -528,24 +530,105 @@ footer {
 	#bench-divider {
 		display: none;
 	}
-	.strip,
-	.tools {
+}
+/* Stacked page: the plot keeps a share of the screen and the page scrolls. */
+@media (max-width: 599px), (max-width: 820px) and (max-height: 799px) {
+	.content {
+		flex: none;
+		overflow: visible;
+	}
+	#record .graph {
+		min-height: max(320px, 46dvh);
+	}
+}
+/* Stacked frame on a tall tablet: the side panel takes the lower third. */
+@media (min-width: 600px) and (max-width: 820px) and (min-height: 800px) {
+	#record:not([hidden]),
+	#record .work,
+	#record .work > :is(.scope, .xy) {
+		flex: 1 0 auto;
+	}
+	#record .graph {
+		min-height: 240px;
+	}
+	#dock:not([hidden]) {
+		height: 30dvh;
+	}
+}
+/* One scrolling row where the settings or the tools cannot wrap. */
+@media (max-width: 680px), (max-height: 559px) {
+	.strip {
 		flex-wrap: nowrap;
 		overflow-x: auto;
 		scrollbar-width: none;
 	}
 	.strip > *,
-	.tools > *,
 	#channels {
 		flex: none;
 		flex-wrap: nowrap;
+	}
+	#generator {
+		margin-left: 0;
+	}
+}
+@media (max-width: 820px), (max-height: 559px) {
+	.tools {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.tools > * {
+		flex: none;
 	}
 	#region {
 		order: -1;
 		flex-basis: auto;
 	}
-	#generator {
-		margin-left: 0;
+}
+/* Short landscape: one compact row each for the app bar, the settings and the tools. */
+@media (min-width: 821px) and (max-height: 559px) {
+	header {
+		flex-wrap: nowrap;
+		gap: 6px;
+		min-height: 0;
+		padding-block: 2px;
+	}
+	header strong {
+		display: none;
+	}
+	header nav {
+		order: 0;
+		flex: 0 1 auto;
+		min-width: 0;
+		padding: 1px;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	nav button {
+		flex: none;
+	}
+	header kbd {
+		display: none;
+	}
+	.strip,
+	.tools {
+		min-height: 0;
+		padding-block: 2px;
+	}
+	.tools {
+		gap: 2px;
+	}
+	/* The panel toggle stays reachable while the other tools scroll under it. */
+	#drawer-open {
+		position: sticky;
+		right: 0;
+		background: var(--base);
+	}
+	#record .work {
+		min-height: 0;
+	}
+	.graph {
+		min-height: 120px;
 	}
 }
 @media (max-width: 680px) {
@@ -581,8 +664,17 @@ footer {
 	.chip {
 		height: 46px;
 	}
-	.chip :is(button, select, input) {
+	.chip :is(button, select, input),
+	#timebase :is(#time-less, #time-more),
+	#strip-edge {
 		min-width: 44px;
+	}
+	#bench-divider {
+		left: -14px;
+		width: 28px;
+	}
+	#bench-divider:is(:hover, :focus-visible, :active)::after {
+		inset: 0 12px;
 	}
 	.tools :is(button, select),
 	.dock-tabs button,
@@ -590,5 +682,20 @@ footer {
 	.menu :is(button, select, input[type="number"]) {
 		min-width: 44px;
 		min-height: 44px;
+	}
+}
+/* Touch chips are wide: inputs take the first row; timebase, trigger and setup the second. */
+@media (pointer: coarse) and (min-width: 681px) and (min-height: 560px) {
+	#channels {
+		flex: 1 0 calc(100% - 80px);
+		flex-wrap: nowrap;
+	}
+	#channels .chip {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	#channels .chip :is(select, button[aria-pressed="false"]) {
+		flex: 1;
+		min-width: 0;
 	}
 }

@@ -361,7 +361,9 @@ Switch between Bench, Timeline, Compare, Analyze and Generator with `1`–`5`. C
  
 The app bar holds Run, Single, Autoset, the five views, **File**, **Tools** and **Device**. The strip below it holds the settings for the next acquisition and is marked **Next run** when the displayed capture used different ones. The plot toolbar holds the drag mode, the selection readout, zoom and **More** for exact times, tracking, snapping, voltage cursors, quick math, references and trigger timing. The side panel shows **Readings** or one tool at a time: **Measure**, **Events**, **Math**, **Display** or **Notes**. It never changes the height of the plot. **Side panel** hides it. Press `G` to focus the waveform, or use the skip link that Tab reaches first.
 
-On phones the strip and the plot toolbar scroll sideways, the side panel follows the plot, and Run, Single and Autoset stay at the bottom of the screen.
+On a touch tablet the page never scrolls. The inputs take the first row of the strip; the timebase, trigger and **Setup** take the second. In portrait the side panel sits under the plot and scrolls on its own; **Side panel** or **Close** gives the plot the full height. Drag the edge of the side panel to resize it in landscape.
+
+Phones are the lowest priority and need their own design. Until then, portrait scrolls the strip and the plot toolbar sideways, puts the side panel after the plot and keeps Run, Single and Autoset at the bottom of the screen. Landscape keeps one compact row for each bar.
 
 Open **Tools** or press `Ctrl+K` (`⌘K` on Mac). Search by command or task, such as `CAN`, `jitter`, `horizontal` or `bounce`. Enter runs the highlighted result. Use ↑ and ↓ to choose another. With a record open, `cursor` takes you to exact time entry; `horizontal` opens **More** and focuses the voltage cursor input. Opening Timeline from Tools focuses the overview for arrow-key navigation. Escape from a side panel button closes the panel; in editing fields it stays with the editor.
 

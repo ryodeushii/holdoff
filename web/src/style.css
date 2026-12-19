@@ -1452,11 +1452,16 @@ dialog :is(#level, #alternate-level),
 }
 @media (pointer: coarse) {
 	button,
-	dialog select,
-	#capture-quality summary {
+	dialog :is(select, input:not([type="checkbox"], [type="radio"])),
+	dialog label:has(> input[type="checkbox"]),
+	#capture-quality summary,
+	#pair select,
+	#add-note input {
 		min-height: 44px;
 	}
-	#capture-quality summary {
+	#capture-quality summary,
+	#config summary,
+	#presets summary {
 		padding-block: 12px;
 	}
 }

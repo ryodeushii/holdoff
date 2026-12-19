@@ -177,6 +177,8 @@ At an emulated 820 × 1180 with four physical inputs, Normal triggering on CH4 r
 
 At 390 × 844, an emulated touch drag on the offline demo selected 2787 samples without moving the trace. Keyboard checks covered exact time entry, selecting CH3 voltage cursors, navigating the Timeline overview and closing the Measurements dock. These checks do not establish Android USB or physical touchscreen behavior.
 
+Chromium touch emulation on the offline demo covered 1024 × 768, 1180 × 820, 1280 × 800, 1366 × 1024, 768 × 1024 and 820 × 1180. The page did not scroll at any of them. In landscape the plot started 225 px from the top and filled 44–55% of the screen with the side panel open. In portrait it filled 38–42% with the panel open and 68–72% with it closed. Taps changed the timebase, enabled an input and opened the input menu; a touch drag resized the side panel. At 844 × 390 the plot filled 27% of the screen, up from 11%. No tablet or phone was connected to the scope.
+
 ### Interruption and display checks
 
 With output off, unplugging USB during disk recording left an **unfinished** recording with 66 committed frames. The last frame replayed at 1 kHz on CH4 before the browser granted access again. After reconnection Chromium required a new device selection. A fresh Single measured 1 kHz on CH4. Cancelling a later chooser left the previous frame visible. A second tab’s connection check failed to claim interface 0 while the owner kept acquiring. Acquisition succeeded again after release.
