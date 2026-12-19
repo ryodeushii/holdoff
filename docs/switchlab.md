@@ -1,14 +1,14 @@
 # SwitchLab: compare measured switches and simulate debounce
 
-**[Available in the private workstation](../README.md#switchlab). The standalone service remains a proposal.** Which debounce policy adds the least delay without producing extra or missed key events on the recorded taps? Show the waveform behind each answer. A visitor should be able to compare switches without owning an oscilloscope.
+**[Available in the workstation](manual.md#switchlab). The standalone service remains a proposal.** Which debounce policy adds the least delay without producing extra or missed key events on the recorded taps? Show the waveform behind each answer. A visitor should be able to compare switches without owning an oscilloscope.
 
 ## Two applications, one calculation
 
-- **Open Hantek** remains private. Acquire contacts, inspect the raw traces, label trials, run the analysis offline and export selected datasets. Keep contact and analog settling measurements useful for relays, buttons and other components.
+- **Holdoff** is the workstation. Acquire contacts, inspect the raw traces, label trials, run the analysis offline and export selected datasets. Keep contact and analog settling measurements useful for relays, buttons and other components.
 - **SwitchLab** would be a separate static site and repository. Browse published runs, compare specimens and replay debounce policies locally. [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) is a candidate. No USB access, account, upload or application server is required. Load a private dataset locally without publishing it.
 - **Shared analysis engine:** use the same versioned calculations in both applications. Keep USB, browser storage and rendering outside the engine. A dataset and identical parameters must produce identical event indices, exclusions and verdicts in both applications.
 
-Public repository creation, code licensing, dataset publication and deployment each require separate approval. Never publish the scope repository, its complete capture directory or a private file through a comparison URL.
+The workstation's source is public under the MIT license. Dataset publication and deployment of the standalone site each require separate approval. Never publish the capture directory or a private file through a comparison URL.
 
 ## 1. Portable runs and automatic characterization
 

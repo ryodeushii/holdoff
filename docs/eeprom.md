@@ -50,7 +50,7 @@ cargo run --locked --bin eeprom -- compare captures/first.bin captures/second.bi
 1. Confirm a **24LC64 with two-byte addressing** from the chip marking or board-specific documentation. A related model is insufficient.
 2. Disconnect the probes and generator cables.
 3. Disable VM passthrough and close other USB clients for this device.
-4. Identify the scope by unplugging and reconnecting it as described in the [probe guide](../README.md).
+4. Identify the scope by unplugging and reconnecting it as described in the [probe guide](manual.md#run-the-probe).
 5. Wait for the USB address to stabilize. Confirm the current bus and device numbers again.
 6. Ensure your user has access to that specific USB node. Do not grant access to all Cypress devices.
 7. Create a private output directory with `mkdir -p -m 700 captures`.

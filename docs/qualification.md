@@ -211,6 +211,8 @@ A separate **Single** acquisition on CH3 at 1 GS/s, 0.2 V/div measured −0.4862
 
 **Status: center correction passed RAM retesting, physical save and immediate readback. Both calibration tables persisted after power cycling. Physical rollback remains unverified. Independent endpoint search produced no candidate.** The previous bare-input measurements are center shifts, not endpoint-search or write results. Never use a probe-zero measurement, two-point voltage fit or a different device’s table as scope self-calibration data.
 
+The hosted page omits **Review save** and **Review restore** and cannot write the EEPROM. Read-only checks, backup download and RAM previews remain. Use a local build to save or restore offsets.
+
 The installer and SDK are not interchangeable. `Scope.exe` passes 577 words at `0x430f13` and requests a reread at `0x430f2e`. Installed 2.2.7 `HTHardDll.dll` (SHA-256 prefix `c8045d9da953`) reads at `0x10005850` and writes at `0x100058d0` without adjusting the words. Its position path `0x10006320 → 0x10006240` interpolates and sends the DAC word directly, with 20 ms settling. The x86 SDK copy at `0x10005a60` instead adds five to the first 576 words on write. Do not apply that bias.
 
 **Averaging and ties.** The installed x86 `MeasDll.dll` (SHA-256 prefix `252b221c1b03`) exports `CalAverage` at `0x10001040`. Above 500 samples it skips 16 signed words on each end, sums the remaining words in a 64-bit accumulator and divides by their count. `Scope.exe` calls it once per acquired frame at `0x4306ca`. After the position adjustment it compares the result with 0.5 at `0x430738` and 254.6 at `0x43077a`. Both rail tests are strict. Equality is not a rail. The Windows path does not require independent repeated agreement around a threshold.
@@ -374,11 +376,11 @@ The fixed RAM checks used the same shifts, shared ranges and full-depth records 
 
 All eight checks passed, including restoration. Both stored tables matched after the final visit. The corrections remained useful during this restart. They do not establish gain accuracy or justify writing the shifts to EEPROM.
 
-The [Linux startup recorder](../README.md#record-startup-drift-on-linux) removes the browser permission delay for future baseline tests. Its separate warm `--now` run captured 256 frames and reproduced the last browser means within 0.12 code on both inputs at both ranges, with matching tables. The Rust driver limits records to 16,384 samples; these are not full-depth correction trials.
+The [Linux startup recorder](manual.md#record-startup-drift-on-linux) removes the browser permission delay for future baseline tests. Its separate warm `--now` run captured 256 frames and reproduced the last browser means within 0.12 code on both inputs at both ranges, with matching tables. The Rust driver limits records to 16,384 samples; these are not full-depth correction trials.
 
 #### Cold start after several hours off
 
-On 2026-12-18 the operator reported several hours without power. The [Linux recorder](../README.md#record-startup-drift-on-linux) ran five separate `--now` visits with stored settings. The first CH2 frame started 11.4 seconds after the USB device node appeared, CH4 at 17.1 seconds. Each visit took about 12 seconds, in column order. Each value is the mean of 64 frame means minus ADC code 128 at 1 GS/s. All 1,280 frames had the expected length and both tables matched before and after each visit.
+On 2026-12-18 the operator reported several hours without power. The [Linux recorder](manual.md#record-startup-drift-on-linux) ran five separate `--now` visits with stored settings. The first CH2 frame started 11.4 seconds after the USB device node appeared, CH4 at 17.1 seconds. Each visit took about 12 seconds, in column order. Each value is the mean of 64 frame means minus ADC code 128 at 1 GS/s. All 1,280 frames had the expected length and both tables matched before and after each visit.
 
 | Visit | CH2 2 mV/div | CH2 5 mV/div | CH4 2 mV/div | CH4 5 mV/div |
 | --- | ---: | ---: | ---: | ---: |
