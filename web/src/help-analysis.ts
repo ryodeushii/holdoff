@@ -175,7 +175,7 @@ const analysisTargets: Record<string, string> = {
 	".signal-acquisition":
 		"Bin spacing is the distance between displayed bins; 1/T reflects the actual capture duration. A longer gate separates nearby frequencies better than a finer bin grid alone.",
 	"canvas.signal-spectrum":
-		"In FFT, the vertical axis shows peak amplitude in decibels relative to one trace unit; click a bin to place the active marker. In Waterfall, read time left to right and frequency bottom to top.",
+		"In FFT, the vertical axis shows peak amplitude in decibels relative to one trace unit; click a bin to place the active marker. Scroll or pinch to zoom the frequency axis and drag to pan. In Waterfall, read time left to right and frequency bottom to top.",
 	".signal-spectrum-diagnostics":
 		"Compares RMS inside the strongest peak's main lobe with RMS outside it. The outside reading includes distortion and leakage, not just noise.",
 	"[data-noise-histogram]":
@@ -200,8 +200,10 @@ const analysisTargets: Record<string, string> = {
 		"Choose whether M1 or M2 moves when you click the FFT plot or enter a target frequency.",
 	".signal-frequency input":
 		"Enter a target in hertz to read the nearest FFT bin. Use Up or Down to move one bin, or hold Shift to move ten.",
-	".signal-frequency > .signal-fields button":
+	".signal-frequency > .signal-fields > button":
 		"Remove both frequency markers and clear the frequency difference, band power and band RMS readings.",
+	".signal-zoom":
+		"Zoom the frequency axis and centre it on the active marker, or on the peak when that marker is unset. Full span returns to 0 Hz through Nyquist. Zoom changes the plot only; readings and exports use every bin.",
 	".signal-frequency-readings":
 		"Marker readings show the nearest bin's frequency and peak amplitude. Δf is the absolute separation between M1 and M2.",
 	".signal-band-power":

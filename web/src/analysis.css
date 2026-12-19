@@ -292,6 +292,14 @@
 
 .signal-spectrum-plot:has(.signal-frequency-guides:not([hidden])) canvas {
 	cursor: crosshair;
+	/* A sideways drag pans the zoomed spectrum; a vertical one still scrolls the panel. */
+	touch-action: pan-y;
+}
+
+.signal-zoom {
+	display: flex;
+	gap: 4px;
+	margin-inline-start: auto;
 }
 
 .signal-frequency {
@@ -368,12 +376,19 @@
 	cursor: default;
 }
 
+.signal-zoom > .signal-action {
+	min-width: 28px;
+}
+
 @media (pointer: coarse) {
 	.signal-field :is(select, input) {
 		height: 40px;
 	}
 	.signal-action {
 		min-height: 40px;
+	}
+	.signal-zoom > .signal-action {
+		min-width: 40px;
 	}
 	.signal-analysis summary {
 		padding-block: 11px;

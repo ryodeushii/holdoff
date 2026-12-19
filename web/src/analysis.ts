@@ -25,6 +25,7 @@ import {
 	spectrumBinAt,
 	spectrumCsv,
 } from "./spectrum-report.ts";
+import { spectrumZoom } from "./spectrum-zoom.ts";
 import { quantity } from "./units.ts";
 import { waterfall, waterfallSizes } from "./waterfall.ts";
 
@@ -53,6 +54,7 @@ function drawSpectrum(
 	canvas: HTMLCanvasElement,
 	result: Spectrum,
 	color: string,
+	view: { first: number; span: number },
 ) {
 	const width = canvas.clientWidth;
 	const height = canvas.clientHeight;
@@ -80,9 +82,15 @@ function drawSpectrum(
 	const y = (volts: number) =>
 		bottom -
 		Math.max(0, Math.min(1, (dbv(volts) - dbCeiling + 80) / 80)) * plotHeight;
-	const last = result.volts.length - 1;
-	const nyquistHz = result.binHz * last;
+	const { first, span } = view;
 	const xTicks = width >= 480 ? 4 : 2;
+	const firstHz = first * result.binHz;
+	const tickHz = (span * result.binHz) / xTicks;
+	// A zoomed axis needs more digits to tell neighbouring ticks apart.
+	const digits = Math.max(
+		4,
+		Math.ceil(Math.log10(firstHz / tickHz + xTicks)) + 2,
+	);
 
 	ctx.font = `11px ${style.getPropertyValue("--mono")}`;
 	ctx.lineWidth = 1;
@@ -103,21 +111,21 @@ function drawSpectrum(
 		ctx.moveTo(tick, top);
 		ctx.lineTo(tick, bottom);
 		ctx.textAlign = i === 0 ? "left" : i === xTicks ? "right" : "center";
-		ctx.fillText(hz((nyquistHz * i) / xTicks), tick, bottom + 7);
+		ctx.fillText(hz(firstHz + tickHz * i, digits), tick, bottom + 7);
 	}
 	ctx.stroke();
 
 	ctx.strokeStyle = trace;
 	ctx.beginPath();
-	if (last <= plotWidth) {
-		ctx.moveTo(left, y(result.volts[0]));
-		for (let i = 1; i <= last; ++i)
-			ctx.lineTo(left + (plotWidth * i) / last, y(result.volts[i]));
+	if (span <= plotWidth) {
+		ctx.moveTo(left, y(result.volts[first]));
+		for (let i = 1; i <= span; ++i)
+			ctx.lineTo(left + (plotWidth * i) / span, y(result.volts[first + i]));
 	} else {
 		// Envelopes retain narrow peaks even when several FFT bins share a pixel.
 		for (let px = 0; px < plotWidth; ++px) {
-			const start = Math.floor((px * (last + 1)) / plotWidth);
-			const end = Math.floor(((px + 1) * (last + 1)) / plotWidth);
+			const start = first + Math.floor((px * (span + 1)) / plotWidth);
+			const end = first + Math.floor(((px + 1) * (span + 1)) / plotWidth);
 			let lo = Infinity;
 			let hi = 0;
 			for (let i = start; i < end; ++i) {
@@ -130,15 +138,11 @@ function drawSpectrum(
 		}
 	}
 	ctx.stroke();
+	const peak = (result.peak.hz / result.binHz - first) / span;
+	if (peak < 0 || peak > 1) return;
 	ctx.fillStyle = trace;
 	ctx.beginPath();
-	ctx.arc(
-		left + (plotWidth * result.peak.hz) / nyquistHz,
-		y(result.peak.volts),
-		3,
-		0,
-		2 * Math.PI,
-	);
+	ctx.arc(left + plotWidth * peak, y(result.peak.volts), 3, 0, 2 * Math.PI);
 	ctx.fill();
 }
 
@@ -239,8 +243,13 @@ export function createAnalysis(
  				<label class="signal-field">Marker<select><option value="0">M1</option><option value="1">M2</option></select></label>
  				<label class="signal-field">Target (Hz)<input type="number" min="0" step="any" placeholder="Unset"></label>
  				<button type="button" class="signal-action">Clear markers</button>
+				<div class="signal-zoom" role="group" aria-label="Frequency zoom">
+					<button type="button" class="signal-action" aria-label="Zoom out">−</button>
+					<button type="button" class="signal-action" aria-label="Zoom in">+</button>
+					<button type="button" class="signal-action">Full span</button>
+				</div>
  			</div>
- 			<p class="signal-inspection-summary">Click the plot or enter a frequency to read the nearest bin. ↑/↓ step by one bin.</p>
+ 			<p class="signal-inspection-summary">Click the plot or enter a frequency to read the nearest bin. ↑/↓ step by one bin. Scroll or pinch to zoom the frequency axis; drag to pan.</p>
 			<dl class="signal-readouts signal-frequency-readings" aria-label="Marker readings" tabindex="0">
 				<div><dt>M1 frequency</dt><dd></dd></div>
 				<div><dt>M1 amplitude</dt><dd></dd></div>
@@ -608,7 +617,12 @@ export function createAnalysis(
 	const frequency = element(".signal-frequency");
 	const markerKey = element<HTMLSelectElement>(".signal-frequency select");
 	const markerHz = element<HTMLInputElement>(".signal-frequency input");
-	const clearMarkers = element<HTMLButtonElement>(".signal-frequency button");
+	const clearMarkers = element<HTMLButtonElement>(
+		".signal-frequency > .signal-fields > button",
+	);
+	const [zoomOut, zoomIn, fullSpan] = root.querySelectorAll<HTMLButtonElement>(
+		".signal-zoom button",
+	);
 	const markerReadings = readoutValues(element(".signal-frequency-readings"));
 	const bandPower = element(".signal-band-power dl");
 	const setBandPower = readoutValues(bandPower);
@@ -669,8 +683,14 @@ export function createAnalysis(
 	let rows: TimelineRow[] = [];
 	let labels: string[] | undefined;
 
+	const axis = spectrumZoom(canvas, {
+		active: () => !!chart?.peak && !guides.hidden,
+		area: () => guides.getBoundingClientRect(),
+		changed: showView,
+	});
 	const repaint = () => {
-		if (chart?.peak && !plot.hidden) drawSpectrum(canvas, chart, color);
+		if (chart?.peak && !plot.hidden)
+			drawSpectrum(canvas, chart, color, axis.view);
 	};
 	const observer = new ResizeObserver(repaint);
 	observer.observe(canvas);
@@ -678,6 +698,32 @@ export function createAnalysis(
 	const activeMarker = () => (markerKey.value === "1" ? 1 : 0);
 	const nyquistHz = (result: Spectrum) =>
 		result.binHz * (result.volts.length - 1);
+	function placeGuides() {
+		if (!chart) return;
+		for (const i of [0, 1]) {
+			const guide = guides.children[i] as HTMLElement;
+			const bin = spectrumBinAt(chart, markers[i]);
+			const at = bin
+				? (bin.hz / chart.binHz - axis.view.first) / axis.view.span
+				: -1;
+			guide.hidden = at < 0 || at > 1;
+			guide.style.left = `${100 * at}%`;
+		}
+	}
+	function showView() {
+		placeGuides();
+		zoomOut.disabled = fullSpan.disabled = axis.full();
+		zoomIn.disabled = axis.closest();
+		repaint();
+	}
+	/** The bin the zoom buttons centre on: the active marker, or the peak while that marker is unset. */
+	function zoomAnchor() {
+		const hz = markers[activeMarker()] ?? chart?.peak?.hz;
+		return chart && hz !== undefined ? hz / chart.binHz : undefined;
+	}
+	zoomOut.onclick = () => axis.zoom(2, zoomAnchor());
+	zoomIn.onclick = () => axis.zoom(0.5, zoomAnchor());
+	fullSpan.onclick = axis.reset;
 	function syncMarkerInput() {
 		markerHz.value = String(markers[activeMarker()] ?? "");
 	}
@@ -696,11 +742,9 @@ export function createAnalysis(
 		const second = spectrumBinAt(chart, markers[1]);
 		const { unit } = fftGate;
 		const values: string[] = [];
+		placeGuides();
 		for (const [i, bin] of [first, second].entries()) {
-			const guide = guides.children[i] as HTMLElement;
-			guide.hidden = !bin;
 			if (bin) {
-				guide.style.left = `${(100 * bin.hz) / max}%`;
 				values.push(
 					displayHz(bin.hz),
 					bin.hz ? `${quantity(bin.amplitude, unit)} peak` : "DC removed",
@@ -782,6 +826,8 @@ export function createAnalysis(
 	}
 	function setMarker(value: number | undefined) {
 		markers[activeMarker()] = value;
+		const bin = chart && spectrumBinAt(chart, value);
+		if (chart && bin) axis.reveal(bin.hz / chart.binHz);
 		refreshMarkers(true);
 	}
 	markerKey.onchange = syncMarkerInput;
@@ -807,7 +853,7 @@ export function createAnalysis(
 		refreshMarkers(true);
 	};
 	canvas.onclick = (event) => {
-		if (!chart?.peak || guides.hidden) return;
+		if (!chart?.peak || guides.hidden || axis.panned()) return;
 		const { left, right, top, bottom, width } = guides.getBoundingClientRect();
 		if (
 			event.clientX < left ||
@@ -816,9 +862,10 @@ export function createAnalysis(
 			event.clientY > bottom
 		)
 			return;
+		const { first, span } = axis.view;
 		const bin = spectrumBinAt(
 			chart,
-			((event.clientX - left) / width) * nyquistHz(chart),
+			(first + ((event.clientX - left) / width) * span) * chart.binHz,
 		);
 		if (bin) setMarker(bin.hz);
 	};
@@ -1222,7 +1269,17 @@ export function createAnalysis(
 				fftGate.gate === gate
 			)
 				return;
-			if (!sameFft) chart = signal && spectrum(signal, from, to, us, window);
+			if (!sameFft) {
+				const previous = chart;
+				chart = signal && spectrum(signal, from, to, us, window);
+				// Zoom survives new frames on the same bin grid, so a live spectrum stays where it was put.
+				if (
+					chart &&
+					(chart.binHz !== previous?.binHz ||
+						chart.volts.length !== previous.volts.length)
+				)
+					axis.fit(chart.volts.length - 1);
+			}
 			fftSignal = signal;
 			fftGate = { channel, unit, window, gate, start: from, end: to, us };
 			canvas.setAttribute(
@@ -1253,7 +1310,7 @@ export function createAnalysis(
 			color = channel === "CH4" ? "--c4" : "--c3";
 			refreshMarkers();
 			renderHarmonics();
-			repaint();
+			showView();
 			return;
 		}
 
