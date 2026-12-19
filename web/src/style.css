@@ -24,6 +24,19 @@
 body {
 	margin: 0;
 }
+/* Type scale: 11 meta, 13 body and data, 14 emphasis, 18 title. */
+:where(h2) {
+	font-size: 18px;
+}
+:where(h3) {
+	font-size: 14px;
+}
+:where(h4) {
+	font-size: 13px;
+}
+:where(small) {
+	font-size: 11px;
+}
 header,
 nav,
 header strong,
@@ -100,7 +113,7 @@ button[aria-pressed="true"] kbd {
 	border-bottom: 1px solid var(--edge);
 	background: var(--panel);
 	color: var(--note);
-	font: 12px / 1.45 var(--mono);
+	font: 13px / 1.45 var(--mono);
 	z-index: 20;
 }
 #output-stop {
@@ -131,7 +144,7 @@ button[aria-pressed="true"] kbd {
 	letter-spacing: 1px;
 }
 #name {
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -149,7 +162,7 @@ output,
 .title span,
 .overview span,
 footer {
-	font: 12px var(--mono);
+	font: 11px var(--mono);
 	color: var(--muted);
 }
 .work {
@@ -225,7 +238,7 @@ aside .title {
 	gap: 6px 16px;
 	border-bottom: 1px solid var(--edge);
 	padding: 4px 18px;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 :where(#levels) input {
 	width: 13ch;
@@ -299,7 +312,7 @@ main:not(.selected) .boundaries,
 #pair:not([hidden]) {
 	display: flex;
 	gap: 10px;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 :where(#pair) select {
 	max-width: 11ch;
@@ -308,7 +321,7 @@ main:not(.selected) .boundaries,
 #capture-quality {
 	padding: 0 16px;
 	border-bottom: 1px solid var(--edge);
-	font-size: 12px;
+	font-size: 13px;
 	max-height: 14rem;
 	overflow: auto;
 	flex: none;
@@ -352,7 +365,7 @@ main:not(.selected) .boundaries,
 table {
 	width: 100%;
 	border-collapse: collapse;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 	text-align: right;
 	font-variant-numeric: tabular-nums;
 }
@@ -363,7 +376,7 @@ th {
 }
 th {
 	font:
-		12px "Geist Variable",
+		11px "Geist Variable",
 		sans-serif;
 	color: var(--muted);
 }
@@ -424,7 +437,7 @@ body:not([data-mode="compare"]) #baseline {
 .base-controls {
 	flex-wrap: wrap;
 	gap: 4px 14px;
-	font-size: 12px;
+	font-size: 11px;
 }
 .base-controls label {
 	flex-direction: row;
@@ -436,7 +449,7 @@ body:not([data-mode="compare"]) #baseline {
 	border-radius: 4px;
 	color: inherit;
 	padding: 5px;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 	width: 8ch;
 	min-width: 68px;
 }
@@ -482,7 +495,7 @@ body:not([data-mode="compare"]) #baseline {
 }
 #base-find {
 	padding: 4px 8px;
-	font-size: 12px;
+	font-size: 13px;
 }
 #phase[data-recorded] {
 	touch-action: none;
@@ -532,7 +545,7 @@ body[data-mode="compare"] .xy {
 }
 header small {
 	color: var(--muted);
-	font: 12px var(--mono);
+	font: 11px var(--mono);
 }
 .actions,
 .history {
@@ -583,7 +596,7 @@ header small {
 	padding: 8px 18px;
 	border-bottom: 1px solid var(--edge);
 	background: var(--panel);
-	font-size: 12px;
+	font-size: 13px;
 }
 #lesson-hint {
 	flex-basis: 100%;
@@ -640,7 +653,7 @@ header small {
 	gap: 12px;
 	padding: 4px 18px;
 	color: var(--note);
-	font-size: 12px;
+	font-size: 13px;
 	border-bottom: 1px solid var(--edge);
 }
 #previous-frame #review-frame:disabled {
@@ -700,7 +713,7 @@ body[data-mode="generator"]
 }
 :where(.generator-heading) h2 {
 	margin: 0;
-	font-size: 21px;
+	font-size: 18px;
 	letter-spacing: -0.02em;
 }
 .generator-heading button {
@@ -712,7 +725,7 @@ body[data-mode="generator"]
 	user-select: none;
 }
 :where(#generator-panel[data-surface="remote"] .generator-heading) h2 {
-	font-size: 16px;
+	font-size: 14px;
 }
 .generator-output {
 	margin-top: 8px;
@@ -721,7 +734,7 @@ body[data-mode="generator"]
 }
 #generator-state {
 	color: var(--muted);
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 #generator-stop {
 	border: 1px solid var(--edge);
@@ -751,19 +764,20 @@ body[data-mode="generator"]
 	border-radius: 5px;
 	margin: 6px 0;
 }
-.wave-caption span,
-:where(#generator-form) p {
+.wave-caption span {
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 }
 :where(#generator-form) p {
 	margin: 8px 0;
+	color: var(--muted);
+	font-size: 13px;
 	line-height: 1.45;
 }
 #wave-summary {
 	display: block;
 	color: var(--good);
-	font: 12px / 1.45 var(--mono);
+	font: 13px / 1.45 var(--mono);
 }
 #wave-summary[data-error] {
 	color: #ff9288;
@@ -791,6 +805,7 @@ body[data-mode="generator"]
 .preset-row :is(input, select) {
 	flex: 1 1 124px;
 	min-width: 0;
+	font: 13px var(--mono);
 	background: var(--base);
 	color: inherit;
 	border: 1px solid var(--edge);
@@ -812,7 +827,7 @@ body[data-mode="generator"]
 	gap: 4px;
 	align-content: start;
 	min-width: 0;
-	font-size: 12px;
+	font-size: 11px;
 }
 .generator-frequency,
 #voltage-limits,
@@ -855,7 +870,7 @@ body[data-mode="generator"]
 	display: flex;
 	align-items: start;
 	gap: 8px;
-	font-size: 12px;
+	font-size: 13px;
 	line-height: 1.45;
 }
 :where(.wiring) input {
@@ -899,7 +914,7 @@ body[data-mode="generator"]
 	gap: 4px 12px;
 	padding: 4px 18px;
 	border-bottom: 1px solid var(--edge);
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 #comparison button::before {
 	content: "";
@@ -959,7 +974,7 @@ dialog p,
 	padding: 10px 16px;
 }
 :where(#welcome) h2 {
-	font-size: 16px;
+	font-size: 14px;
 	margin: 22px 0 0;
 }
 .welcome-examples {
@@ -970,7 +985,7 @@ dialog p,
 }
 #prev,
 #next {
-	font-size: 20px;
+	font-size: 18px;
 	padding: 0 10px;
 }
 #play,
@@ -981,7 +996,7 @@ dialog p,
 	width: 122px;
 	background: var(--panel);
 	color: var(--muted);
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 	border: 1px solid var(--edge);
 	border-radius: 4px;
 	padding: 4px;
@@ -1027,7 +1042,7 @@ dialog p,
 	color: var(--muted);
 }
 #capacity {
-	font: 12px var(--mono);
+	font: 11px var(--mono);
 	color: var(--good);
 }
 #record-disk:enabled {
@@ -1059,7 +1074,7 @@ body[data-mode="analysis"] .work {
 #edge-info {
 	border-bottom: 1px solid var(--edge);
 	padding: 6px 12px 8px;
-	font-size: 12px;
+	font-size: 11px;
 	line-height: 1.45;
 }
 #edge-info > div {
@@ -1133,7 +1148,7 @@ dialog {
 }
 #envelope-editor table {
 	width: 100%;
-	font-size: 12px;
+	font-size: 13px;
 	text-align: left;
 }
 #envelope-editor th {
@@ -1193,7 +1208,7 @@ dialog :is(#level, #alternate-level),
 }
 .settings-grid label,
 .settings-grid strong {
-	font-size: 12px;
+	font-size: 11px;
 }
 .settings-grid label {
 	display: flex;
@@ -1207,7 +1222,7 @@ dialog :is(#level, #alternate-level),
 	padding-top: 16px;
 }
 .timing label {
-	font-size: 12px;
+	font-size: 11px;
 }
 .timing select,
 .timing input {
@@ -1277,7 +1292,7 @@ dialog :is(#level, #alternate-level),
 #calibration-options label {
 	display: grid;
 	gap: 4px;
-	font-size: 12px;
+	font-size: 11px;
 }
 #calibration-options :is(input, select) {
 	min-width: 0;
@@ -1406,7 +1421,7 @@ dialog :is(#level, #alternate-level),
 #changes {
 	white-space: pre-line;
 	min-height: 2lh;
-	font: 12px / 1.6 var(--mono);
+	font: 13px / 1.6 var(--mono);
 	color: var(--note);
 	margin-bottom: 12px;
 }
@@ -1429,7 +1444,7 @@ dialog :is(#level, #alternate-level),
 	.settings-grid select {
 		min-width: 0;
 		padding: 8px 2px;
-		font-size: 12px;
+		font-size: 13px;
 	}
 	.history output {
 		min-width: 55px;

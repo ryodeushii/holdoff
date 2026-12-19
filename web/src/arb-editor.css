@@ -5,7 +5,7 @@
 	padding-top: 12px;
 	margin-top: 12px;
 	border-top: 1px solid var(--edge);
-	font-size: 12px;
+	font-size: 13px;
 }
 
 .arb-editor h3 {
@@ -77,7 +77,7 @@
 
 .arb-stats dd {
 	margin: 3px 0 0;
-	font: 12px / 1.45 var(--mono);
+	font: 13px / 1.45 var(--mono);
 	overflow-wrap: anywhere;
 }
 

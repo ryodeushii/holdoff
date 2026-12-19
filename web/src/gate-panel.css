@@ -15,7 +15,7 @@
 .gate-frame-stats dd,
 .gate-cycles button,
 .gate-detail :where(.lab-toolbar) span {
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 	font-variant-numeric: tabular-nums;
 }
 .gate-list small {

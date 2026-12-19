@@ -6,7 +6,7 @@
 }
 .math-completions button,
 .math-preview p {
-	font: 12px / 1.45 var(--mono);
+	font: 13px / 1.45 var(--mono);
 }
 .math-help,
 .math-status,
@@ -65,7 +65,7 @@
 	border: 1px solid var(--edge);
 	padding: 5px;
 	border-radius: 4px;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 .math-slots button[aria-pressed="true"] {
 	border-color: currentColor;
@@ -151,7 +151,7 @@
 	color: #ff9a89;
 }
 .math-help {
-	font-size: 12px;
+	font-size: 11px;
 }
 .math-preview {
 	display: grid;
@@ -171,7 +171,7 @@
 }
 .math-unit,
 .math-help code {
-	font: 12px / 1.45 var(--mono);
+	font: 11px / 1.45 var(--mono);
 }
 .math-preview canvas {
 	width: 100%;

@@ -40,7 +40,7 @@
 	display: grid;
 	gap: 5px;
 	min-inline-size: 0;
-	font-size: 12px;
+	font-size: 11px;
 }
 
 .recording-destination select {
@@ -62,7 +62,7 @@
 #recording-availability {
 	margin-block: 4px;
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 }
 
 :is(

@@ -24,7 +24,7 @@
 .sweep-settings legend {
 	padding: 0 0 6px;
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 }
 .sweep-fields:not([hidden]) {
 	display: grid;
@@ -37,7 +37,7 @@
 	align-content: start;
 	gap: 4px;
 	min-width: 0;
-	font-size: 12px;
+	font-size: 11px;
 }
 .sweep-fields :is(input, select),
 #sweep-trial {
@@ -120,7 +120,7 @@
 	margin-top: 6px;
 }
 .sweep-chart strong {
-	font-size: 12px;
+	font-size: 13px;
 }
 #sweep-warning strong:first-child {
 	color: var(--note);
@@ -160,11 +160,11 @@
 }
 .response-cursors output,
 #response-delta {
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 .response-controls select {
 	max-width: 100%;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 @media (max-width: 600px) {
 	.response-cursors {
@@ -240,7 +240,7 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
 	max-width: 30rem;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 	font-variant-numeric: tabular-nums;
 }
 #sweep-trial-stats > * {
@@ -269,7 +269,7 @@
 	width: 13rem;
 }
 #sweep-trial-count {
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 	color: var(--muted);
 }
 .sweep-evidence h3 {
@@ -298,7 +298,7 @@
 	display: flex;
 	align-items: center;
 	gap: 5px;
-	font-size: 12px;
+	font-size: 11px;
 }
 .sweep-evidence-inputs {
 	display: flex;

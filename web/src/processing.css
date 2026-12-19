@@ -56,7 +56,7 @@
 .processing-editor p {
 	margin: 5px 0 0;
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 	line-height: 1.45;
 }
 .processing-editor .processing-status {

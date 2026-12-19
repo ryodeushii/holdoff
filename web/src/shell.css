@@ -60,7 +60,7 @@ main:not([hidden]) {
 	flex: none;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 8px;
+	gap: 4px 6px;
 	min-height: 40px;
 	padding: 4px 12px;
 	border-bottom: 1px solid var(--edge);
@@ -74,7 +74,7 @@ main:not([hidden]) {
 #channels {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 4px 6px;
+	gap: 4px;
 }
 .chip {
 	display: flex;
@@ -83,7 +83,7 @@ main:not([hidden]) {
 	border: 1px solid var(--edge);
 	border-radius: 6px;
 	background: var(--panel);
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 .chip > span {
 	align-self: center;
@@ -92,7 +92,7 @@ main:not([hidden]) {
 }
 .chip :is(button, select, input) {
 	min-height: 0;
-	padding: 0 7px;
+	padding: 0 6px;
 	border: 0;
 	border-radius: 5px;
 	background: none;
@@ -135,7 +135,7 @@ main:not([hidden]) {
 #timebase :is(#time-less, #time-more),
 #strip-edge {
 	min-width: 26px;
-	font-size: 15px;
+	font-size: 14px;
 }
 #strip-time {
 	width: calc(10ch + 16px);
@@ -147,7 +147,7 @@ main:not([hidden]) {
 	color: var(--muted);
 }
 #strip-level {
-	width: 9ch;
+	width: 8ch;
 	text-align: right;
 }
 #setup,
@@ -231,7 +231,7 @@ main:not([hidden]) {
 	border-radius: 5px;
 	background: var(--base);
 	color: inherit;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 .menu input[type="number"] {
 	width: 9ch;
@@ -361,8 +361,8 @@ main:has(#record[hidden]) #dock[data-pane="readings"] {
 	border-bottom: 1px solid var(--edge);
 }
 .dock-tabs button {
-	padding: 5px 6px;
-	font-size: 12px;
+	padding: 5px;
+	font-size: 13px;
 }
 #dock-close {
 	display: none;
@@ -411,7 +411,7 @@ footer {
 	padding: 4px 12px;
 	border-top: 1px solid var(--edge);
 	font:
-		12px "Geist Variable",
+		11px "Geist Variable",
 		sans-serif;
 }
 #status {
@@ -419,7 +419,8 @@ footer {
 	color: #c5bfb5;
 }
 #info {
-	flex: 0 1 34ch;
+	flex: 0 1 auto;
+	max-width: 44%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -459,12 +460,8 @@ footer {
 		width: min(46vw, var(--panel-width, 300px));
 	}
 }
-@media (max-width: 1599px) {
-	footer .shortcuts {
-		display: none;
-	}
-}
 @media (max-width: 1279px) {
+	footer .shortcuts,
 	header small,
 	#strip-depth {
 		display: none;
@@ -577,7 +574,7 @@ footer {
 		font-size: 11px;
 	}
 	#info {
-		flex-basis: 100%;
+		max-width: 100%;
 	}
 }
 @media (pointer: coarse) {

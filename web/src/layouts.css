@@ -78,7 +78,7 @@
 }
 #layouts .layout-channels label {
 	grid-template-columns: auto minmax(0, 1fr);
-	font: 12px var(--mono);
+	font: 11px var(--mono);
 }
 .layout-metrics {
 	grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -103,7 +103,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px 18px;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 	padding: 6px 18px;
 	border-bottom: 1px solid var(--edge);
 }

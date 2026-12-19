@@ -16,7 +16,7 @@
 	color: var(--note);
 }
 .inspection output {
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 .inspection input[type="number"] {
 	width: 8ch;
@@ -67,7 +67,7 @@
 }
 .measurement-lab figure div {
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 }
 .measurement-lab .lab-readings div {
 	position: relative;
@@ -85,7 +85,7 @@
 }
 .lab-readings dd small {
 	color: var(--muted);
-	font-size: 10px;
+	font-size: 11px;
 }
 .measurement-lab [data-lab="quality-state"] {
 	overflow-wrap: anywhere;
@@ -152,12 +152,12 @@
 .measurement-lab dt,
 .measurement-lab .lab-note {
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 	line-height: 1.45;
 }
 .measurement-lab dd {
 	margin: 2px 0 0;
-	font-size: 12px;
+	font-size: 13px;
 }
 .measurement-lab details {
 	padding: 4px 0;
@@ -223,7 +223,7 @@
 }
 .measurement-lab svg text {
 	fill: var(--muted);
-	font: 10px var(--mono);
+	font: 11px var(--mono);
 }
 .measurement-lab .lab-axis {
 	fill: none;
@@ -265,7 +265,7 @@
 	width: 100%;
 	table-layout: fixed;
 	border-collapse: collapse;
-	font-size: 12px;
+	font-size: 13px;
 }
 .measurement-lab .lab-evidence :is(th, td) {
 	white-space: normal;

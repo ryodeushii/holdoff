@@ -61,7 +61,7 @@
 	flex-wrap: wrap;
 }
 #zero-board {
-	font: 12px / 1.5 var(--mono);
+	font: 13px / 1.5 var(--mono);
 }
 #zero-board:empty,
 #zero-stop:disabled,

@@ -73,7 +73,7 @@
 	padding: 2px 6px;
 	background: var(--base);
 	color: #eeeae2;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 
 .signal-field input {
@@ -91,7 +91,7 @@
 }
 
 .spi-guide {
-	font-size: 12px;
+	font-size: 13px;
 	line-height: 1.45;
 	color: var(--muted);
 }
@@ -320,7 +320,7 @@
 
 .signal-readouts dd {
 	margin: 0;
-	font: 12px / 1.35 var(--mono);
+	font: 13px / 1.35 var(--mono);
 	font-variant-numeric: tabular-nums;
 	overflow-wrap: anywhere;
 }
@@ -370,7 +370,7 @@
 
 .signal-harmonics summary {
 	width: fit-content;
-	font: 600 12px / 1.4 var(--mono);
+	font: 600 13px / 1.4 var(--mono);
 	cursor: pointer;
 }
 
@@ -407,7 +407,7 @@
 
 .signal-inspection h3 {
 	margin: 0;
-	font: 600 12px / 1.4 var(--mono);
+	font: 600 13px / 1.4 var(--mono);
 }
 
 .signal-inspection-scroll {

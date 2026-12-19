@@ -23,7 +23,7 @@
 .event-timeline-meta,
 .event-timeline-results {
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 }
 .event-timeline-summary,
 .event-timeline-range {
@@ -86,7 +86,7 @@
 }
 .event-timeline-range {
 	color: var(--muted);
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 .event-timeline-detail {
 	white-space: pre-wrap;
@@ -95,7 +95,7 @@
 	justify-self: end;
 }
 .event-timeline-jump-status {
-	font-size: 12px;
+	font-size: 11px;
 	color: var(--good);
 }
 @media (max-width: 580px) {

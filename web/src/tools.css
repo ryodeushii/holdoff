@@ -29,7 +29,7 @@
 }
 .event-actions small {
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 }
 #event-result {
 	color: var(--good);

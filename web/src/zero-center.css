@@ -7,7 +7,7 @@
 	display: none;
 }
 #zero-status {
-	font: 12px / 1.5 var(--mono);
+	font: 13px / 1.5 var(--mono);
 	color: var(--good);
 }
 #endpoint-center summary,
@@ -28,7 +28,7 @@
 }
 #endpoint-status,
 #endpoint-results {
-	font: 12px / 1.5 var(--mono);
+	font: 13px / 1.5 var(--mono);
 }
 #endpoint-results {
 	max-height: 28vh;
@@ -39,7 +39,7 @@
 	max-height: 34vh;
 }
 #zero-results table {
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 	font-variant-numeric: tabular-nums;
 	width: 100%;
 	white-space: nowrap;

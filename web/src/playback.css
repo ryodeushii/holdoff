@@ -22,7 +22,7 @@
 
 .playback-jump label {
 	color: var(--muted);
-	font-size: 12px;
+	font-size: 11px;
 }
 
 #playback-frame {
@@ -32,7 +32,7 @@
 	border-radius: 4px;
 	padding: 4px;
 	color: inherit;
-	font: 12px var(--mono);
+	font: 13px var(--mono);
 }
 
 #record .history :is(#position, #stamp, #usage) {
