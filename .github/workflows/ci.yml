@@ -1,5 +1,5 @@
 name: CI
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 concurrency:
@@ -43,14 +43,14 @@ jobs:
         env:
           VITE_HOSTED: "1"
       - run: pnpm test
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: web/dist
   # Publishes the app that passed both jobs. GitHub Pages must use "GitHub Actions"
   # as its source; while the repository is private this job is skipped.
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
     needs: [check, web]
     runs-on: ubuntu-latest
     permissions:
