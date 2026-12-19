@@ -175,15 +175,15 @@ const analysisTargets: Record<string, string> = {
 	".signal-acquisition":
 		"Bin spacing is the distance between displayed bins; 1/T reflects the actual capture duration. A longer gate separates nearby frequencies better than a finer bin grid alone.",
 	"canvas.signal-spectrum":
-		"In FFT, the vertical axis shows peak amplitude in decibels relative to one trace unit; click a bin to place the active marker. Scroll or pinch to zoom the frequency axis and drag to pan. In Waterfall, read time left to right and frequency bottom to top.",
+		"In FFT, the vertical axis shows peak amplitude in decibels relative to one trace unit; click a bin to place the active marker. In Waterfall, read time left to right and frequency bottom to top. In both, scroll or pinch to zoom the frequency axis and drag to pan. With the plot focused, + and − zoom, the arrow keys pan and 0 shows the full span.",
 	".signal-spectrum-diagnostics":
 		"Compares RMS inside the strongest peak's main lobe with RMS outside it. The outside reading includes distortion and leakage, not just noise.",
 	"[data-noise-histogram]":
-		"The bars count finite samples by trace amplitude. Missing samples do not enter any bin. DC mean and RMS use the same samples.",
+		"The bars count finite samples by trace amplitude. Missing samples do not enter any bin. DC mean and RMS use the same samples. Scroll or pinch to zoom the amplitude axis and drag to pan; the count axis follows the bins in view. With the plot focused, + and − zoom, Left and Right pan and 0 shows every bin.",
 	"[data-noise-psd]":
-		"One-sided power spectral density from a Hann FFT. The vertical scale shows decibels relative to one trace unit squared per hertz. The plot excludes DC.",
+		"One-sided power spectral density from a Hann FFT. The vertical scale shows decibels relative to one trace unit squared per hertz and follows the strongest bin in view. The plot excludes DC. Scroll or pinch to zoom the frequency axis and drag to pan. With the plot focused, + and − zoom, Left and Right pan and 0 shows the full band.",
 	"[data-psd-range] select":
-		"View the full sample band or zoom to 0–500 Hz. This does not change the estimates or the CSV.",
+		"View the full sample band or jump to 0–500 Hz. Custom shows after you zoom the plot yourself. This does not change the estimates or the CSV.",
 	"[data-noise-export]":
 		"Export the full one-sided FFT with peak amplitude, power and amplitude density, and the intervals requested and used.",
 	".signal-noise-method > summary":

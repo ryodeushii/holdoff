@@ -1,4 +1,5 @@
 import "./analysis.css";
+import { axisZoom, tickDigits } from "./axis-zoom.ts";
 import { decodedCsv, overlapsRegion } from "./decode.ts";
 import { decodeChannel } from "./decode-channel.ts";
 import { type TimelineRow, timeline, timelineCsv } from "./decode-timeline.ts";
@@ -25,9 +26,8 @@ import {
 	spectrumBinAt,
 	spectrumCsv,
 } from "./spectrum-report.ts";
-import { spectrumZoom } from "./spectrum-zoom.ts";
 import { quantity } from "./units.ts";
-import { waterfall, waterfallSizes } from "./waterfall.ts";
+import { type Waterfall, waterfall, waterfallSizes } from "./waterfall.ts";
 
 const MAX_ROWS = 128;
 const FFT_LEFT = 43;
@@ -86,11 +86,7 @@ function drawSpectrum(
 	const xTicks = width >= 480 ? 4 : 2;
 	const firstHz = first * result.binHz;
 	const tickHz = (span * result.binHz) / xTicks;
-	// A zoomed axis needs more digits to tell neighbouring ticks apart.
-	const digits = Math.max(
-		4,
-		Math.ceil(Math.log10(firstHz / tickHz + xTicks)) + 2,
-	);
+	const digits = tickDigits(firstHz, firstHz + tickHz * xTicks, xTicks);
 
 	ctx.font = `11px ${style.getPropertyValue("--mono")}`;
 	ctx.lineWidth = 1;
@@ -233,7 +229,7 @@ export function createAnalysis(
 		</div>
 		<div class="signal-noise-panel" hidden></div>
  		<div class="signal-spectrum-plot" hidden>
- 			<canvas class="signal-spectrum" role="img" aria-label="Signal amplitude in dBV versus frequency"></canvas>
+ 			<canvas class="signal-spectrum" role="img" tabindex="0" aria-label="Signal amplitude in dBV versus frequency"></canvas>
  			<div class="signal-frequency-guides" aria-hidden="true" hidden>
  				<span hidden>M1</span><span hidden>M2</span>
  			</div>
@@ -683,11 +679,34 @@ export function createAnalysis(
 	let rows: TimelineRow[] = [];
 	let labels: string[] | undefined;
 
-	const axis = spectrumZoom(canvas, {
+	const axis = axisZoom(canvas, {
 		active: () => !!chart?.peak && !guides.hidden,
 		area: () => guides.getBoundingClientRect(),
 		changed: showView,
+		focus: zoomAnchor,
 	});
+	let fall: { result: Waterfall; window: FftWindow; us: number } | undefined;
+	const fallAxis = axisZoom(
+		canvas,
+		{
+			active: () => !!fall,
+			area: () => canvas.getBoundingClientRect(),
+			changed: showWaterfall,
+		},
+		{ vertical: true },
+	);
+	function showWaterfall() {
+		if (!fall) return;
+		const { result, window, us } = fall;
+		const { first, span } = fallAxis.view;
+		spectrogram(canvas, result, fallAxis.view);
+		// A zoomed waterfall takes vertical drags to pan; at full span they scroll the panel.
+		canvas.classList.toggle("signal-spectrum-zoomed", !fallAxis.full());
+		const digits = tickDigits(first, first + span, 1);
+		status(
+			`${fftWindows[window]} · ${result.valid}/${result.slices.length} slices → ${time(result.start * us)}–${time(result.end * us)} · ↑ ${hz(first * result.binHz, digits)}–${hz((first + span) * result.binHz, digits)} · −80 to 0 dB relative to peak · gaps blank · scroll or pinch to zoom frequency`,
+		);
+	}
 	const repaint = () => {
 		if (chart?.peak && !plot.hidden)
 			drawSpectrum(canvas, chart, color, axis.view);
@@ -716,13 +735,13 @@ export function createAnalysis(
 		zoomIn.disabled = axis.closest();
 		repaint();
 	}
-	/** The bin the zoom buttons centre on: the active marker, or the peak while that marker is unset. */
+	/** The bin the zoom buttons and keys centre on: the active marker, or the peak while that marker is unset. */
 	function zoomAnchor() {
 		const hz = markers[activeMarker()] ?? chart?.peak?.hz;
 		return chart && hz !== undefined ? hz / chart.binHz : undefined;
 	}
-	zoomOut.onclick = () => axis.zoom(2, zoomAnchor());
-	zoomIn.onclick = () => axis.zoom(0.5, zoomAnchor());
+	zoomOut.onclick = () => axis.zoom(2);
+	zoomIn.onclick = () => axis.zoom(0.5);
 	fullSpan.onclick = axis.reset;
 	function syncMarkerInput() {
 		markerHz.value = String(markers[activeMarker()] ?? "");
@@ -1181,6 +1200,10 @@ export function createAnalysis(
 		const { data, labels, us, start, end } = frame;
 		summary.classList.toggle("signal-fft-summary", kind === "fft" || noiseView);
 		if (!noiseView) noisePanel.clear();
+		if (!waterfallMode) {
+			fall = undefined;
+			canvas.classList.remove("signal-spectrum-zoomed");
+		}
 		if (kind !== "fft") {
 			chart = fftGate = fftSignal = undefined;
 			plot.hidden =
@@ -1236,6 +1259,7 @@ export function createAnalysis(
 					"Time slices from left to right, frequency increasing upwards",
 				);
 				if (!result?.peakVolts) {
+					fall = undefined;
 					status(
 						"Waterfall",
 						!signal
@@ -1244,10 +1268,14 @@ export function createAnalysis(
 					);
 					return;
 				}
-				spectrogram(canvas, result);
-				status(
-					`${fftWindows[window]} · ${result.valid}/${result.slices.length} slices → ${time(start * us)}–${time(end * us)} · ↑ 0–${hz(5e5 / us)} · −80 to 0 dB relative to peak · gaps blank`,
-				);
+				// Zoom survives new frames with the same slice size and sample rate.
+				if (
+					result.size !== fall?.result.size ||
+					result.binHz !== fall.result.binHz
+				)
+					fallAxis.fit(result.size / 2);
+				fall = { result, window, us };
+				showWaterfall();
 				return;
 			}
 			const channel = source.value;

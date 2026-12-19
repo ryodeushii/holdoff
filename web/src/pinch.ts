@@ -1,6 +1,6 @@
-/** Two fingers on the plot: `middle` is their midpoint as a fraction of the plot width, `distance` their separation in pixels. */
+/** Two fingers on the plot: `middle` is their midpoint as a fraction along the zoomed axis, `distance` their separation in pixels. */
 type Fingers = { middle: number; distance: number };
-/** A plot's time range in samples, with the limits a zoom has to respect. */
+/** The range a plot axis shows, with the limits a zoom has to respect. */
 export type Range = {
 	first: number;
 	span: number;
@@ -9,7 +9,7 @@ export type Range = {
 };
 
 /**
- * Time range after a two-finger gesture. The sample that was under the
+ * Axis range after a two-finger gesture. The point that was under the
  * midpoint stays under it, so spreading zooms and moving both fingers pans.
  */
 export function pinchView(
@@ -34,7 +34,7 @@ export function pinchView(
 }
 
 /**
- * Lets two fingers zoom and pan the time axis of the plot drawn in `target`.
+ * Lets two fingers zoom and pan one axis of the plot drawn in `target`.
  * Register it before the plot's own pointer handlers and have those return
  * while the result reports a pinch, so one finger of the pair cannot also
  * select or drag.
@@ -42,8 +42,8 @@ export function pinchView(
 export function pinchGesture(
 	target: HTMLElement,
 	plot: {
-		/** Left edge and width of the plot area in viewport pixels. */
-		area(): { left: number; width: number };
+		/** Where a viewport point sits along the zoomed axis, as a fraction of the plot. */
+		at(x: number, y: number): number;
 		/** The second finger landed: undo a one-finger gesture and return the range, or nothing when the plot cannot zoom. */
 		begin(): Range | undefined;
 		show(first: number, span: number): void;
@@ -53,9 +53,8 @@ export function pinchGesture(
 	let start: (Range & { from: Fingers }) | undefined;
 	function fingers(): Fingers {
 		const [a, b] = touches.values();
-		const { left, width } = plot.area();
 		return {
-			middle: ((a.x + b.x) / 2 - left) / width,
+			middle: plot.at((a.x + b.x) / 2, (a.y + b.y) / 2),
 			distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
 		};
 	}

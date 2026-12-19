@@ -503,6 +503,13 @@ body:not([data-mode="compare"]) #baseline {
 	touch-action: none;
 	cursor: crosshair;
 }
+#phase[data-zoomed] {
+	touch-action: none;
+}
+/* The plot fills its pane to the window edge, where an outer ring is cut off. */
+#phase:focus-visible {
+	outline-offset: -2px;
+}
 body[data-mode="compare"] .work {
 	grid-template-columns: 55% 45%;
 }

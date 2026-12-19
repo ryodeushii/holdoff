@@ -534,10 +534,7 @@ export function switchPlot(root: HTMLElement) {
 	}
 
 	const pinching = pinchGesture(frame, {
-		area: () => ({
-			left: canvas.getBoundingClientRect().left + left,
-			width: plotWidth(),
-		}),
+		at: (x) => (x - canvas.getBoundingClientRect().left - left) / plotWidth(),
 		begin() {
 			if (!trace || max < 2) return;
 			drag = undefined;

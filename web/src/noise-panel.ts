@@ -1,3 +1,4 @@
+import { axisZoom, tickDigits } from "./axis-zoom.ts";
 import {
 	analyzeNoise,
 	LAST_MAINS_HARMONIC,
@@ -16,12 +17,27 @@ import { quantity } from "./units.ts";
 
 const MAX_TONES = 6;
 const LOW_BAND_HZ = 500;
+const PLOT_LEFT = 52;
+const PLOT_RIGHT = 12;
+const PLOT_TOP = 12;
+const PLOT_BOTTOM = 23;
 
 type Formatters = {
 	number: (value: number, precision?: number) => string;
 	hz: (value: number, precision?: number) => string;
 	time: (us: number) => string;
 };
+
+/** The plot area of a noise chart in viewport pixels. */
+function plotRect(canvas: HTMLCanvasElement) {
+	const { left, top, width, height } = canvas.getBoundingClientRect();
+	return {
+		left: left + PLOT_LEFT,
+		top: top + PLOT_TOP,
+		width: width - PLOT_LEFT - PLOT_RIGHT,
+		height: height - PLOT_TOP - PLOT_BOTTOM,
+	};
+}
 
 function plotArea(canvas: HTMLCanvasElement) {
 	const width = canvas.clientWidth;
@@ -39,10 +55,10 @@ function plotArea(canvas: HTMLCanvasElement) {
 	ctx.font = `11px ${style.getPropertyValue("--mono")}`;
 	ctx.fillStyle = style.getPropertyValue("--muted").trim();
 	ctx.strokeStyle = style.getPropertyValue("--edge").trim();
-	const left = 52;
-	const right = width - 12;
-	const top = 12;
-	const bottom = height - 23;
+	const left = PLOT_LEFT;
+	const right = width - PLOT_RIGHT;
+	const top = PLOT_TOP;
+	const bottom = height - PLOT_BOTTOM;
 	const grid = (
 		yTick: (fraction: number) => string,
 		xTick: (fraction: number) => string,
@@ -101,7 +117,7 @@ export function createNoisePanel(
 	<div class="signal-noise-plots">
 		<figure>
 			<figcaption>Sample histogram <span>Count</span></figcaption>
-			<canvas role="img" data-noise-histogram></canvas>
+			<canvas role="img" tabindex="0" data-noise-histogram></canvas>
 			<dl class="signal-readouts" aria-label="Histogram statistics">
 				<div><dt>Samples</dt><dd></dd></div>
 				<div><dt>Minimum</dt><dd></dd></div>
@@ -113,7 +129,7 @@ export function createNoisePanel(
 		</figure>
 		<figure>
 			<figcaption>Power spectral density <span data-psd-unit></span></figcaption>
-			<canvas role="img" data-noise-psd></canvas>
+			<canvas role="img" tabindex="0" data-noise-psd></canvas>
 			<dl class="signal-readouts" aria-label="Power spectral density settings" hidden>
 				<div><dt>Window</dt><dd>Hann</dd></div>
 				<div><dt>Vertical span</dt><dd>80 dB</dd></div>
@@ -122,7 +138,7 @@ export function createNoisePanel(
 			</dl>
 			<p class="signal-inspection-summary" data-psd-note></p>
 			<div class="signal-fields">
-				<label class="signal-field" data-psd-range>PSD span<select><option value="full">Full band</option><option value="low">0–500 Hz</option></select></label>
+				<label class="signal-field" data-psd-range>PSD span<select><option value="full">Full band</option><option value="low">0–500 Hz</option><option value="custom" disabled>Custom</option></select></label>
 				<button class="signal-action" type="button" data-noise-export>Export spectrum CSV</button>
 			</div>
 		</figure>
@@ -171,6 +187,33 @@ export function createNoisePanel(
 	let gate: SpectrumGate | undefined;
 	let result: NoiseAssessment | undefined;
 	let color = "--c3";
+	// Zoom changes the plots only; statistics, findings and the CSV use every bin.
+	const histogramAxis = axisZoom(histogram, {
+		active: () => !!result?.stats && !histogram.hidden,
+		area: () => plotRect(histogram),
+		changed: drawHistogram,
+	});
+	const psdAxis = axisZoom(psdCanvas, {
+		active: () => !!result?.periodogram && !psdCanvas.hidden,
+		area: () => plotRect(psdCanvas),
+		changed() {
+			span.value = psdAxis.full() ? "full" : lowBand() ? "low" : "custom";
+			drawPsd();
+		},
+	});
+	/** Bins the 0–500 Hz preset shows; none when the first AC bin is already above it. */
+	const lowBins = () =>
+		result?.periodogram
+			? Math.floor(LOW_BAND_HZ / result.periodogram.binHz)
+			: 0;
+	const lowBand = () =>
+		!range.hidden &&
+		psdAxis.view.first === 0 &&
+		psdAxis.view.span === lowBins();
+	function applySpan() {
+		if (span.value === "low" && !range.hidden) psdAxis.set(0, lowBins());
+		else psdAxis.reset();
+	}
 
 	function drawHistogram() {
 		const hist = result?.stats?.histogram;
@@ -178,9 +221,16 @@ export function createNoisePanel(
 		const area = plotArea(histogram);
 		if (!area) return;
 		const { bins, min, max } = hist;
+		const { first, span: shown } = histogramAxis.view;
 		const { ctx, left, right, top, bottom, grid, style } = area;
-		const peak = Math.max(...bins);
-		const limit = peak + (peak % 2);
+		// The count axis follows the bins in view, so zooming into a tail makes it readable.
+		let peak = 0;
+		for (let i = 0; i < shown; ++i) peak = Math.max(peak, bins[first + i]);
+		const limit = Math.max(2, peak + (peak % 2));
+		const step = (max - min) / bins.length;
+		const low = min + first * step;
+		const high = low + shown * step;
+		const digits = tickDigits(low, high, 4);
 		grid(
 			(fraction) => number(limit * fraction),
 			(fraction) =>
@@ -188,17 +238,18 @@ export function createNoisePanel(
 					? fraction === 0.5
 						? number(min)
 						: ""
-					: number(min + fraction * (max - min)),
+					: number(low + fraction * (high - low), digits),
 		);
 		ctx.fillStyle = style.getPropertyValue(color).trim();
 		const width =
-			bins.length === 1 ? (right - left) / 12 : (right - left) / bins.length;
+			bins.length === 1 ? (right - left) / 12 : (right - left) / shown;
 		const start = bins.length === 1 ? (left + right - width) / 2 : left;
-		for (let bin = 0; bin < bins.length; ++bin) {
-			if (!bins[bin]) continue;
-			const height = Math.max(1, ((bottom - top) * bins[bin]) / limit);
+		for (let i = 0; i < shown; ++i) {
+			const count = bins[first + i];
+			if (!count) continue;
+			const height = Math.max(1, ((bottom - top) * count) / limit);
 			ctx.fillRect(
-				start + bin * width,
+				start + i * width,
 				bottom - height,
 				Math.max(1, width - 1),
 				height,
@@ -209,37 +260,41 @@ export function createNoisePanel(
 	function drawPsd() {
 		const periodogram = result?.periodogram;
 		if (!periodogram || psdCanvas.hidden || !gate) return;
-		const { binHz, volts } = periodogram;
-		const nyquist = (volts.length - 1) * binHz;
-		const maxHz = span.value === "low" && !range.hidden ? LOW_BAND_HZ : nyquist;
-		const last = Math.min(volts.length - 1, Math.floor(maxHz / binHz));
-		if (!last) {
+		const { binHz } = periodogram;
+		const { first, span: shown } = psdAxis.view;
+		if (!shown) {
 			psdCanvas.hidden = true;
 			psdStats.hidden = true;
 			psdNote.hidden = false;
-			psdNote.textContent = `No AC bins below ${hz(maxHz)}. Choose Full band or a longer gate.`;
+			psdNote.textContent = `No AC bins below ${hz(LOW_BAND_HZ)}. Choose Full band or a longer gate.`;
 			return;
 		}
+		const fromHz = first * binHz;
+		const toHz = (first + shown) * binHz;
 		psdCanvas.setAttribute(
 			"aria-label",
-			`One-sided log power density in (${gate.unit})² per hertz, frequency 0 to ${hz(maxHz)}. DC removed.`,
+			`One-sided log power density in (${gate.unit})² per hertz, frequency ${hz(fromHz)} to ${hz(toHz)}. DC removed.`,
 		);
 		const area = plotArea(psdCanvas);
 		if (!area) return;
 		const { ctx, left, right, top, bottom, grid, style } = area;
+		// DC is excluded, so the trace starts at bin 1 even when the view starts at 0 Hz.
+		const start = Math.max(1, first);
+		const last = first + shown;
 		let peak = 0;
-		for (let bin = 1; bin <= last; ++bin)
+		for (let bin = start; bin <= last; ++bin)
 			peak = Math.max(peak, spectrumBinPsd(periodogram, bin));
 		const ceiling = peak > 0 ? Math.ceil(Math.log10(peak)) * 10 : 0;
 		const floor = ceiling - 80;
+		const digits = tickDigits(fromHz, toHz, 4, 3);
 		grid(
 			(fraction) => String(floor + 80 * fraction),
-			(fraction) => hz(maxHz * fraction, 3),
+			(fraction) => hz(fromHz + (toHz - fromHz) * fraction, digits),
 		);
 		const y = (power: number) =>
 			bottom -
 			Math.max(0, (10 * Math.log10(power) - floor) / 80) * (bottom - top);
-		const x = (bin: number) => left + ((right - left) * bin * binHz) / maxHz;
+		const x = (bin: number) => left + ((right - left) * (bin - first)) / shown;
 		psdStats.hidden = !peak;
 		psdNote.hidden = !!peak;
 		if (!peak)
@@ -248,21 +303,22 @@ export function createNoisePanel(
 		if (!peak) return;
 		ctx.strokeStyle = style.getPropertyValue(color).trim();
 		ctx.beginPath();
-		if (last <= right - left) {
-			ctx.moveTo(x(1), y(spectrumBinPsd(periodogram, 1)));
-			for (let bin = 2; bin <= last; ++bin)
+		if (shown <= right - left) {
+			ctx.moveTo(x(start), y(spectrumBinPsd(periodogram, start)));
+			for (let bin = start + 1; bin <= last; ++bin)
 				ctx.lineTo(x(bin), y(spectrumBinPsd(periodogram, bin)));
-			if (last === 1) ctx.lineTo(x(1) + 1, y(spectrumBinPsd(periodogram, 1)));
+			if (start === last)
+				ctx.lineTo(x(start) + 1, y(spectrumBinPsd(periodogram, start)));
 		} else {
 			// Use min/max per pixel so narrow tones survive plot downsampling.
 			for (let px = left; px < right; ++px) {
 				const from = Math.max(
-					1,
-					Math.ceil(((px - left) * maxHz) / ((right - left) * binHz)),
+					start,
+					first + Math.ceil(((px - left) * shown) / (right - left)),
 				);
 				const to = Math.min(
 					last,
-					Math.ceil(((px + 1 - left) * maxHz) / ((right - left) * binHz)) - 1,
+					first + Math.ceil(((px + 1 - left) * shown) / (right - left)) - 1,
 				);
 				if (from > to) continue;
 				let low = Infinity;
@@ -288,6 +344,7 @@ export function createNoisePanel(
 	observer.observe(psdCanvas);
 	span.onchange = () => {
 		psdCanvas.hidden = !result?.periodogram;
+		applySpan();
 		drawPsd();
 	};
 	exportButton.onclick = () => {
@@ -313,8 +370,25 @@ export function createNoisePanel(
 			gate.end === next.end;
 		const sameTrace = gate?.channel === next.channel && gate.unit === next.unit;
 		gate = next;
+		let refit = false;
 		if (!sameSignal) {
+			const previous = result;
 			result = analyzeNoise(nextSignal, next.start, next.end, next.us);
+			// Zoom survives new frames that keep the same bins and resets with them.
+			const bins = result?.stats?.histogram.bins.length ?? 0;
+			if (bins !== (previous?.stats?.histogram.bins.length ?? 0))
+				histogramAxis.fit(bins);
+			const periodogram = result?.periodogram;
+			const before = previous?.periodogram;
+			if (
+				periodogram &&
+				(periodogram.binHz !== before?.binHz ||
+					periodogram.volts.length !== before.volts.length)
+			) {
+				psdAxis.fit(periodogram.volts.length - 1);
+				if (span.value === "custom") span.value = "full";
+				refit = true;
+			}
 		} else if (sameTrace) return;
 		signal = nextSignal;
 		color = next.channel === "CH4" ? "--c4" : "--c3";
@@ -418,6 +492,7 @@ export function createNoisePanel(
 		range.hidden =
 			!periodogram ||
 			(periodogram.volts.length - 1) * periodogram.binHz <= LOW_BAND_HZ;
+		if (refit) applySpan();
 		if (periodogram) psdBinWidth.textContent = hz(periodogram.binHz);
 		else {
 			psdStats.hidden = true;

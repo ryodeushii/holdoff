@@ -213,6 +213,8 @@ const tips: Record<string, string> = {
 		"Tap to place the cursor, or drag to select a range. Wheel or pinch to zoom, Shift-drag to pan, or use Left and Right to step the cursor.",
 	overview:
 		"Choose a location in the full record to pan there. When zoomed, Left and Right pan; Home and End go to the ends.",
+	phase:
+		"In XY, scroll or pinch to zoom both axes and drag to pan. With the plot focused, + and − zoom on the time cursor's sample, the arrow keys pan and 0 shows the full range.",
 	region:
 		"A and B bound the selection. Δt is its duration; 1/Δt is the reciprocal, not a measured frequency. Use Set time for exact values.",
 	select:

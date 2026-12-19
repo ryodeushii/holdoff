@@ -4,6 +4,7 @@ import "./style.css";
 import "./shell.css";
 import { createAnalysis } from "./analysis.ts";
 import { annotations } from "./annotations.ts";
+import { axisZoom, tickDigits } from "./axis-zoom.ts";
 import { displayQualitySummary } from "./capture-quality.ts";
 import { shiftGroup, timeGate } from "./cursor-tools.ts";
 import { node } from "./dom.ts";
@@ -702,7 +703,65 @@ export const baseline = recordedReference(
 );
 const xSource = node<HTMLSelectElement>("#xy-x"),
 	ySource = node<HTMLSelectElement>("#xy-y");
-xSource.onchange = ySource.onchange = draw;
+/** Each XY axis zooms over this many steps of its trace's display limits; a step is far smaller than a pixel. */
+const XY_STEPS = 1 << 16;
+const XY_LEFT = 58,
+	XY_TOP = 18,
+	XY_RIGHT = 23,
+	XY_BOTTOM = 34;
+const xyVisible = () =>
+	document.body.dataset.mode === "compare" &&
+	!record.hidden &&
+	!baseline.visible() &&
+	data.length >= 2;
+function xyArea() {
+	const { left, top, width, height } = phase.getBoundingClientRect();
+	return {
+		left: left + XY_LEFT,
+		top: top + XY_TOP,
+		width: width - XY_LEFT - XY_RIGHT,
+		height: height - XY_TOP - XY_BOTTOM,
+	};
+}
+let xyQueued = false;
+// Both axes react to every gesture; one frame redraws for the pair.
+function redrawXy() {
+	if (xyQueued) return;
+	xyQueued = true;
+	requestAnimationFrame(() => {
+		xyQueued = false;
+		if (xyVisible()) xy();
+	});
+}
+// The two axes take the same wheel, pinch and keys, so the plot zooms by one factor in both directions.
+function xyAxis(source: HTMLSelectElement, vertical: boolean) {
+	const zoom = axisZoom(
+		phase,
+		{
+			active: xyVisible,
+			area: xyArea,
+			changed: redrawXy,
+			// The keys centre on the time cursor's sample.
+			focus() {
+				const [low, high] = limits[source.selectedIndex];
+				const value = data[source.selectedIndex][cursor];
+				return Number.isFinite(value)
+					? ((value - low) / (high - low)) * XY_STEPS
+					: undefined;
+			},
+		},
+		{ vertical, minimum: XY_STEPS / 64 },
+	);
+	zoom.fit(XY_STEPS);
+	return zoom;
+}
+const xyAcross = xyAxis(xSource, false),
+	xyUp = xyAxis(ySource, true);
+xSource.onchange = ySource.onchange = () => {
+	xyAcross.fit(XY_STEPS);
+	xyUp.fit(XY_STEPS);
+	draw();
+};
 let restoredAxes: View["xy"];
 function updateAxes() {
 	for (const [i, select] of [xSource, ySource].entries()) {
@@ -720,9 +779,12 @@ function updateAxes() {
 }
 function xy() {
 	const { ctx, w, h, line, text } = surface(phase);
-	const left = 58,
-		width = w - left - 23,
-		height = h - 52;
+	const left = XY_LEFT,
+		top = XY_TOP,
+		right = w - XY_RIGHT,
+		bottom = h - XY_BOTTOM,
+		width = right - left,
+		height = bottom - top;
 	if (data.length < 2) {
 		text("Enable another input or math for XY", w / 2, h / 2, axis, "center");
 		return;
@@ -731,25 +793,33 @@ function xy() {
 		bIndex = ySource.selectedIndex;
 	const xs = data[aIndex],
 		ys = data[bIndex];
-	const [x0, x1] = limits[aIndex],
-		[y0, y1] = limits[bIndex];
+	const shown = ([low, high]: number[], { view }: typeof xyAcross) => {
+		const step = (high - low) / XY_STEPS;
+		return [low + view.first * step, low + (view.first + view.span) * step];
+	};
+	const [x0, x1] = shown(limits[aIndex], xyAcross),
+		[y0, y1] = shown(limits[bIndex], xyUp);
+	// A zoomed plot pans with one finger; at full view that finger scrolls the page.
+	phase.toggleAttribute("data-zoomed", !xyAcross.full());
 	const x = (v: number) => left + (width * (v - x0)) / (x1 - x0);
-	const y = (v: number) => 18 + (height * (y1 - v)) / (y1 - y0);
+	const y = (v: number) => top + (height * (y1 - v)) / (y1 - y0);
+	const xDigits = tickDigits(x0, x1, 4, 3),
+		yDigits = tickDigits(y0, y1, 4, 3);
 	for (let j = 0; j <= 8; j++) {
 		const a = x0 + (j * (x1 - x0)) / 8,
 			b = y0 + (j * (y1 - y0)) / 8;
-		line(x(a), 18, x(a), h - 34, a === 0 ? "#665f54" : grid);
-		line(left, y(b), w - 23, y(b), b === 0 ? "#665f54" : grid);
+		line(x(a), top, x(a), bottom);
+		line(left, y(b), right, y(b));
 		if (j % 2 === 0) {
 			text(
-				`${Number(a.toPrecision(3))}`,
+				`${Number(a.toPrecision(xDigits))}`,
 				x(a),
 				h - 16,
 				colors[aIndex],
 				j === 8 ? "right" : "center",
 			);
 			text(
-				`${Number(b.toPrecision(3))}`,
+				`${Number(b.toPrecision(yDigits))}`,
 				left - 10,
 				y(b),
 				colors[bIndex],
@@ -757,16 +827,24 @@ function xy() {
 			);
 		}
 	}
+	if (x0 <= 0 && x1 >= 0) line(x(0), top, x(0), bottom, "#665f54");
+	if (y0 <= 0 && y1 >= 0) line(left, y(0), right, y(0), "#665f54");
+	ctx.save();
+	ctx.beginPath();
+	ctx.rect(left, top, width, height);
+	ctx.clip();
 	ctx.fillStyle = "#bba9ff85";
 	for (let i = first; i < first + span; i++)
 		ctx.fillRect(x(xs[i]) - 1, y(ys[i]) - 1, 2, 2);
 	const px = x(xs[cursor]),
 		py = y(ys[cursor]);
-	if (!Number.isFinite(px) || !Number.isFinite(py)) return;
-	ctx.strokeStyle = ink;
-	ctx.beginPath();
-	ctx.arc(px, py, 6, 0, 2 * Math.PI);
-	ctx.stroke();
+	if (Number.isFinite(px) && Number.isFinite(py)) {
+		ctx.strokeStyle = ink;
+		ctx.beginPath();
+		ctx.arc(px, py, 6, 0, 2 * Math.PI);
+		ctx.stroke();
+	}
+	ctx.restore();
 }
 function draw() {
 	if (
@@ -1238,9 +1316,9 @@ type Gesture = {
 };
 let drag: Gesture | undefined;
 const pinching = pinchGesture(trace, {
-	area() {
+	at(x) {
 		const { left, width } = geometry();
-		return { left: trace.getBoundingClientRect().left + left, width };
+		return (x - trace.getBoundingClientRect().left - left) / width;
 	},
 	begin() {
 		cancelDrag();

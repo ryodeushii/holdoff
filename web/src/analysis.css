@@ -8,6 +8,8 @@
 	display: block;
 	width: 100%;
 	height: 126px;
+	/* A sideways drag pans a zoomed chart; a vertical one still scrolls the panel. */
+	touch-action: pan-y;
 	background: var(--base);
 	border: 1px solid var(--edge);
 	border-radius: 4px;
@@ -294,6 +296,11 @@
 	cursor: crosshair;
 	/* A sideways drag pans the zoomed spectrum; a vertical one still scrolls the panel. */
 	touch-action: pan-y;
+}
+
+/* A zoomed waterfall pans frequency with a vertical drag; at full span that drag scrolls the panel. */
+.signal-spectrum.signal-spectrum-zoomed {
+	touch-action: pan-x;
 }
 
 .signal-zoom {

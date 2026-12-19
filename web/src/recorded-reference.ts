@@ -376,10 +376,9 @@ export function recordedReference(
 		| { id: number; x: number; anchor: number; start: number; pan: boolean }
 		| undefined;
 	const pinching = pinchGesture(canvas, {
-		area: () => ({
-			left: canvas.getBoundingClientRect().left + left,
-			width: canvas.clientWidth - left - right,
-		}),
+		at: (x) =>
+			(x - canvas.getBoundingClientRect().left - left) /
+			(canvas.clientWidth - left - right),
 		begin() {
 			if (!visible()) return;
 			drag = undefined;
