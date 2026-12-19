@@ -58,7 +58,7 @@ For offline use, open the production build and wait for **Available offline** in
 3. Use the strip above the plot for the common settings. Click **CH1**–**CH4** to enable an input, choose its volts per division at the probe, and open the label beside it for coupling, probe factor, the 20 MHz limit and analog zero. Step the time per division with **‹** and **›**, `[` and `]`, or the mouse wheel. The trigger group sets source, edge, level and sweep. **Setup…** holds every setting, including pulse and video triggers, pre-trigger and software calibration. Each change applies at once; during Run the scope stops and rearms. **Autoset** captures one Auto record and previews suggested settings. Review before applying; **Undo** restores the prior configuration.
 4. **File → Save or export** saves a stopped frame as a local JSON session with sample arrays, available raw ADC bytes and view settings, as input-voltage CSV (selection or full record), or as a plot PNG. **File → Open capture** accepts these sessions and CSV files, including native loopback CSVs. Replay does not apply settings to hardware.
 
-Readings and measurements show engineering units beside each value, for example `−17.71 mV` or `292.9 µs`, with four significant figures unless the sample interval or ADC step is coarser. Exported CSV, JSON, NumPy and SVG files keep full-precision numbers in base units.
+Readings and measurements show engineering units beside each value, for example `−17.71 mV` or `292.9 µs`. Where the sample interval or ADC step is known, it limits display precision. Export formats and stored samples are unchanged.
 
 Open an offline lesson from the welcome screen or search **Tools** (`Ctrl+K` or `⌘K`). Use the arrow keys to choose a command and Enter to run it. Lessons replace the displayed capture; save your work first. They never request USB access.
 
@@ -96,7 +96,7 @@ Applying an input change immediately hides deselected traces and readings, even 
 
 ### Fast acquisition
 
-In the strip, enable only the inputs you need, then choose the time per division. Settings an extra input would exceed are disabled in the list. The app shows the requested sample rate per input and the duration of one record. Zoom changes the display only.
+In the strip, enable only the inputs you need, then choose the time per division. The list disables timebases that cannot support the enabled inputs. The app shows the requested sample rate per input and the duration of one record. Zoom changes the display only.
 
 | Enabled inputs | Fastest setting | Nominal rate per input | Duration at 16,384 samples |
 | --- | --- | --- | --- |

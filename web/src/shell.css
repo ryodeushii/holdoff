@@ -585,7 +585,7 @@ footer {
 		height: 46px;
 	}
 	.chip :is(button, select, input) {
-		min-width: 40px;
+		min-width: 44px;
 	}
 	.tools :is(button, select),
 	.dock-tabs button,

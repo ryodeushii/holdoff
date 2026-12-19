@@ -114,6 +114,7 @@ Warm graphite surfaces, quiet graticule, high-contrast traces and stable tabular
 | Double-click a value | Enter an exact value with engineering units |
 | Drag a selection | Zoom, measure or export that interval |
 | Space / S / A | Run or stop / single capture / autoset |
+| `[` / `]` / G | Decrease or increase time per division / focus the waveform |
 | Ctrl+K / Ctrl+Z | Find a command / undo a configuration change, including autoset |
 
 Keyboard alternatives, visible focus, HiDPI support and reduced motion are baseline requirements. Never intercept measurement shortcuts while editing a value. Show disconnected, armed, triggered, timed-out, stopped and replay states distinctly.
@@ -178,7 +179,7 @@ Answer two questions: **How long did the signal take to settle? What did it do b
 
 1. **Capture the next N events.** [Events](README.md#capture-multiple-events-with-context) collects any configured software match with bounded context, distinguishing matches from matching frames. Local recordings and `.ohrec` archives preserve the timeline, raw captures, measurements, settings and omission counts. [CH4 checks](docs/hardware.md#multi-event-capture-checks) cover shared frames, overlapping windows, interrupted collection, sparse replay and archive import. Acquisitions are not gapless.
 2. **Analysis across traces and ranges.** [Math](README.md#math-and-power-measurements) plots three independent formulas, including shunt current, instantaneous power and integrated energy. Measurements trends include frequency and duty. Notes pins named ranges and exports results. Decoded exports retain record timestamps and flag transactions cut by either boundary. [CH4 checks](docs/hardware.md#math-and-range-checks) cover a modeled load and adjacent ranges, not electrical calibration.
-3. **Workspace customization.** [Named layouts](README.md#layouts) store pane dimensions, the active view and tool, channel labels and colors, and favorite readings locally. Analog, digital and power presets change only the display. Hardware settings and output control remain separate.
+3. **Display layouts.** [Named layouts](README.md#layouts) store side panel width, the active view and tool, channel labels and colors, and favorite readings locally. Analog, digital and power presets change only the display. Hardware settings and output control remain separate.
 4. **Bench qualification.** Continue the [remaining qualification checks](#remaining-qualification-boundaries), including matched-cable skew, a known RC filter, independent voltage and generator timing references, and real UART, SPI, I²C and CAN traffic.
 
 ## SwitchLab companion project
@@ -210,7 +211,7 @@ For each feature, distinguish requested settings from measured output. Document 
 
 ## Workstation interaction decisions
 
-Bench is the default. Timeline adds a record navigator; Compare overlays traces and links the time view to XY. Analyze links spectrum and software decoding to the waveform. The [workstation views](README.md#workstation-controls) share the record, cursor, selection and measurement definitions for live capture and replay.
+Bench is the default. The [scope strip](README.md#workstation-controls) changes settings for the next acquisition; the plot toolbar changes the view of captured samples. Readings and tools share a side panel instead of stacking above the plot. Compare and Analyze start with the side panel closed. Timeline adds a record navigator. The views share the record, cursor, selection and measurements for live capture and replay.
 
 ### Live versus recorded comparison
 

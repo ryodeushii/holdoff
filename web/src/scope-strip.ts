@@ -173,15 +173,22 @@ export function scopeStrip(apply: (next: Settings) => void) {
 		change((s) => {
 			s.falling = !s.falling;
 		});
-	level.onchange = () => {
+	function submitLevel() {
 		const volts = parseVolts(level.value);
 		level.setCustomValidity(
 			Number.isFinite(volts) ? "" : "Enter a level such as 500 mV or 1.2 V.",
 		);
-		if (level.reportValidity())
+		if (level.reportValidity() && level.value !== nominal(current.level, "V"))
 			change((s) => {
 				s.level = volts;
 			});
+	}
+	level.onchange = submitLevel;
+	level.onkeydown = (event) => {
+		if (event.key === "Enter" && !event.isComposing) {
+			event.preventDefault();
+			submitLevel();
+		}
 	};
 	sweep.onchange = () =>
 		change((s) => {

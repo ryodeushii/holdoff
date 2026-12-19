@@ -20,6 +20,24 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 	// The panel shows one tool, or the readings while no tool is open.
 	let tool: string | undefined;
 	let hidden = false;
+	let mode = "bench";
+	const panelByMode = new Map<string, { tool?: string; hidden: boolean }>();
+	node("nav").addEventListener("click", (event) => {
+		if (
+			!(event.target instanceof Element) ||
+			!event.target.closest("[data-mode]")
+		)
+			return;
+		const next = document.body.dataset.mode ?? "bench";
+		if (next === mode) return;
+		panelByMode.set(mode, { tool, hidden });
+		mode = next;
+		const saved = panelByMode.get(mode);
+		tool = saved?.tool;
+		hidden = saved?.hidden ?? (mode === "compare" || mode === "analysis");
+		show();
+		redraw();
+	});
 	function show() {
 		const id = tool ?? (hidden ? undefined : "readings");
 		dock.hidden = !id;
@@ -290,7 +308,16 @@ export function tools(redraw: () => void, customize: (layout: Layout) => void) {
 	}
 	function save() {
 		try {
-			localStorage.setItem(key, JSON.stringify({ width, hidden }));
+			localStorage.setItem(
+				key,
+				JSON.stringify({
+					width,
+					hidden:
+						mode === "bench"
+							? hidden
+							: (panelByMode.get("bench")?.hidden ?? false),
+				}),
+			);
 		} catch {
 			/* Storage is optional. */
 		}
