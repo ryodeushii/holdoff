@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2024"
 default-run = "open-hantek-6204bd"
 publish = false
-description = "Linux USB discovery and experimental EEPROM diagnostics for Hantek 6204BD"
+description = "Linux tools and a WebUSB oscilloscope workstation for the Hantek 6204BD"
+license = "MIT"
 repository = "https://github.com/ryodeushii/open-hantek-6204bd"
 
 [dependencies]
