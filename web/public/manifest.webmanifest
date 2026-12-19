@@ -1,6 +1,6 @@
 {
-	"name": "Open Hantek Oscilloscope",
-	"short_name": "Open Hantek",
+	"name": "Holdoff Oscilloscope",
+	"short_name": "Holdoff",
 	"description": "Capture and replay oscilloscope signals in a local measurement workspace.",
 	"lang": "en",
 	"start_url": "./",

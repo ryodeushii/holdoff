@@ -37,7 +37,7 @@ const validTime = (time: unknown): time is number =>
 	typeof time === "number" && time >= 0 && time <= 8.64e15;
 
 export function parseLiveVerdicts(json: string): LiveVerdicts {
-	const invalid = Error("Choose a valid Open Hantek live verdicts file.");
+	const invalid = Error("Choose a valid Holdoff live verdicts file.");
 	if (json.length > maxLiveVerdictsBytes) throw invalid;
 	let data: LiveVerdicts;
 	try {

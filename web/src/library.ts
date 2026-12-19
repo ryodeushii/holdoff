@@ -186,7 +186,7 @@ export function library(
 				excludeAcceptAllOption: true,
 				types: [
 					{
-						description: "Open Hantek recording",
+						description: "Holdoff recording",
 						accept: { "application/octet-stream": [".ohrec"] },
 					},
 				],

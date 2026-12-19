@@ -35,7 +35,7 @@ export function voltagePlot(
 	const colors = ["#bba9ff", "#80b6ff", "#5fe3cf", "#ffc66b"];
 	const height = frame.channels.length * 200 + 90;
 	const parts = [
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 ${height}" font-family="monospace" font-size="14" fill="#eeeae2"><rect width="100%" height="100%" fill="#100f0e"/><text x="24" y="29">Open Hantek 6204BD · ${start * frame.us}–${end * frame.us} µs · ${end - start} samples/input · probe voltage</text>`,
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 ${height}" font-family="monospace" font-size="14" fill="#eeeae2"><rect width="100%" height="100%" fill="#100f0e"/><text x="24" y="29">Holdoff · 6204BD · ${start * frame.us}–${end * frame.us} µs · ${end - start} samples/input · probe voltage</text>`,
 	];
 	const step = 1080 / (end - start);
 	for (const [c, values] of frame.values.entries()) {

@@ -141,7 +141,7 @@ export function loadExperiment(text: string): Experiment {
 		throw new Error("Invalid experiment setup JSON.");
 	}
 	if (data?.format !== format && data?.format !== legacy)
-		throw new Error("Choose an Open Hantek experiment setup file.");
+		throw new Error("Choose a Holdoff experiment setup file.");
 	checkSize(text, data.format === format);
 	const { acquisition, generator, sweep, analysis, inspection } = data;
 	const experiment: Experiment = { acquisition, generator, sweep };

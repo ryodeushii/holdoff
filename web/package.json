@@ -1,5 +1,5 @@
 {
-	"name": "open-hantek-6204bd",
+	"name": "holdoff",
 	"description": "WebUSB oscilloscope workstation for the Hantek 6204BD",
 	"license": "MIT",
 	"private": true,

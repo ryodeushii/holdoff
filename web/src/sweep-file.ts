@@ -82,7 +82,7 @@ export function saveSweep({ repeats = [], points, ...record }: SweepRecord) {
 }
 
 export function loadSweep(text: string): SweepRecord {
-	const invalid = new Error("Invalid Open Hantek sweep.");
+	const invalid = new Error("Invalid Holdoff sweep.");
 	if (text.length > maxSweepFileBytes) throw invalid;
 	const data = JSON.parse(text);
 	const legacy = data?.format === "open-hantek/sweep-1";

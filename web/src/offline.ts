@@ -20,7 +20,7 @@ function bindInstallButton(button: HTMLButtonElement): void {
 		try {
 			await request.prompt();
 		} catch (error) {
-			console.warn("Could not open the Open Hantek install prompt", error);
+			console.warn("Could not open the Holdoff install prompt", error);
 		}
 	});
 }
@@ -68,7 +68,7 @@ async function registerOffline(status: HTMLElement | null): Promise<void> {
 		watch();
 	} catch (error) {
 		announce("Offline access unavailable");
-		console.warn("Could not prepare Open Hantek for offline use", error);
+		console.warn("Could not prepare Holdoff for offline use", error);
 	}
 }
 

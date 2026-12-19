@@ -1,12 +1,12 @@
 [package]
-name = "open-hantek-6204bd"
+name = "holdoff"
 version = "0.1.0"
 edition = "2024"
-default-run = "open-hantek-6204bd"
+default-run = "holdoff"
 publish = false
 description = "Linux tools and a WebUSB oscilloscope workstation for the Hantek 6204BD"
 license = "MIT"
-repository = "https://github.com/ryodeushii/open-hantek-6204bd"
+repository = "https://github.com/ryodeushii/holdoff"
 
 [dependencies]
 hantek6xx4-lib = "=0.2.0"

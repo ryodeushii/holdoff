@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" role="img" aria-labelledby="title" aria-describedby="description">
-  <title id="title">Open Hantek</title>
+  <title id="title">Holdoff</title>
   <desc id="description">A pulse trace on a dark oscilloscope graticule.</desc>
   <path fill="#191816" d="M0 0h192v192H0z"/>
   <rect x="37" y="53" width="118" height="86" rx="12" fill="#100f0e" stroke="#5d574f" stroke-width="3"/>

@@ -331,7 +331,7 @@ export function parseInspection(text: string): Inspection {
 		]) ||
 		data.format !== format
 	)
-		throw Error("Choose an Open Hantek inspection file.");
+		throw Error("Choose a Holdoff inspection file.");
 	const { spec, extraLimits, settings, comparison } = data;
 	let restored: Inspection["comparison"];
 	if (comparison !== undefined) {

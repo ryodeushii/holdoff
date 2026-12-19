@@ -217,7 +217,7 @@ function session(text: string, name: string) {
 	const s = JSON.parse(text);
 	const frame = unpack(s, name);
 	const view: View = s.view;
-	if (!view) throw Error("Invalid or unsupported Open Hantek session.");
+	if (!view) throw Error("Invalid or unsupported Holdoff session.");
 	if (view.comparison !== undefined) {
 		const c = view.comparison;
 		if (
@@ -251,7 +251,7 @@ function session(text: string, name: string) {
 	return { frame, view };
 }
 function unpack(s: ReturnType<typeof JSON.parse>, name: string): Frame {
-	const invalid = new Error("Invalid or unsupported Open Hantek session.");
+	const invalid = new Error("Invalid or unsupported Holdoff session.");
 	if (
 		s?.format !== "open-hantek/1" ||
 		!channelIds(s.channels) ||
