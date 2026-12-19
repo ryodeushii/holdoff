@@ -37,6 +37,9 @@ for (const [hz, peak, duty] of measurements)
 		const raw = Buffer.from(slow[hz] ?? fast[hz], "base64");
 		const settings = {
 			...defaults,
+			// Recorded and measured under the first web conversion (24.15 counts/div),
+			// which the app still applies when it replays captures of that version.
+			legacyScale: true,
 			source: 2,
 			level: 1.5,
 			auto: true,
