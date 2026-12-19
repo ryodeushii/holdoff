@@ -1,8 +1,14 @@
 import "./sweep-panel.css";
+import { axisZoom, tickDigits } from "./axis-zoom.ts";
 import type { Generator } from "./burst.ts";
 import type { ExperimentSweep } from "./experiment-file.ts";
 import { defaults as channelColors } from "./layout-data.ts";
-import { frequencyScale, plotLeft, plotRight } from "./response.ts";
+import {
+	FREQUENCY_STEPS,
+	frequencyView,
+	plotLeft,
+	plotRight,
+} from "./response.ts";
 import { responseControls, responseTemplate } from "./response-controls.ts";
 import { timing } from "./settings.ts";
 import {
@@ -21,7 +27,11 @@ import {
 	saveSweep,
 } from "./sweep-file.ts";
 import { trialSummary, trialsCsv } from "./sweep-trials.ts";
-import { drawSweepEvidence } from "./sweep-view.ts";
+import {
+	drawSweepEvidence,
+	evidenceArea,
+	evidenceSamples,
+} from "./sweep-view.ts";
 import { switchingFields } from "./switching-fields.ts";
 import {
 	switchingCells,
@@ -75,8 +85,8 @@ const template = `<details class="sweep-panel">
 	<figure class="sweep-charts" hidden>
 		<figcaption>Frequency response <span id="sweep-chart-note"></span></figcaption>
 		${responseTemplate}
-		<div class="sweep-chart"><strong>Gain (dB)</strong><canvas id="sweep-gain" role="img" aria-label="Gain in decibels versus frequency in Hz. Values are in the results table."></canvas></div>
-		<div class="sweep-chart"><strong>Phase (°)</strong><canvas id="sweep-phase" role="img" aria-label="Phase in degrees versus frequency in Hz. Values are in the results table."></canvas></div>
+		<div class="sweep-chart"><strong>Gain (dB)</strong><canvas id="sweep-gain" role="img" tabindex="0" aria-label="Gain in decibels versus frequency in Hz. Values are in the results table."></canvas></div>
+		<div class="sweep-chart"><strong>Phase (°)</strong><canvas id="sweep-phase" role="img" tabindex="0" aria-label="Phase in degrees versus frequency in Hz. Values are in the results table."></canvas></div>
 	</figure>
 	${switchingTemplate}
 	<div class="sweep-results" hidden>
@@ -117,7 +127,7 @@ const template = `<details class="sweep-panel">
 					<span id="sweep-evidence-reference"></span>
 					<span id="sweep-evidence-response"></span>
 				</div>
-				<canvas id="sweep-traces" role="img" aria-label="Simultaneous reference and response ADC codes versus nominal time from the first usable sample."></canvas>
+				<canvas id="sweep-traces" role="img" tabindex="0" aria-label="Simultaneous reference and response ADC codes versus nominal time from the first usable sample."></canvas>
 			</div>
 		</section>
 	</div>
@@ -126,11 +136,12 @@ const template = `<details class="sweep-panel">
 type Metric = "gainDb" | "phaseDeg";
 const finite = (value: number | undefined): value is number =>
 	value !== undefined && Number.isFinite(value);
-const compact = (value: number) => Number(value.toPrecision(4)).toString();
-const frequencyTick = (hz: number) => {
-	if (hz >= 1e6) return `${compact(hz / 1e6)}M`;
-	if (hz >= 1000) return `${compact(hz / 1000)}k`;
-	return compact(hz);
+const compact = (value: number, digits = 4) =>
+	Number(value.toPrecision(digits)).toString();
+const frequencyTick = (hz: number, digits: number) => {
+	if (hz >= 1e6) return `${compact(hz / 1e6, digits)}M`;
+	if (hz >= 1000) return `${compact(hz / 1000, digits)}k`;
+	return compact(hz, digits);
 };
 
 function draw(
@@ -139,6 +150,8 @@ function draw(
 	plan: SweepPlan,
 	metric: Metric,
 	markers: number[],
+	/** The part of the frequency axis to draw, in `FREQUENCY_STEPS` across the plan. */
+	view: { first: number; span: number },
 ) {
 	const width = canvas.clientWidth;
 	const height = canvas.clientHeight;
@@ -162,19 +175,22 @@ function draw(
 	const bottom = height - 23;
 	const plotWidth = right - left;
 	const plotHeight = bottom - top;
-	const firstHz = Math.min(plan.start, plan.end);
-	const lastHz = Math.max(plan.start, plan.end);
-	const low = plan.log ? Math.log10(firstHz) : firstHz;
-	const high = plan.log ? Math.log10(lastHz) : lastHz;
-	const scale = frequencyScale(plan);
-	const x = (hz: number) => left + scale(hz) * plotWidth;
+	const shown = frequencyView(plan, view);
+	const zoomed = view.span < FREQUENCY_STEPS;
+	const x = (hz: number) => left + shown.across(hz) * plotWidth;
+	// The vertical scale follows the points in view, so zooming into a passband
+	// shows its ripple. A view between two points falls back to every point.
 	let min = Infinity;
 	let max = -Infinity;
-	for (const point of points) {
-		const value = point[metric];
-		if (!finite(value)) continue;
-		min = Math.min(min, value);
-		max = Math.max(max, value);
+	for (const inView of [true, false]) {
+		for (const point of points) {
+			const value = point[metric];
+			const across = shown.across(point.hz);
+			if (!finite(value) || (inView && (across < 0 || across > 1))) continue;
+			min = Math.min(min, value);
+			max = Math.max(max, value);
+		}
+		if (min <= max) break;
 	}
 	const hasValues = min <= max;
 	if (phase && hasValues) {
@@ -213,21 +229,28 @@ function draw(
 		}
 	}
 	ctx.textBaseline = "top";
-	const span = lastHz - firstHz;
-	const exactTicks = span / lastHz < 0.01;
+	const lastHz = shown.at(1);
+	const span = lastHz - shown.at(0);
+	// Whole-hertz labels fit only the unzoomed plan, whose ends are whole hertz.
+	const exactTicks = !zoomed && span / lastHz < 0.01;
 	const divisions = Math.max(
 		1,
-		Math.min(span, width >= 480 ? 4 : width >= 220 ? 2 : 1),
+		Math.min(zoomed ? 4 : span, width >= 480 ? 4 : width >= 220 ? 2 : 1),
 	);
+	// The last pair of ticks is the closest in relative terms on a linear axis and typical on a log one.
+	const digits = zoomed
+		? tickDigits(shown.at(1 - 1 / divisions), lastHz, 1)
+		: 4;
 	for (let i = 0; i <= divisions; ++i) {
 		if (!span && i) break;
-		const scaled = low + ((high - low) * i) / divisions;
-		const hz = plan.log ? 10 ** scaled : scaled;
+		const hz = shown.at(i / divisions);
 		const tick = x(exactTicks ? Math.round(hz) : hz);
 		ctx.moveTo(tick, top);
 		ctx.lineTo(tick, bottom);
 		ctx.textAlign = i === 0 ? "left" : i === divisions ? "right" : "center";
-		const label = exactTicks ? String(Math.round(hz)) : frequencyTick(hz);
+		const label = exactTicks
+			? String(Math.round(hz))
+			: frequencyTick(hz, digits);
 		ctx.fillText(label, tick, bottom + 7);
 	}
 	ctx.stroke();
@@ -242,6 +265,12 @@ function draw(
 		);
 		return;
 	}
+	// Points and cursors outside a zoomed view stay out of the axis labels, and
+	// so does a line to a point beyond the scale of the points in view.
+	ctx.save();
+	ctx.beginPath();
+	ctx.rect(left - 3, top - 3, plotWidth + 6, plotHeight + 6);
+	ctx.clip();
 	ctx.strokeStyle = trace;
 	ctx.lineWidth = 1.5;
 	ctx.beginPath();
@@ -287,7 +316,7 @@ function draw(
 		ctx.textAlign = align < 0 ? "right" : "left";
 		ctx.fillText(i ? "B" : "A", px + align * 4, top + 2 + i * 13);
 	}
-	ctx.setLineDash([]);
+	ctx.restore();
 }
 
 const values = (point: SweepPoint) => [
@@ -563,8 +592,8 @@ export function sweepPanel(
 		}
 		if (!run || charts.hidden) return;
 		const markers = responseView.markers();
-		draw(gain, shown, run, "gainDb", markers);
-		draw(phase, shown, run, "phaseDeg", markers);
+		draw(gain, shown, run, "gainDb", markers, responseView.view);
+		draw(phase, shown, run, "phaseDeg", markers, responseView.view);
 	}
 	const resize = new ResizeObserver(repaint);
 	resize.observe(charts);
@@ -605,13 +634,29 @@ export function sweepPanel(
 		}
 		inspect();
 	}
+	const shownEvidence = () =>
+		versions[trialSelect.selectedIndex]?.point.evidence;
+	// The time axis is counted in sample intervals. Zoom changes the plot only.
+	const evidenceAxis = axisZoom(traces, {
+		active: () => !evidencePlot.hidden && !!shownEvidence(),
+		area: () => evidenceArea(traces),
+		changed: drawEvidence,
+	});
 	function drawEvidence() {
-		const evidence = versions[trialSelect.selectedIndex]?.point.evidence;
-		if (evidence) drawSweepEvidence(traces, evidence, fitWindow.checked);
+		const evidence = shownEvidence();
+		if (evidence)
+			drawSweepEvidence(traces, evidence, fitWindow.checked, evidenceAxis.view);
+	}
+	/** A different capture or sample window is on show: start from all of it. */
+	function showEvidence() {
+		const evidence = shownEvidence();
+		if (!evidence) return;
+		evidenceAxis.fit(evidenceSamples(evidence, fitWindow.checked) - 1);
+		drawEvidence();
 	}
 	const evidenceResize = new ResizeObserver(drawEvidence);
 	evidenceResize.observe(traces);
-	fitWindow.onchange = drawEvidence;
+	fitWindow.onchange = showEvidence;
 
 	function inspect() {
 		const stimulus = versions[trialSelect.selectedIndex];
@@ -677,7 +722,7 @@ export function sweepPanel(
 			);
 			label.textContent = `${role} CH${input.channel} · ${compact(input.volts * input.probe)} V/div · ${input.ac ? "AC" : "DC"} · ${input.probe}× probe`;
 		}
-		drawEvidence();
+		showEvidence();
 	}
 	trialSelect.onchange = inspect;
 	repeatButton.onclick = () => {

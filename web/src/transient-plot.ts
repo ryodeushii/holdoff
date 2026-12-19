@@ -1,3 +1,4 @@
+import { axisZoom } from "./axis-zoom.ts";
 import type { Frame } from "./record.ts";
 import { voltsPerCode } from "./settings.ts";
 import {
@@ -56,26 +57,18 @@ export function evidencePlot(
 			`Noise [${time(t.noiseStart)}, ${time(t.noiseEnd)}) · AC RMS ${voltage(t.rms)} · p-p ${voltage(t.pkpk)}`,
 		);
 	facts.push(`CH${c.channel} · ${quantity(frame.us, "µs/sample")}`);
-	text.textContent = facts.join("  ·  ");
+	canvas.tabIndex = 0;
 	root.replaceChildren(text, canvas);
-	canvas.setAttribute("aria-label", `Raw signal. ${text.textContent}`);
-	const ctx = canvas.getContext("2d");
-	if (!ctx) return;
-	const width = Math.max(300, canvas.clientWidth),
-		height = 112;
-	const scale = devicePixelRatio;
-	canvas.width = width * scale;
-	canvas.height = height * scale;
-	ctx.scale(scale, scale);
+	const height = 112,
+		margin = 8;
 	const start = Math.max(
 		0,
 		t.start - Math.max(2, Math.ceil((t.end - t.start) * 0.08)),
 	);
 	const last = t.end - 1;
-	const x = (i: number) =>
-		8 + ((width - 16) * (i - start)) / Math.max(1, last - start);
 	const low = c.kind === "bounce" ? c.low : (t.target ?? NaN) - (t.band ?? 0);
 	const high = c.kind === "bounce" ? c.high : (t.target ?? NaN) + (t.band ?? 0);
+	// The vertical scale covers the whole transition, so it holds still while the view pans.
 	let min = Number.isFinite(low) ? low : Infinity,
 		max = Number.isFinite(high) ? high : -Infinity;
 	for (let i = start; i <= last; i++)
@@ -85,29 +78,6 @@ export function evidencePlot(
 		}
 	const y = (v: number) =>
 		max === min ? 63 : height - 10 - ((v - min) * (height - 40)) / (max - min);
-	const style = getComputedStyle(root);
-	const color = (key: string) => style.getPropertyValue(key);
-	if (Number.isFinite(low) && Number.isFinite(high)) {
-		ctx.fillStyle = color("--muted");
-		ctx.globalAlpha = 0.16;
-		ctx.fillRect(0, y(high), width, Math.max(1, y(low) - y(high)));
-		ctx.globalAlpha = 1;
-	}
-	ctx.strokeStyle = color("--c3");
-	ctx.lineWidth = 1.5;
-	ctx.beginPath();
-	let connected = false;
-	for (let i = start; i <= last; i++) {
-		if (!Number.isFinite(values[i])) {
-			connected = false;
-			continue;
-		}
-		if (connected) ctx.lineTo(x(i), y(values[i]));
-		else ctx.moveTo(x(i), y(values[i]));
-		connected = true;
-	}
-	ctx.stroke();
-	ctx.lineWidth = 1;
 	const markers = new Map<number, string>([[t.start, "Start"]]);
 	if (t.settled !== undefined)
 		markers.set(
@@ -115,16 +85,75 @@ export function evidencePlot(
 			t.settled === t.start ? "Start = settled" : "Settled",
 		);
 	if (t.confirmed !== undefined) markers.set(t.confirmed, "Confirmed");
-	let right = 0;
-	for (const [sample, label] of markers) {
-		ctx.fillStyle = ctx.strokeStyle = color("--muted");
+	// The time axis is counted in sample intervals from `start`. Zoom changes the plot only.
+	const zoom = axisZoom(canvas, {
+		active: () => last > start,
+		area() {
+			const { left, top, width } = canvas.getBoundingClientRect();
+			return {
+				left: left + margin,
+				top,
+				width: width - 2 * margin,
+				height,
+			};
+		},
+		changed: paint,
+	});
+	zoom.fit(Math.max(1, last - start));
+	paint();
+
+	function paint() {
+		const from = start + zoom.view.first,
+			to = Math.min(last, from + zoom.view.span);
+		// The plot has no time axis, so a zoomed view says which part it shows.
+		text.textContent = (
+			zoom.full() ? facts : [...facts, `Showing ${time(from)} to ${time(to)}`]
+		).join("  ·  ");
+		canvas.setAttribute("aria-label", `Raw signal. ${text.textContent}`);
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return;
+		const width = Math.max(300, canvas.clientWidth);
+		const scale = devicePixelRatio;
+		canvas.width = width * scale;
+		canvas.height = height * scale;
+		ctx.scale(scale, scale);
+		const x = (i: number) =>
+			margin + ((width - 2 * margin) * (i - from)) / zoom.view.span;
+		const style = getComputedStyle(root);
+		const color = (key: string) => style.getPropertyValue(key);
+		if (Number.isFinite(low) && Number.isFinite(high)) {
+			ctx.fillStyle = color("--muted");
+			ctx.globalAlpha = 0.16;
+			ctx.fillRect(0, y(high), width, Math.max(1, y(low) - y(high)));
+			ctx.globalAlpha = 1;
+		}
+		ctx.strokeStyle = color("--c3");
+		ctx.lineWidth = 1.5;
 		ctx.beginPath();
-		ctx.moveTo(x(sample), 22);
-		ctx.lineTo(x(sample), height);
+		let connected = false;
+		for (let i = from; i <= to; i++) {
+			if (!Number.isFinite(values[i])) {
+				connected = false;
+				continue;
+			}
+			if (connected) ctx.lineTo(x(i), y(values[i]));
+			else ctx.moveTo(x(i), y(values[i]));
+			connected = true;
+		}
 		ctx.stroke();
-		const w = ctx.measureText(label).width;
-		const left = Math.max(right, Math.min(x(sample), width - w - 4));
-		if (left + w <= width) ctx.fillText(label, left, 14);
-		right = left + w + 8;
+		ctx.lineWidth = 1;
+		let right = 0;
+		for (const [sample, label] of markers) {
+			if (sample < from || sample > to) continue;
+			ctx.fillStyle = ctx.strokeStyle = color("--muted");
+			ctx.beginPath();
+			ctx.moveTo(x(sample), 22);
+			ctx.lineTo(x(sample), height);
+			ctx.stroke();
+			const w = ctx.measureText(label).width;
+			const left = Math.max(right, Math.min(x(sample), width - w - 4));
+			if (left + w <= width) ctx.fillText(label, left, 14);
+			right = left + w + 8;
+		}
 	}
 }

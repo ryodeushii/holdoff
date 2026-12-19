@@ -1,8 +1,12 @@
+import { linkedAxisZoom } from "./axis-zoom.ts";
 import {
 	cutoff,
+	FREQUENCY_MINIMUM,
+	FREQUENCY_STEPS,
 	frequencyScale,
 	normalized,
 	phaseDifference,
+	planFraction,
 	plotLeft,
 	plotRight,
 } from "./response.ts";
@@ -141,52 +145,123 @@ export function responseControls(
 	};
 	mode.onchange = display;
 	for (const input of inputs) input.onchange = read;
+	/** Where the pointer sits along the whole planned axis, as `frequencyScale` counts it. */
+	function position(canvas: HTMLCanvasElement, e: MouseEvent) {
+		return planFraction(
+			zoom.view,
+			(e.clientX - canvas.getBoundingClientRect().left - plotLeft) /
+				(canvas.clientWidth - plotLeft - plotRight),
+		);
+	}
+	/** The cursor nearest the pointer and how many pixels away its line is. */
+	function nearest(
+		canvas: HTMLCanvasElement,
+		e: MouseEvent,
+		plan: SweepRecord["plan"],
+	) {
+		const pos = position(canvas, e);
+		const [a, b] = markers().map((hz) =>
+			Math.abs(frequencyScale(plan)(hz) - pos),
+		);
+		const cursor = e.shiftKey || a < b ? 0 : 1;
+		return {
+			cursor,
+			pixels:
+				((cursor ? b : a) *
+					FREQUENCY_STEPS *
+					(canvas.clientWidth - plotLeft - plotRight)) /
+				zoom.view.span,
+		};
+	}
+	/** A zoomed chart pans unless the press lands on a cursor line; at full span every press moves the nearest cursor. */
+	function grabs(canvas: HTMLCanvasElement, e: PointerEvent): boolean {
+		if (!record || section.hidden) return false;
+		return (
+			zoom.full() ||
+			e.shiftKey ||
+			nearest(canvas, e, record.plan).pixels <=
+				(e.pointerType === "touch" ? 22 : 8)
+		);
+	}
+	// Both charts share the frequency axis. Zoom changes the plots only; cursors, cutoff and exports use every point.
+	const zoom = linkedAxisZoom(
+		canvases,
+		{
+			active: () =>
+				!!record && !section.hidden && record.plan.start !== record.plan.end,
+			area(canvas) {
+				const { left, top, width, height } = canvas.getBoundingClientRect();
+				return {
+					left: left + plotLeft,
+					top,
+					width: width - plotLeft - plotRight,
+					height,
+				};
+			},
+			changed: paint,
+			claims: grabs,
+		},
+		{ minimum: FREQUENCY_MINIMUM },
+	);
+	zoom.fit(FREQUENCY_STEPS);
 	for (const canvas of canvases) {
-		let drag: number | undefined;
-		function position(e: PointerEvent) {
-			return (
-				(e.clientX - canvas.getBoundingClientRect().left - plotLeft) /
-				(canvas.clientWidth - plotLeft - plotRight)
-			);
-		}
-		function move(e: PointerEvent) {
-			if (drag === undefined || section.hidden || !record) return;
+		let drag: { cursor: number; before: number } | undefined;
+		function place(cursor: number, e: MouseEvent) {
+			if (section.hidden || !record) return;
 			const x = frequencyScale(record.plan);
-			const pos = position(e);
+			const pos = position(canvas, e);
 			let best = 0;
 			for (let i = 1; i < points.length; i++)
 				if (
 					Math.abs(x(points[i].hz) - pos) < Math.abs(x(points[best].hz) - pos)
 				)
 					best = i;
-			if (inputs[drag].selectedIndex !== best) {
-				inputs[drag].selectedIndex = best;
+			if (inputs[cursor].selectedIndex !== best) {
+				inputs[cursor].selectedIndex = best;
 				read();
 			}
 		}
 		canvas.onpointerdown = (e) => {
-			if (!record || section.hidden || !e.isPrimary || e.button !== 0) return;
-			const [a, b] = markers().map(frequencyScale(record.plan)),
-				pos = position(e);
-			drag = e.shiftKey || Math.abs(pos - a) < Math.abs(pos - b) ? 0 : 1;
+			if (!record || section.hidden) return;
+			if (!e.isPrimary) {
+				// A second finger starts a pinch: put back the cursor the first finger moved.
+				if (drag && inputs[drag.cursor].selectedIndex !== drag.before) {
+					inputs[drag.cursor].selectedIndex = drag.before;
+					read();
+				}
+				drag = undefined;
+				return;
+			}
+			if (e.button !== 0 || !grabs(canvas, e)) return;
+			const { cursor } = nearest(canvas, e, record.plan);
+			drag = { cursor, before: inputs[cursor].selectedIndex };
 			canvas.setPointerCapture(e.pointerId);
-			move(e);
+			place(cursor, e);
 		};
 		canvas.onpointermove = (e) => {
-			if (e.isPrimary) move(e);
+			if (e.isPrimary && drag) place(drag.cursor, e);
 		};
 		canvas.onlostpointercapture = () => {
 			drag = undefined;
 		};
+		// On a zoomed chart a press away from the cursors pans, so a tap there moves the nearest cursor instead.
+		canvas.onclick = (e) => {
+			if (!record || section.hidden || zoom.full() || zoom.panned(canvas))
+				return;
+			place(nearest(canvas, e, record.plan).cursor, e);
+		};
 	}
 	return {
 		markers,
+		/** The part of the frequency axis both charts show, in `FREQUENCY_STEPS`. */
+		view: zoom.view,
 		reset() {
 			generation++;
 			section.hidden = true;
 			record = undefined;
 			corrected = undefined;
 			points = [];
+			zoom.fit(FREQUENCY_STEPS);
 		},
 		show(data: SweepRecord) {
 			if (!data.plan.reference || !data.points.length) return;

@@ -1,4 +1,12 @@
-import { frequencyScale, plotRight } from "./response.ts";
+import { linkedAxisZoom, tickDigits } from "./axis-zoom.ts";
+import {
+	FREQUENCY_MINIMUM,
+	FREQUENCY_STEPS,
+	frequencyScale,
+	frequencyView,
+	planFraction,
+	plotRight,
+} from "./response.ts";
 import { frequencies, type SweepPlan, type SweepPoint } from "./sweep.ts";
 import { type SwitchingSpec, switchingLimitFields } from "./switching.ts";
 import { quantity } from "./units.ts";
@@ -160,7 +168,7 @@ const charts: [string, string, Numeric, Numeric?][] = [
 	["Output high time", "%", "duty"],
 	["Output levels · max / min", "V", "maxV", "minV"],
 ];
-export const switchingTemplate = `<figure class="switch-plots" hidden><figcaption><strong data-switching-summary></strong><br><span data-switching-plot-note></span></figcaption><div>${charts.map(([title]) => `<div class="sweep-chart"><strong>${title}</strong><canvas role="img" aria-label="${title} versus frequency. See point results for values and verdicts."></canvas></div>`).join("")}</div></figure>`;
+export const switchingTemplate = `<figure class="switch-plots" hidden><figcaption><strong data-switching-summary></strong><br><span data-switching-plot-note></span></figcaption><div>${charts.map(([title]) => `<div class="sweep-chart"><strong>${title}</strong><canvas role="img" tabindex="0" aria-label="${title} versus frequency. See point results for values and verdicts."></canvas></div>`).join("")}</div></figure>`;
 
 export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 	const canvases = Array.from(host.querySelectorAll("canvas"));
@@ -171,10 +179,41 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 		planned: number[] = [];
 	let plannedIndex = new Map<number, number>();
 	let marker = -1;
+	// The charts share one frequency axis. Zoom changes the plots only; the summary and CSV use every point.
+	const zoom = linkedAxisZoom(
+		canvases,
+		{
+			active: () =>
+				!!active?.switching && !host.hidden && active.start !== active.end,
+			area(canvas) {
+				const { left, top, width, height } = canvas.getBoundingClientRect();
+				return {
+					left: left + plotLeft,
+					top,
+					width: width - plotLeft - plotRight,
+					height,
+				};
+			},
+			changed: paint,
+			// The keys centre on the inspected point.
+			focus: () =>
+				active && marker >= 0
+					? frequencyScale(active)(series[marker].hz) * FREQUENCY_STEPS
+					: undefined,
+		},
+		{ minimum: FREQUENCY_MINIMUM },
+	);
+	zoom.fit(FREQUENCY_STEPS);
 	function paint() {
 		if (!active?.switching || host.hidden) return;
 		const { spec } = active.switching;
-		const scale = frequencyScale(active);
+		const shown = frequencyView(active, zoom.view);
+		// The vertical scales follow the points in view. A view between two points falls back to every point.
+		const inView = series.filter((p) => {
+			const across = shown.across(p.hz);
+			return across >= 0 && across <= 1;
+		});
+		const scaled = inView.length ? inView : series;
 		const style = getComputedStyle(host);
 		const ink = style.getPropertyValue("--muted"),
 			grid = style.getPropertyValue("--edge");
@@ -192,7 +231,7 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 				right = w - plotRight,
 				top = index === 0 ? 23 : 10,
 				bottom = h - 23;
-			const x = (hz: number) => left + scale(hz) * (right - left);
+			const x = (hz: number) => left + shown.across(hz) * (right - left);
 			const keys = secondary ? [primary, secondary] : [primary];
 			const guides: { limit: number; color: string }[] = [];
 			let lo = 0,
@@ -208,7 +247,7 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 				lo = Math.min(lo, limit);
 				hi = Math.max(hi, limit);
 			}
-			for (const p of series)
+			for (const p of scaled)
 				for (const k of keys) {
 					const v = p.switching?.[k];
 					if (v !== undefined && Number.isFinite(v)) {
@@ -229,17 +268,16 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 				ctx.moveTo(left, y(n));
 				ctx.lineTo(right, y(n));
 			}
-			const start = Math.min(active.start, active.end),
-				end = Math.max(active.start, active.end);
 			const ticks = w < 350 ? 1 : 2;
-			for (let j = 0; j <= ticks; j++) {
-				const f = j / ticks,
-					hz = active.log
-						? start * (end / start) ** f
-						: start + (end - start) * f;
+			const tickHz = Array.from({ length: ticks + 1 }, (_, j) =>
+				shown.at(j / ticks),
+			);
+			// The last pair is the closest in relative terms on a linear axis and typical on a log one.
+			const digits = tickDigits(tickHz[ticks - 1], tickHz[ticks], 1);
+			for (const [j, hz] of tickHz.entries()) {
 				ctx.textAlign = j === 0 ? "left" : j === ticks ? "right" : "center";
 				ctx.fillText(
-					quantity(hz, "Hz"),
+					quantity(hz, "Hz", { digits }),
 					x(hz),
 					h - 9,
 					(right - left) / (ticks + 1),
@@ -248,6 +286,11 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 				ctx.lineTo(x(hz), bottom);
 			}
 			ctx.stroke();
+			// Points outside a zoomed view stay out of the axis labels.
+			ctx.save();
+			ctx.beginPath();
+			ctx.rect(left - 3, 0, right - left + 6, h);
+			ctx.clip();
 			if (primary === "maxV") {
 				ctx.fillStyle = style.getPropertyValue("--c4");
 				ctx.globalAlpha = 0.12;
@@ -301,6 +344,10 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 				ctx.lineTo(px, bottom);
 				ctx.stroke();
 			}
+			// The scale covers the points in view, so a line to a point outside it can leave the plot.
+			ctx.beginPath();
+			ctx.rect(left - 3, top - 3, right - left + 6, bottom - top + 6);
+			ctx.clip();
 			for (const [i, key] of keys.entries()) {
 				ctx.strokeStyle = ctx.fillStyle = style.getPropertyValue(
 					i ? "--c4" : "--c3",
@@ -330,14 +377,17 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 				}
 				ctx.stroke();
 			}
+			ctx.restore();
 		}
 	}
 	for (const canvas of canvases)
 		canvas.onclick = (e) => {
-			if (!active || !series.length) return;
+			if (!active || !series.length || zoom.panned(canvas)) return;
 			const scale = frequencyScale(active),
-				pos =
-					(e.offsetX - plotLeft) / (canvas.clientWidth - plotLeft - plotRight);
+				pos = planFraction(
+					zoom.view,
+					(e.offsetX - plotLeft) / (canvas.clientWidth - plotLeft - plotRight),
+				);
 			let nearest = 0;
 			for (let i = 1; i < series.length; i++)
 				if (
@@ -355,6 +405,7 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 			planned = plan.switching ? frequencies(plan) : [];
 			plannedIndex = new Map(planned.map((hz, index) => [hz, index]));
 			marker = -1;
+			zoom.fit(FREQUENCY_STEPS);
 			host.hidden = true;
 		},
 		mark(i: number) {

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cutoff, frequencyScale, normalized } from "../src/response.ts";
+import {
+	cutoff,
+	FREQUENCY_STEPS,
+	frequencyAt,
+	frequencyScale,
+	frequencyView,
+	normalized,
+	planFraction,
+} from "../src/response.ts";
 
 const channel = { volts: 0.2, probe: 1, ac: false };
 const evidence = {
@@ -65,6 +73,31 @@ test("cutoff uses first bracket on either side of passband and declared scale ev
 	assert.ok(Math.abs(log.upper - Math.sqrt(100000)) < 1e-10);
 	assert.equal(frequencyScale({ start: 1000, end: 10, log: true })(100), 0.5);
 	assert.equal(frequencyScale({ start: 100, end: 100, log: false })(100), 0.5);
+});
+test("a zoomed frequency axis maps points, ticks and presses consistently on linear and log plans", () => {
+	// The middle quarter of the plan, so a point a quarter of the way in sits at the left edge.
+	const view = { first: FREQUENCY_STEPS * 0.25, span: FREQUENCY_STEPS * 0.5 };
+	for (const [plan, quarter, middle] of [
+		[{ start: 100, end: 500, log: false }, 200, 300],
+		[{ start: 10000, end: 1, log: true }, 10, 100],
+	]) {
+		const shown = frequencyView(plan, view);
+		assert.ok(Math.abs(shown.across(quarter)) < 1e-12);
+		assert.ok(Math.abs(shown.across(middle) - 0.5) < 1e-12);
+		assert.ok(Math.abs(shown.at(0) - quarter) < 1e-9);
+		assert.ok(Math.abs(shown.at(0.5) - middle) < 1e-9);
+		// A press halfway across the chart lands where `frequencyScale` puts the middle frequency.
+		assert.equal(planFraction(view, 0.5), 0.5);
+		assert.ok(Math.abs(frequencyScale(plan)(middle) - 0.5) < 1e-12);
+	}
+	// The unzoomed view reproduces the plan's ends exactly on a linear axis, which whole-hertz labels rely on.
+	const full = frequencyView(
+		{ start: 1000, end: 1010, log: false },
+		{ first: 0, span: FREQUENCY_STEPS },
+	);
+	assert.equal(full.at(0), 1000);
+	assert.equal(full.at(1), 1010);
+	assert.equal(frequencyAt({ start: 50, end: 50, log: true }, 0.7), 50);
 });
 test("no extrapolated cutoff or crossing through a measurement gap", () => {
 	const curve = [point(1, 0), point(2, undefined), point(3, -9)];

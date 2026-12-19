@@ -30,6 +30,8 @@ export function axisZoom(
 		changed(): void;
 		/** The step that the keys and `zoom` centre on, if the plot has one. */
 		focus?(): number | undefined;
+		/** True when a press here starts the plot's own drag, such as a cursor line, so it does not pan. */
+		claims?(event: PointerEvent): boolean;
 	},
 	{ vertical = false, minimum = 8 } = {},
 ) {
@@ -102,7 +104,7 @@ export function axisZoom(
 	canvas.addEventListener("pointerdown", (event) => {
 		if (!event.isPrimary || event.button !== 0) return;
 		panned = false;
-		if (!plot.active() || view.span === size) return;
+		if (!plot.active() || view.span === size || plot.claims?.(event)) return;
 		drag = {
 			id: event.pointerId,
 			at: at(event.clientX, event.clientY),
@@ -163,5 +165,60 @@ export function axisZoom(
 		},
 		/** True when the last press on the plot moved the view, so its click is not a tap on the plot. */
 		panned: () => panned,
+	};
+}
+
+/**
+ * One axis drawn on several canvases, such as charts that share a frequency
+ * axis: a gesture on any canvas moves the view of all of them.
+ */
+export function linkedAxisZoom<C extends HTMLElement>(
+	canvases: readonly C[],
+	plot: {
+		active(): boolean;
+		/** The plot area of `canvas` in viewport pixels. */
+		area(canvas: C): {
+			left: number;
+			top: number;
+			width: number;
+			height: number;
+		};
+		changed(): void;
+		focus?(): number | undefined;
+		claims?(canvas: C, event: PointerEvent): boolean;
+	},
+	options?: { minimum?: number },
+) {
+	const { claims } = plot;
+	let syncing = false;
+	const axes = canvases.map((canvas) => {
+		const axis = axisZoom(
+			canvas,
+			{
+				active: plot.active,
+				area: () => plot.area(canvas),
+				focus: () => plot.focus?.(),
+				claims: (event) => claims?.(canvas, event) ?? false,
+				changed() {
+					if (syncing) return;
+					syncing = true;
+					for (const other of axes) other.set(axis.view.first, axis.view.span);
+					syncing = false;
+					plot.changed();
+				},
+			},
+			options,
+		);
+		return axis;
+	});
+	return {
+		/** The view every canvas shows. */
+		view: axes[0].view,
+		fit(steps: number) {
+			for (const axis of axes) axis.fit(steps);
+		},
+		full: axes[0].full,
+		/** True when the last press on `canvas` moved the view, so its click is not a tap on the plot. */
+		panned: (canvas: C) => axes[canvases.indexOf(canvas)].panned(),
 	};
 }

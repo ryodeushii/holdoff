@@ -530,7 +530,7 @@ function controlHelp(e: HTMLElement): string | undefined {
 			break;
 		case "canvas":
 			if (e.parentElement?.id === "transient-plot")
-				return "See the raw transition with its start, settled entry, and confirmation marked. Shading shows the contact thresholds or the analog tolerance band.";
+				return "See the raw transition with its start, settled entry, and confirmation marked. Shading shows the contact thresholds or the analog tolerance band. Scroll or pinch to zoom the time axis and drag to pan; the line above then gives the time range on show. With the plot focused, + and − zoom, Left and Right pan and 0 shows the whole transition.";
 			break;
 	}
 	return undefined;

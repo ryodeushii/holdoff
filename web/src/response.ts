@@ -9,6 +9,31 @@ export function frequencyScale(plan: SweepRecord["plan"]) {
 		hi = scale(Math.max(plan.start, plan.end));
 	return (hz: number) => (hi === lo ? 0.5 : (scale(hz) - lo) / (hi - lo));
 }
+/** Steps a zoomable frequency axis is counted in; a step is far smaller than a pixel. */
+export const FREQUENCY_STEPS = 1 << 16;
+/** The closest zoom shows this many steps: 1/64 of the planned range. */
+export const FREQUENCY_MINIMUM = FREQUENCY_STEPS / 64;
+/** The frequency at `fraction` of the way along the plan's axis; the inverse of `frequencyScale`. */
+export function frequencyAt(plan: SweepRecord["plan"], fraction: number) {
+	const lo = Math.min(plan.start, plan.end),
+		hi = Math.max(plan.start, plan.end);
+	return plan.log ? lo * (hi / lo) ** fraction : lo + (hi - lo) * fraction;
+}
+/** The part of a frequency axis a zoomed chart shows, counted in `FREQUENCY_STEPS` across the whole plan. */
+type FrequencyRange = { first: number; span: number };
+/** Where a point at `fraction` across a zoomed chart sits along the whole plan, as `frequencyScale` counts it. */
+export const planFraction = (view: FrequencyRange, fraction: number) =>
+	(view.first + fraction * view.span) / FREQUENCY_STEPS;
+export function frequencyView(plan: SweepRecord["plan"], view: FrequencyRange) {
+	const scale = frequencyScale(plan);
+	return {
+		/** Where `hz` sits across the chart: 0 at its left edge, 1 at its right. */
+		across: (hz: number) =>
+			(scale(hz) * FREQUENCY_STEPS - view.first) / view.span,
+		/** The frequency at `fraction` across the chart. */
+		at: (fraction: number) => frequencyAt(plan, planFraction(view, fraction)),
+	};
+}
 export function phaseDifference(a: number, b: number) {
 	return ((a - b + 540) % 360) - 180;
 }

@@ -134,9 +134,9 @@ const helpById: Record<string, string> = {
 	"sweep-chart-note":
 		"Gaps mark missing results or phase wraps. A connecting line does not imply a measurement between points.",
 	"sweep-gain":
-		"Shows response amplitude divided by reference amplitude, in decibels. Drag to move the nearest cursor, or hold Shift to move A.",
+		"Shows response amplitude divided by reference amplitude, in decibels. Drag to move the nearest cursor, or hold Shift to move A. Scroll or pinch to zoom the frequency axis of both charts; the gain scale follows the points in view. Once zoomed, drag a cursor line to move it, drag elsewhere to pan and click to move the nearest cursor. With the chart focused, + and − zoom, Left and Right pan and 0 shows the full sweep.",
 	"sweep-phase":
-		"Shows response phase minus reference phase, wrapped to ±180°. Drag to move the nearest cursor, or hold Shift to move A.",
+		"Shows response phase minus reference phase, wrapped to ±180°. Drag to move the nearest cursor, or hold Shift to move A. Scroll or pinch to zoom the frequency axis of both charts. Once zoomed, drag a cursor line to move it, drag elsewhere to pan and click to move the nearest cursor. With the chart focused, + and − zoom, Left and Right pan and 0 shows the full sweep.",
 	"baseline-open":
 		"Load a saved two-input sine sweep from a direct connection. Correction needs matching channels, levels, frequencies, input settings and timebase.",
 	"baseline-clear":
@@ -186,7 +186,7 @@ const helpById: Record<string, string> = {
 	"sweep-evidence-response":
 		"Shows the response channel’s saved range, coupling and probe factor for this capture.",
 	"sweep-traces":
-		"Shows both inputs on the same nominal time axis as raw ADC codes, not volts.",
+		"Shows both inputs on the same nominal time axis as raw ADC codes, not volts. Scroll or pinch to zoom the time axis and drag to pan. With the plot focused, + and − zoom, Left and Right pan and 0 shows every sample.",
 };
 
 const arbHelp: Record<string, string> = {
@@ -315,6 +315,6 @@ export function generatorHelp(e: HTMLElement): string | undefined {
 	if (e.matches("#sweep-panel [data-switching-summary]"))
 		return "Summarizes consecutive passing frequencies from the low end, plus failed, incomplete and untested points. Passing above a gap does not close it.";
 	if (e.matches("#sweep-panel .switch-plots canvas"))
-		return "Shows how switching measurements vary with frequency. Select a point to inspect its captured inputs.";
+		return "Shows how switching measurements vary with frequency. Select a point to inspect its captured inputs. Scroll or pinch to zoom the frequency axis of all four charts and drag to pan. With a chart focused, + and − zoom on the inspected point, Left and Right pan and 0 shows the full sweep.";
 	return undefined;
 }

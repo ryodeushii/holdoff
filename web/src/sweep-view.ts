@@ -1,11 +1,38 @@
+import { tickDigits } from "./axis-zoom.ts";
 import { defaults as channelColors } from "./layout-data.ts";
 import { timing } from "./settings.ts";
 import type { SweepEvidence } from "./sweep.ts";
+
+const LEFT = 37,
+	RIGHT = 12,
+	TOP = 9,
+	BOTTOM = 23;
+
+/** The plot area of the evidence canvas in viewport pixels. */
+export function evidenceArea(canvas: HTMLCanvasElement) {
+	const { left, top, width, height } = canvas.getBoundingClientRect();
+	return {
+		left: left + LEFT,
+		top: top + TOP,
+		width: width - LEFT - RIGHT,
+		height: height - TOP - BOTTOM,
+	};
+}
+
+/** How many samples the plot covers: the fitted window, or the usable capture. */
+export function evidenceSamples(
+	{ firstSample, endSample, fittedSamples }: SweepEvidence,
+	fitOnly: boolean,
+) {
+	return fitOnly && fittedSamples ? fittedSamples : endSample - firstSample;
+}
 
 export function drawSweepEvidence(
 	canvas: HTMLCanvasElement,
 	evidence: SweepEvidence,
 	fitOnly: boolean,
+	/** The sample intervals to draw, counted from the first sample the plot covers. */
+	view: { first: number; span: number },
 ) {
 	const width = canvas.clientWidth;
 	const height = canvas.clientHeight;
@@ -19,32 +46,26 @@ export function drawSweepEvidence(
 	if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
 	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 	ctx.clearRect(0, 0, width, height);
-	const {
-		firstSample,
-		endSample,
-		fittedSamples,
-		raw,
-		reference,
-		response,
-		timeUs,
-	} = evidence;
-	const count =
-		fitOnly && fittedSamples ? fittedSamples : endSample - firstSample;
+	const { firstSample, fittedSamples, raw, reference, response, timeUs } =
+		evidence;
+	const { first, span } = view;
+	const last = first + span;
 	const style = getComputedStyle(canvas);
-	const left = 37;
-	const right = width - 12;
-	const top = 9;
-	const bottom = height - 23;
+	const left = LEFT;
+	const right = width - RIGHT;
+	const top = TOP;
+	const bottom = height - BOTTOM;
 	const plotWidth = right - left;
 	const intervalNs = timing(timeUs).intervalNs;
-	const spanUs = ((count - 1) * intervalNs) / 1000;
-	const axisScale = spanUs >= 1000 ? 1000 : 1;
+	const firstUs = (first * intervalNs) / 1000;
+	const lastUs = (last * intervalNs) / 1000;
+	const axisScale = lastUs >= 1000 ? 1000 : 1;
 	const axisUnit = axisScale === 1000 ? "ms" : "µs";
-	const x = (sample: number) => left + (sample * plotWidth) / (count - 1);
+	const x = (sample: number) => left + ((sample - first) * plotWidth) / span;
 	const y = (code: number) => bottom - (code * (bottom - top)) / 255;
-	if (!fitOnly && fittedSamples && fittedSamples < count) {
+	if (!fitOnly && fittedSamples && fittedSamples - 1 < last) {
 		ctx.fillStyle = style.getPropertyValue("--panel");
-		const endFit = x(fittedSamples - 1);
+		const endFit = Math.max(left, x(fittedSamples - 1));
 		ctx.fillRect(endFit, top, right - endFit, bottom - top);
 	}
 	ctx.font = `11px ${style.getPropertyValue("--mono")}`;
@@ -61,11 +82,15 @@ export function drawSweepEvidence(
 		ctx.fillText(String(code), left - 6, row);
 	}
 	const divisions = width >= 340 ? 4 : width >= 220 ? 2 : 1;
+	const digits = tickDigits(firstUs, lastUs, divisions, 3);
 	ctx.textBaseline = "top";
 	for (let i = 0; i <= divisions; i++) {
 		const col = left + (i * plotWidth) / divisions;
 		const time = Number(
-			((i * spanUs) / (divisions * axisScale)).toPrecision(3),
+			(
+				(firstUs + (i * (lastUs - firstUs)) / divisions) /
+				axisScale
+			).toPrecision(digits),
 		);
 		ctx.moveTo(col, top);
 		ctx.lineTo(col, bottom);
@@ -89,23 +114,23 @@ export function drawSweepEvidence(
 			channelColors[channel - 1];
 		ctx.lineWidth = 1.25;
 		ctx.beginPath();
-		if (count <= plotWidth * 2) {
+		if (span + 1 <= plotWidth * 2) {
 			ctx.setLineDash(dashed ? [3, 2] : []);
-			ctx.moveTo(left, y(raw.getUint8(offset)));
-			for (let i = 1; i < count; i++)
+			ctx.moveTo(left, y(raw.getUint8(offset + 2 * first)));
+			for (let i = first + 1; i <= last; i++)
 				ctx.lineTo(x(i), y(raw.getUint8(offset + 2 * i)));
 		} else {
 			// Preserve each pixel column's extrema, including short clipped samples.
 			ctx.setLineDash([]);
 			for (let col = 0; col <= plotWidth; col++) {
-				const first = Math.ceil((col * (count - 1)) / plotWidth);
+				const start = first + Math.ceil((col * span) / plotWidth);
 				const end = Math.min(
-					count,
-					Math.ceil(((col + 1) * (count - 1)) / plotWidth),
+					last + 1,
+					first + Math.ceil(((col + 1) * span) / plotWidth),
 				);
-				let low = raw.getUint8(offset + 2 * first);
+				let low = raw.getUint8(offset + 2 * start);
 				let high = low;
-				for (let i = first + 1; i < end; i++) {
+				for (let i = start + 1; i < end; i++) {
 					const code = raw.getUint8(offset + 2 * i);
 					low = Math.min(low, code);
 					high = Math.max(high, code);

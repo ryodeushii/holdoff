@@ -321,6 +321,13 @@
 	display: block;
 	width: 100%;
 	height: 154px;
+	/* A sideways drag pans the zoomed plot; a vertical one still scrolls the panel. */
+	touch-action: pan-y;
+}
+/* The charts sit directly under their titles and legends, where an outer ring would cross the text. */
+.sweep-chart canvas:focus-visible,
+#sweep-traces:focus-visible {
+	outline-offset: -2px;
 }
 @media (pointer: coarse) {
 	.sweep-panel summary,
