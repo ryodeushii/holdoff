@@ -38,7 +38,10 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # CI builds what the public page serves: the hosted app cannot write the scope's EEPROM.
       - run: pnpm build
+        env:
+          VITE_HOSTED: "1"
       - run: pnpm test
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

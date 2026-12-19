@@ -1,3 +1,5 @@
+import { scopeWrites } from "./scope-writes.ts";
+
 const modes: Record<string, string> = {
 	bench:
 		"View signals against time. Drag across the trace to measure a region, or move a channel label to separate overlapping signals.",
@@ -95,8 +97,7 @@ const tips: Record<string, string> = {
 		"Release USB and clear any temporary zero shifts. This does not erase check history.",
 	"endpoint-backup":
 		"Select the backup of the stored tables from this unit. Preview checks both tables before moving any DAC.",
-	"center-preview":
-		"Shift both DAC words equally. Retest the exact shift across every shared range on two more passes. Select only the groups you want to review. Only repeatable improvements reach review. No EEPROM write.",
+	"center-preview": `Shift both DAC words equally. Retest the exact shift across every shared range on two more passes. ${scopeWrites ? "Select only the groups you want to review. Only repeatable improvements reach review. " : ""}No EEPROM write.`,
 	"zero-recovery":
 		"Check large 2 mV/div offsets using a separate 5 mV/div sweep. Tests temporary positions and restores stored settings. Never changes the stored tables.",
 	"endpoint-run":

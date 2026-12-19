@@ -12,6 +12,7 @@ import {
 } from "./offset-store.ts";
 import { storedProbe } from "./probe.ts";
 import { railEstimate } from "./rail-estimate.ts";
+import { scopeWrites } from "./scope-writes.ts";
 import { ranges } from "./settings.ts";
 import type { Exclusive } from "./zero-center.ts";
 import { address, fingerprint, type Result } from "./zero-model.ts";
@@ -54,7 +55,8 @@ function showCenter(
 	root: HTMLElement,
 	passes: Result[][],
 	stored: DataView,
-	select: (cells: ReadonlySet<number>) => void,
+	// Selection only feeds a save review, so hosted builds show results alone.
+	select?: (cells: ReadonlySet<number>) => void,
 ) {
 	const repeat = passes[passes.length - 1];
 	const choices = new Map<number, HTMLInputElement>();
@@ -74,7 +76,7 @@ function showCenter(
 			? `${lo}–${hi} → ${lo + row.delta}–${hi + row.delta} · shift ${row.delta > 0 ? "+" : ""}${row.delta} · span ${hi - lo}`
 			: `Pass ${failed + 1} · ${visits[failed].delta ? "Failed verification" : failed ? "Not repeatable" : "No eligible shift"}`;
 		const label = `CH${ch + 1} · ${[1000, 500, 250][slot]} MS/s · ${ranges[indices[0]]}–${ranges[indices[indices.length - 1]]} V/div`;
-		if (row.accepted) {
+		if (select && row.accepted) {
 			const choice = document.createElement("label"),
 				box = document.createElement("input");
 			box.type = "checkbox";
@@ -154,18 +156,23 @@ export function selfCalibration(
 	stop: () => void,
 	clearScope: () => void,
 ) {
-	const file = node<HTMLInputElement>("#endpoint-backup"),
-		phrase = node<HTMLInputElement>("#endpoint-confirm");
+	const file = node<HTMLInputElement>("#endpoint-backup");
 	const preview = node<HTMLButtonElement>("#endpoint-run"),
 		center = node<HTMLButtonElement>("#center-preview"),
 		recovery = node<HTMLButtonElement>("#zero-recovery"),
-		save = node<HTMLButtonElement>("#endpoint-save"),
-		restore = node<HTMLButtonElement>("#endpoint-restore"),
-		commit = node<HTMLButtonElement>("#endpoint-commit"),
 		cancel = node<HTMLButtonElement>("#endpoint-cancel");
+	// Hosted builds never mount the save and restore review controls.
+	const writes = scopeWrites
+		? {
+				phrase: node<HTMLInputElement>("#endpoint-confirm"),
+				save: node<HTMLButtonElement>("#endpoint-save"),
+				restore: node<HTMLButtonElement>("#endpoint-restore"),
+				commit: node<HTMLButtonElement>("#endpoint-commit"),
+				confirm: node("#endpoint-approval"),
+			}
+		: undefined;
 	const status = node("#endpoint-status"),
-		results = node("#endpoint-results"),
-		confirm = node("#endpoint-approval");
+		results = node("#endpoint-results");
 	const dialog = node<HTMLDialogElement>("#calibration");
 	let board: string | undefined,
 		blocked = true,
@@ -185,21 +192,24 @@ export function selfCalibration(
 			'input[type="checkbox"]',
 		))
 			box.disabled = preview.disabled;
-		save.disabled = preview.disabled || !candidate;
-		restore.disabled = locked || !file.files?.length;
 		file.disabled = locked;
-		confirm.hidden = !pending;
-		phrase.disabled = locked;
-		commit.disabled =
-			locked ||
-			!pending ||
-			pending.review.phrase !== phrase.value ||
-			(pending.operation.kind === "save" && !bare);
+		if (writes) {
+			const { phrase, save, restore, commit, confirm } = writes;
+			save.disabled = preview.disabled || !candidate;
+			restore.disabled = locked || !file.files?.length;
+			confirm.hidden = !pending;
+			phrase.disabled = locked;
+			commit.disabled =
+				locked ||
+				!pending ||
+				pending.review.phrase !== phrase.value ||
+				(pending.operation.kind === "save" && !bare);
+		}
 		cancel.disabled = !busy;
 	}
 	function invalidate() {
 		pending = undefined;
-		phrase.value = "";
+		if (writes) writes.phrase.value = "";
 		render();
 	}
 	function reset() {
@@ -226,7 +236,7 @@ export function selfCalibration(
 			(action === "restore" ? { kind: "restore" as const } : candidate);
 		if (action === "commit" && !approval) return;
 		if (operation?.kind !== "restore" && !bare) return;
-		const typed = phrase.value;
+		const typed = writes?.phrase.value ?? "";
 		busy = true;
 		invalidate();
 		if (measuring) {
@@ -273,34 +283,40 @@ export function selfCalibration(
 							signal.throwIfAborted();
 							const final = trial[trial.length - 1];
 							const eligible = final.filter((r) => r.accepted).length;
-							showCenter(results, trial, offset, (selected) => {
-								candidate = undefined;
-								invalidate();
-								if (!bare || blocked || busy || key !== board) return;
-								if (selected.size) {
-									const offsetPlan = selectedCenterOffsets(
-										offset,
-										final,
-										selected,
-									);
-									const changed = changedCells(offset, offsetPlan);
-									if (
-										changed.length !== selected.size ||
-										changed.some((c) => !selected.has(c))
-									)
-										throw Error(
-											"Selection does not match the proposed changes.",
+							showCenter(
+								results,
+								trial,
+								offset,
+								writes &&
+									((selected) => {
+										candidate = undefined;
+										invalidate();
+										if (!bare || blocked || busy || key !== board) return;
+										if (selected.size) {
+											const offsetPlan = selectedCenterOffsets(
+												offset,
+												final,
+												selected,
+											);
+											const changed = changedCells(offset, offsetPlan);
+											if (
+												changed.length !== selected.size ||
+												changed.some((c) => !selected.has(c))
+											)
+												throw Error(
+													"Selection does not match the proposed changes.",
+												);
+											candidate = { kind: "save", offset: offsetPlan, key };
+										}
+										message(
+											`${selected.size} of ${eligible} selected. Review the selection before saving. Nothing written.`,
 										);
-									candidate = { kind: "save", offset: offsetPlan, key };
-								}
-								message(
-									`${selected.size} of ${eligible} selected. Review the selection before saving. Nothing written.`,
-								);
-								render();
-							});
+										render();
+									}),
+							);
 							message(
 								eligible
-									? `${eligible} groups passed all three checks. Select groups to review. Nothing written.`
+									? `${eligible} groups passed all three checks. ${writes ? "Select groups to review. " : ""}Nothing written.`
 									: "No repeatable center improvements. Stored calibration unchanged.",
 							);
 							return;
@@ -360,7 +376,7 @@ export function selfCalibration(
 						pending = { review, operation };
 						node("#endpoint-challenge").textContent =
 							`${review.kind === "save" ? "Save new offsets" : "Restore previous offsets"} · ${review.cells.length} pairs · ${review.from.slice(0, 12)} → ${review.to.slice(0, 12)}. Type ${review.phrase} to authorize this EEPROM change.`;
-						commit.textContent =
+						node("#endpoint-commit").textContent =
 							review.kind === "save"
 								? "Save to scope"
 								: "Restore previous calibration";
@@ -389,13 +405,15 @@ export function selfCalibration(
 		invalidate();
 		message("");
 	};
-	phrase.oninput = render;
 	preview.onclick = () => void run("preview");
 	center.onclick = () => void run("center");
 	recovery.onclick = () => void run("recovery");
-	save.onclick = () => void run("save");
-	restore.onclick = () => void run("restore");
-	commit.onclick = () => void run("commit");
+	if (writes) {
+		writes.phrase.oninput = render;
+		writes.save.onclick = () => void run("save");
+		writes.restore.onclick = () => void run("restore");
+		writes.commit.onclick = () => void run("commit");
+	}
 	cancel.onclick = stop;
 	dialog.addEventListener("cancel", (e) => {
 		if (busy) {

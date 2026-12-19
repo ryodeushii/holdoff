@@ -9,6 +9,7 @@ import {
 	sameBytes,
 } from "./offset-plan.ts";
 import { type StoredTables, transaction, transfer } from "./probe.ts";
+import { scopeWrites } from "./scope-writes.ts";
 import { address, fingerprint } from "./zero-model.ts";
 
 const vendor = {
@@ -73,6 +74,11 @@ export async function offsetTransaction(
 		progress: (text: string) => void;
 	},
 ): Promise<Review> {
+	// Second line of defence: hosted pages never mount the review controls.
+	if (!scopeWrites)
+		throw Error(
+			"Saving to the scope is not available on the hosted page. Use a local build.",
+		);
 	const { info, gain, offset } = tables;
 	const key = await fingerprint(info, offset, gain);
 	if (operation.kind === "save" && operation.key !== key)
