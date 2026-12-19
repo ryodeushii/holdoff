@@ -23,7 +23,7 @@ import {
 } from "./math-traces.ts";
 import { arithmetic } from "./measure.ts";
 import { compareBurst } from "./overlay.ts";
-import { type Fingers, pinchView } from "./pinch.ts";
+import { pinchGesture, type Range } from "./pinch.ts";
 import { powerPanel } from "./power.ts";
 import { type DisplayResult, processing } from "./processing.ts";
 import { readings } from "./readings.ts";
@@ -696,6 +696,8 @@ export const baseline = recordedReference(
 		zoom,
 		move,
 		panning: () => pan,
+		range: viewRange,
+		show: showRange,
 	},
 );
 const xSource = node<HTMLSelectElement>("#xy-x"),
@@ -878,6 +880,14 @@ function move(start: number) {
 	draw();
 }
 const minSpan = 32;
+function viewRange(): Range {
+	return { first, span, size, minimum: minSpan };
+}
+function showRange(start: number, length: number) {
+	if (length === span && start === first) return;
+	span = length;
+	move(start);
+}
 function zoom(factor: number, at = 0.5) {
 	const previous = span;
 	span = Math.min(size, Math.max(minSpan, Math.round(span * factor)));
@@ -1227,20 +1237,17 @@ type Gesture = {
 	moved: boolean;
 };
 let drag: Gesture | undefined;
-const touches = new Map<number, { x: number; y: number }>();
-let pinch: { first: number; span: number; from: Fingers } | undefined;
-function fingers(): Fingers {
-	const [a, b] = touches.values();
-	const { left, width } = geometry();
-	return {
-		middle:
-			((a.x + b.x) / 2 - trace.getBoundingClientRect().left - left) / width,
-		distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
-	};
-}
-function releaseTouch(e: PointerEvent) {
-	if (touches.delete(e.pointerId)) pinch = undefined;
-}
+const pinching = pinchGesture(trace, {
+	area() {
+		const { left, width } = geometry();
+		return { left: trace.getBoundingClientRect().left + left, width };
+	},
+	begin() {
+		cancelDrag();
+		return viewRange();
+	},
+	show: showRange,
+});
 function updatePointer(e: PointerEvent) {
 	if (!drag || drag.id !== e.pointerId) return;
 	const delta = e.clientX - drag.x;
@@ -1314,17 +1321,7 @@ function updatePointer(e: PointerEvent) {
 	}
 }
 trace.onpointerdown = (e) => {
-	if (e.pointerType === "touch" && touches.size < 2) {
-		touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-		if (touches.size === 2) {
-			// A second finger turns the gesture into zoom and pan; whatever the first finger had started is undone.
-			trace.setPointerCapture(e.pointerId);
-			cancelDrag();
-			pinch = { first, span, from: fingers() };
-			return;
-		}
-	}
-	if (drag || pinch || !e.isPrimary || e.button !== 0) return;
+	if (drag || pinching() || !e.isPrimary || e.button !== 0) return;
 	const action = tool(e);
 	const label = marker(e);
 	const channel = label >= 0 ? label : target.selectedIndex - 1;
@@ -1353,19 +1350,7 @@ trace.onpointerdown = (e) => {
 			: "resize";
 };
 trace.onpointermove = (e) => {
-	const touch = touches.get(e.pointerId);
-	if (touch) {
-		touch.x = e.clientX;
-		touch.y = e.clientY;
-	}
-	if (pinch) {
-		if (!touch) return;
-		const view = pinchView(pinch, pinch.from, fingers(), size, minSpan);
-		if (view.span === span && view.first === first) return;
-		span = view.span;
-		move(view.first);
-		return;
-	}
+	if (pinching()) return;
 	if (drag) {
 		updatePointer(e);
 		return;
@@ -1380,7 +1365,6 @@ trace.onpointermove = (e) => {
 				: "resize";
 };
 trace.onpointerup = (e) => {
-	releaseTouch(e);
 	if (!drag || drag.id !== e.pointerId) return;
 	updatePointer(e);
 	loupe.hidden = true;
@@ -1406,7 +1390,6 @@ function cancelDrag() {
 	draw();
 }
 trace.onpointercancel = trace.onlostpointercapture = (e) => {
-	releaseTouch(e);
 	if (drag?.id === e.pointerId) cancelDrag();
 };
 function setTool(tool: "pan" | "select" | "position") {

@@ -210,7 +210,7 @@ const tips: Record<string, string> = {
 		"Show or hide the side panel with readings and tools. Hiding it gives the waveform the full width.",
 	"dock-close": "Close the side panel to make more room for the waveform.",
 	trace:
-		"Tap to place the cursor, or drag to select a range. Wheel to zoom, Shift-drag to pan, or use Left and Right to step the cursor.",
+		"Tap to place the cursor, or drag to select a range. Wheel or pinch to zoom, Shift-drag to pan, or use Left and Right to step the cursor.",
 	overview:
 		"Choose a location in the full record to pan there. When zoomed, Left and Right pan; Home and End go to the ends.",
 	region:

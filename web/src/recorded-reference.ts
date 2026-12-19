@@ -7,6 +7,7 @@ import {
 import { node } from "./dom.ts";
 import { envelopeEditor } from "./envelope-editor.ts";
 import { FailureQuota, failureLimit } from "./failure-quota.ts";
+import { pinchGesture, type Range } from "./pinch.ts";
 import {
 	type Frame,
 	load,
@@ -35,6 +36,8 @@ type Navigation = {
 	zoom: (factor: number, at: number) => void;
 	move: (first: number) => void;
 	panning: () => boolean;
+	range: () => Range;
+	show: (first: number, span: number) => void;
 };
 const left = 53,
 	right = 15;
@@ -372,10 +375,22 @@ export function recordedReference(
 	let drag:
 		| { id: number; x: number; anchor: number; start: number; pan: boolean }
 		| undefined;
+	const pinching = pinchGesture(canvas, {
+		area: () => ({
+			left: canvas.getBoundingClientRect().left + left,
+			width: canvas.clientWidth - left - right,
+		}),
+		begin() {
+			if (!visible()) return;
+			drag = undefined;
+			return nav.range();
+		},
+		show: nav.show,
+	});
 	const index = (e: PointerEvent) =>
 		first + Math.min(span - 1, Math.floor(span * fraction(e)));
 	canvas.onpointerdown = (e) => {
-		if (!visible() || drag || e.button !== 0) return;
+		if (!visible() || drag || pinching() || e.button !== 0) return;
 		canvas.setPointerCapture(e.pointerId);
 		drag = {
 			id: e.pointerId,

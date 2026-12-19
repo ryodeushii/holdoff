@@ -1,5 +1,6 @@
 import "./switch-plot.css";
 import type { SimInput } from "./debounce.ts";
+import { pinchGesture } from "./pinch.ts";
 import type { Step, SwitchTrace, Thresholds } from "./switch-types.ts";
 import { tracePath } from "./trace-samples.ts";
 
@@ -20,7 +21,7 @@ const output = { high: 226, low: 242 };
 const axisY = 255;
 const height = 290;
 const instructions =
-	"Drag to pan · Wheel to zoom · ←/→ samples · Shift + ←/→ pan · [ / ] scans";
+	"Drag to pan · Wheel or pinch to zoom · ←/→ samples · Shift + ←/→ pan · [ / ] scans";
 const clamp = (n: number, min: number, max: number) =>
 	Math.max(min, Math.min(n, max));
 const number = (n: number, precision = 9) =>
@@ -532,6 +533,18 @@ export function switchPlot(root: HTMLElement) {
 		return Math.round(time);
 	}
 
+	const pinching = pinchGesture(frame, {
+		area: () => ({
+			left: canvas.getBoundingClientRect().left + left,
+			width: plotWidth(),
+		}),
+		begin() {
+			if (!trace || max < 2) return;
+			drag = undefined;
+			return { first, span: last - first, size: max, minimum: 1 };
+		},
+		show: (start, size) => windowTo(start, size, "Custom"),
+	});
 	frame.addEventListener("pointerdown", (event) => {
 		if (!trace || event.button !== 0 || !event.isPrimary) return;
 		frame.focus({ preventScroll: true });
@@ -541,7 +554,7 @@ export function switchPlot(root: HTMLElement) {
 		inspect();
 	});
 	frame.addEventListener("pointermove", (event) => {
-		if (!trace || !event.isPrimary) return;
+		if (!trace || !event.isPrimary || pinching()) return;
 		if (drag?.id === event.pointerId && drag.span < max) {
 			const start = clamp(
 				Math.round(

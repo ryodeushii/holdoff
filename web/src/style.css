@@ -188,6 +188,8 @@ canvas {
 	width: 100%;
 	height: 100%;
 	display: block;
+	/* A pinch on a chart zooms that chart or does nothing. Without this the browser zooms the whole page. */
+	touch-action: pan-x pan-y;
 }
 #trace {
 	cursor: crosshair;
