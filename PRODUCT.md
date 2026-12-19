@@ -85,7 +85,7 @@ Work in this order. A software match is not a hardware trigger. Preserve origina
 
 The browser runs the instrument locally. A static HTTPS host only serves the files in `web/dist/`. The app needs no backend, database or local USB daemon. Captures and recordings stay in the browser or in files the user exports.
 
-The source is released under the MIT license and the app is hosted on [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages). GitHub Actions runs the Rust and web checks, builds the app and publishes only `web/dist/` from a passing revision of `main`. After the first deployment, verify the project subpath, USB permission prompt, offline reload and update behavior before announcing the URL. An update must not interrupt a running acquisition or generator.
+The source is released under the MIT license and the app is hosted on [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages). GitHub Actions runs the Rust and web checks, builds the app and publishes only `web/dist/` from a passing revision of `main`. The first deployment at <https://ryodeushii.github.io/holdoff/> loaded under the project subpath, ran the examples and reloaded offline in Chromium. The USB permission prompt from that origin and the update behavior still need a check with a scope connected. An update must not interrupt a running acquisition or generator.
 
 The hosted build omits saving offsets to the scope and restoring them: restoring from a backup has not been exercised on hardware. A local build provides both. The project may move to GPL-3.0-or-later if supporting another device requires GPL code.
 
