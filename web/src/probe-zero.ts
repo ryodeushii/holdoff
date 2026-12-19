@@ -227,18 +227,41 @@ export function mountProbeZero(
 	const remove = field<HTMLButtonElement>("[data-remove]");
 	const active = field("[data-active]");
 	const message = field("[data-message]");
-	const rows = read().channels.map(() => {
+	const rows = read().channels.map((_, ch) => {
+		const row = document.createElement("span");
 		const label = document.createElement("label");
 		const check = document.createElement("input");
 		const text = document.createTextNode("");
+		const enable = document.createElement("button");
+		row.className = "probe-zero-input";
 		check.type = "checkbox";
 		check.onchange = () => {
 			confirmShort.checked = false;
 			refresh();
 		};
+		// The dialog covers the scope strip, so an input that is off or on AC is made ready here.
+		enable.type = "button";
+		enable.onclick = () => {
+			const s = read();
+			const next = {
+				...s,
+				channels: s.channels.map((input, i) =>
+					i === ch ? { ...input, enabled: true, ac: false } : input,
+				),
+			};
+			try {
+				validate(next);
+				apply(next);
+				report(`CH${ch + 1} is on with DC coupling.`);
+			} catch (error) {
+				failure(error);
+			}
+			refresh();
+		};
 		label.append(check, text);
-		inputs.append(label);
-		return { check, text };
+		row.append(label, enable);
+		inputs.append(row);
+		return { check, text, enable };
 	});
 	let blocked = true;
 	let working = false;
@@ -258,9 +281,18 @@ export function mountProbeZero(
 		let eligible = false;
 		let selected = false;
 		const matches: string[] = [];
-		for (const [ch, { check, text }] of rows.entries()) {
+		for (const [ch, { check, text, enable }] of rows.entries()) {
 			const input = s.channels[ch];
 			const dc = input.enabled && !input.ac;
+			enable.hidden = dc;
+			enable.disabled = busy;
+			enable.textContent = input.enabled ? "Use DC" : "Turn on";
+			enable.setAttribute(
+				"aria-label",
+				input.enabled
+					? `Switch CH${ch + 1} to DC coupling`
+					: `Turn on CH${ch + 1}`,
+			);
 			if (
 				dc &&
 				(!priorSettings?.channels[ch].enabled || priorSettings.channels[ch].ac)
@@ -283,7 +315,7 @@ export function mountProbeZero(
 			: "Probe zero is off.";
 		const setup = eligible
 			? ` ${timeLabel(s.timeUs)}/div.`
-			: " Enable a DC input in the strip above the plot.";
+			: " Turn on an input above to zero it.";
 		if (active.textContent !== status + setup)
 			active.textContent = status + setup;
 		start.disabled = busy || !selected || !confirmShort.checked;

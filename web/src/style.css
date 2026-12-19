@@ -1363,12 +1363,17 @@ dialog :is(#level, #alternate-level),
 	padding: 0;
 	min-inline-size: 0;
 }
+/* Rows with a button are taller than rows without one. */
+.probe-zero-inputs .calibration-actions {
+	align-items: center;
+}
 #probe-zero .probe-zero-inputs legend {
 	color: var(--muted);
 	padding: 0;
 }
 #probe-zero .probe-zero-inputs label,
-.probe-zero-confirm {
+.probe-zero-confirm,
+.probe-zero-input {
 	display: inline-flex;
 	align-items: baseline;
 	gap: 5px;
