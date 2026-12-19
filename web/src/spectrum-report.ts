@@ -10,6 +10,26 @@ export interface SpectrumGate {
 	us: number;
 }
 
+export function readoutValues(list: HTMLElement) {
+	const cells = list.querySelectorAll("dd");
+	return (...values: string[]) => {
+		for (const [i, value] of values.entries()) {
+			if (cells[i].textContent !== value) cells[i].textContent = value;
+		}
+	};
+}
+
+export function decibels(value: number, unit = "dB") {
+	const text = Number.isFinite(value)
+		? value.toFixed(2).replace(/^-/, "−")
+		: value === Infinity
+			? "∞"
+			: value === -Infinity
+				? "−∞"
+				: "—";
+	return unit && text !== "—" ? `${text} ${unit}` : text;
+}
+
 export function spectrumBinAt(result: Spectrum, frequencyHz?: number) {
 	const last = result.volts.length - 1;
 	if (

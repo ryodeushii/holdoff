@@ -9,11 +9,21 @@ import {
 import { GateStats, gateHistoryLimit } from "./gate-stats.ts";
 import { captureContext } from "./lab-data.ts";
 import type { Frame } from "./record.ts";
+import { voltsPerCode } from "./settings.ts";
+import { quantity } from "./units.ts";
 import "./gate-panel.css";
 
-const fmt = (n: number) => String(Number(n.toPrecision(7)));
-const reading = (value: number | undefined, unit: string) =>
-	value === undefined ? "—" : unit ? `${fmt(value)} ${unit}` : fmt(value);
+function readingOptions(result: GateResult, frame: Frame) {
+	const { unit, gate } = result;
+	const settings = frame.acquisition?.settings;
+	const resolution =
+		unit === "µs"
+			? frame.us
+			: unit === "V" && settings && typeof gate.channel === "number"
+				? voltsPerCode(settings, gate.channel - 1)
+				: undefined;
+	return { digits: unit === "%" ? 3 : 4, resolution };
+}
 const pageSize = 24;
 const maxGates = 8;
 type Source = { frame: Frame; channel: number; start: number; end: number };
@@ -90,6 +100,8 @@ export function gatePanel(
 	}
 	function page() {
 		const result = results[active];
+		if (!source) return;
+		const options = readingOptions(result, source.frame);
 		if (offset >= indices.length) offset = 0;
 		const stop = Math.min(indices.length, offset + pageSize);
 		position.textContent = indices.length
@@ -121,7 +133,7 @@ export function gatePanel(
 			const text =
 				row.value === undefined
 					? (row.reason ?? "Unresolved")
-					: reading(row.value, result.unit);
+					: quantity(row.value, result.unit, options);
 			if (value.textContent !== text) value.textContent = text;
 		}
 	}
@@ -144,21 +156,26 @@ export function gatePanel(
 		}
 		page();
 	}
-	function frameStatistics(result: GateResult) {
+	function frameStatistics(result: GateResult, frame: Frame) {
 		const { total, resolved, min, max, mean, deviation } =
 			gates[active].stats.summary();
 		frameCount.textContent = total
 			? `${resolved} resolved · ${total - resolved} unresolved`
 			: "No new displayed frames since reset.";
 		reset.disabled = !total;
+		const options = readingOptions(result, frame);
 		for (const [i, value] of [min, max, mean, deviation].entries())
-			frameReadings[i].textContent = reading(value, result.unit);
+			frameReadings[i].textContent = quantity(
+				value ?? NaN,
+				result.unit,
+				options,
+			);
 	}
 	function evidence() {
 		const result = results[active];
 		detail.hidden = !result;
-		if (!result) return;
-		frameStatistics(result);
+		if (!result || !source) return;
+		frameStatistics(result, source.frame);
 		extremum.hidden = result.sample === undefined;
 		if (result.sample !== undefined)
 			extremum.textContent = `Locate sample ${result.sample} in this frame`;
@@ -169,7 +186,7 @@ export function gatePanel(
 			if (row.value !== undefined) values.push(row.value);
 		figure.hidden = !values.length;
 		caption.textContent = `${result.label} · ${gateMetrics[result.gate.metric]} per cycle`;
-		if (values.length) plot(chart, values, result.unit || "unitless");
+		if (values.length) plot(chart, values, result.unit);
 		note.textContent = `${values.length} resolved · ${result.rows.length - values.length} unresolved cycles in this frame. Select an interval to locate its samples.`;
 		sort();
 	}
@@ -192,7 +209,10 @@ export function gatePanel(
 		const { frame } = source;
 		while (list.childElementCount > results.length)
 			list.lastElementChild?.remove();
-		results.forEach(({ gate, value, valid, reason, label, unit }, i) => {
+		const time = (sample: number) =>
+			quantity(sample * frame.us, "µs", { resolution: frame.us });
+		results.forEach((result, i) => {
+			const { gate, value, valid, reason, label } = result;
 			let row = list.children[i];
 			if (!row) {
 				row = document.createElement("div");
@@ -225,10 +245,14 @@ export function gatePanel(
 				link.textContent = title;
 				remove.setAttribute("aria-label", `Remove ${title}`);
 			}
-			valueLabel.textContent = reading(value, unit);
+			valueLabel.textContent = quantity(
+				value ?? NaN,
+				result.unit,
+				readingOptions(result, frame),
+			);
 			coverage.textContent =
 				reason ??
-				`${fmt(gate.start * frame.us)}–${fmt(gate.end * frame.us)} µs · ${valid}/${gate.end - gate.start} samples`;
+				`${time(gate.start)} to ${time(gate.end)} · ${valid}/${gate.end - gate.start} samples`;
 		});
 		highlight();
 		evidence();
@@ -266,7 +290,7 @@ export function gatePanel(
 	reset.onclick = () => {
 		if (!source) return;
 		gates[active].stats.reset(source.frame.raw ?? source.frame, capture);
-		frameStatistics(results[active]);
+		frameStatistics(results[active], source.frame);
 	};
 	order.onchange = () => {
 		offset = 0;

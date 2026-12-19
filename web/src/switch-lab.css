@@ -44,7 +44,7 @@
 }
 #switch-dialog summary {
 	cursor: pointer;
-	color: var(--c3);
+	color: var(--good);
 }
 #switch-dialog button {
 	min-height: 34px;
@@ -92,14 +92,14 @@
 }
 #switch-dialog td:first-child {
 	text-align: left;
-	color: var(--c3);
+	color: var(--good);
 }
 #switch-dialog tr.best {
 	background: #66e1cc10;
 }
 #sl-message,
 #sl-verdict {
-	color: var(--c4);
+	color: var(--note);
 	font-size: 13px;
 	overflow-wrap: anywhere;
 }

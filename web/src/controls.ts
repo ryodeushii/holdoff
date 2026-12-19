@@ -60,6 +60,21 @@ export function describe(s: Settings) {
 	return `${timeLabel(s.timeUs)}/div${s.timeUs < 1 ? " (experimental)" : ""} · ${s.samples.toLocaleString("en-US")} pts · Trigger: ${triggerSummary(s)}${(s.pretrigger ?? 50) !== 50 ? ` · ${s.pretrigger}% pre` : ""}${suffix}`;
 }
 
+/** Settings in use that the scope strip has no direct control for. */
+export function setupNote(s: Settings) {
+	const notes: string[] = [];
+	if (s.mode) notes.push(describeMode(s.mode, s.falling));
+	if (s.alternate) notes.push(`Alternating with CH${s.alternate.source + 1}`);
+	if (!s.roll && (s.pretrigger ?? 50) !== 50)
+		notes.push(`${s.pretrigger}% pre-trigger`);
+	if (!s.roll && s.timeUs < 1) notes.push("Experimental rate");
+	if (s.calibration?.entries)
+		notes.push(`Two-point ${externalCalibrationStatus(s)}`);
+	if (s.calibration?.probeZero)
+		notes.push(`Probe zero ${matchingInputs(s, matchingProbeZero)}`);
+	return notes.join(" · ");
+}
+
 function externalCalibrationStatus(s: Settings) {
 	if (!s.calibration?.entries) return "off";
 	return matchingInputs(s, externalCorrection);
@@ -337,7 +352,7 @@ function calibrationEditor(read: () => Settings, update: () => void) {
 				? `Two-point: “${applied.name}” · ${applied.reference} · ${applied.date.slice(0, 10)}. ${status === "unmatched" ? "No enabled input matches." : `${status} match.`}`
 				: "External two-point correction off.";
 			const summary = s.calibration?.probeZero
-				? `${external} Probe zero is separate (${matchingInputs(s, matchingProbeZero)}). Clear it in Hardware before taking uncorrected readings.`
+				? `${external} Probe zero is separate (${matchingInputs(s, matchingProbeZero)}). Clear it in Device → Calibration before taking uncorrected readings.`
 				: external;
 			if (active.textContent !== summary) active.textContent = summary;
 		},
@@ -616,9 +631,7 @@ export function editor(apply: (s: Settings) => void) {
 		proposal.hidden = !prior;
 		node("#settings .primary").textContent = prior ? "Apply settings" : "Apply";
 		populate(s);
-		node("#settings h2").textContent = prior
-			? "Autoset preview"
-			: "Inputs & trigger";
+		node("#settings h2").textContent = prior ? "Autoset preview" : "Setup";
 		dialog.showModal();
 		node("#settings .settings-body").scrollTop = 0;
 	};

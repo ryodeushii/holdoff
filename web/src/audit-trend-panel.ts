@@ -1,12 +1,12 @@
 import type { AuditSpec } from "./audit.ts";
 import type { RecordingTrend } from "./audit-trend.ts";
+import { quantity } from "./units.ts";
 
 const left = 96;
 const right = 412;
 const top = 14;
 const bottom = 98;
 const rail = 117;
-const fmt = (n: number) => String(Number(n.toPrecision(7)));
 
 export function showRecordingTrend(
 	host: HTMLElement,
@@ -16,6 +16,8 @@ export function showRecordingTrend(
 ) {
 	const { points, resolved, min, max, gaps, omitted, outliers } = report;
 	const [key, title, unit] = spec.metric;
+	const format = (value: number) =>
+		quantity(value, unit, { digits: unit === "%" ? 3 : 4 });
 	const scaleX = (right - left) / Math.max(1, points.length - 1);
 	const x = (index: number) =>
 		points.length === 1 ? (left + right) / 2 : left + index * scaleX;
@@ -52,11 +54,11 @@ export function showRecordingTrend(
 				: `${outliers.length} IQR outliers (diamonds; 1.5× IQR).`;
 	host.innerHTML = `
 		<figure>
-			<figcaption>${title} (${unit}) by retained frame</figcaption>
-			<p class="lab-note">CH${spec.channel}${spec.reference ? ` · reference CH${spec.reference}` : ""} · ${fmt(spec.startUs)}–${fmt(spec.endUs)} µs (end exclusive) · ${resolved} resolved · ${points.length - resolved} unresolved</p>
-			<svg viewBox="0 0 424 156" role="img" aria-label="${title} (${unit}) against retained frame index. Unresolved frames are marked below the plot.">
+			<figcaption>${title} by retained frame</figcaption>
+			<p class="lab-note">CH${spec.channel}${spec.reference ? ` · reference CH${spec.reference}` : ""} · ${quantity(spec.startUs, "µs")} to ${quantity(spec.endUs, "µs")} (end exclusive) · ${resolved} resolved · ${points.length - resolved} unresolved</p>
+			<svg viewBox="0 0 424 156" role="img" aria-label="${title} against retained frame index. Unresolved frames are marked below the plot.">
 				<path class="lab-axis" d="M${left} ${top}V${bottom}H${right}"/>
-				${resolved ? `<text x="3" y="${y(high) + 3}">${fmt(high)}</text>${high !== low ? `<text x="3" y="${bottom + 3}">${fmt(low)}</text>` : ""}` : `<text x="${(left + right) / 2}" y="${(top + bottom) / 2}" text-anchor="middle">No resolved estimates</text>`}
+				${resolved ? `<text x="3" y="${y(high) + 3}">${format(high)}</text>${high !== low ? `<text x="3" y="${bottom + 3}">${format(low)}</text>` : ""}` : `<text x="${(left + right) / 2}" y="${(top + bottom) / 2}" text-anchor="middle">No resolved estimates</text>`}
 				<path class="lab-gridline" d="M${left} ${rail}H${right}"/>
 				<text x="3" y="${rail + 3}">Unresolved</text>
 				<text x="${x(0)}" y="137" text-anchor="middle">1</text>
@@ -71,8 +73,8 @@ export function showRecordingTrend(
 			<p class="lab-note">Intervals between captures are unknown.${gaps ? ` ${omitted} omitted captures across ${gaps} recorded ${gaps === 1 ? "gap" : "gaps"} (dashed lines).` : ""} ${screening}</p>
 		</figure>
 		<div class="lab-toolbar lab-audit-findings">
-			<button type="button" data-min${min ? "" : " hidden"}>Min${min ? ` ${fmt(low)} ${unit} · #${min.index + 1}` : ""}</button>
-			<button type="button" data-max${max ? "" : " hidden"}>Max${max ? ` ${fmt(high)} ${unit} · #${max.index + 1}` : ""}</button>
+			<button type="button" data-min${min ? "" : " hidden"}>Min${min ? ` ${format(low)} · #${min.index + 1}` : ""}</button>
+			<button type="button" data-max${max ? "" : " hidden"}>Max${max ? ` ${format(high)} · #${max.index + 1}` : ""}</button>
 			<button type="button" data-previous hidden>Previous outlier</button>
 			<button type="button" data-next hidden>Next outlier</button>
 		</div>
@@ -98,7 +100,7 @@ export function showRecordingTrend(
 		const reading =
 			typeof point.estimate === "string"
 				? `Unresolved: ${point.estimate}`
-				: `${fmt(point.estimate.value)} ${unit} · n=${point.estimate.count}`;
+				: `${format(point.estimate.value)} · n=${point.estimate.count}`;
 		const omission = point.skipped
 			? ` · ${point.skipped} omitted before this frame`
 			: "";

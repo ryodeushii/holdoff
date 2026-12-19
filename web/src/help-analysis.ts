@@ -172,7 +172,7 @@ const analysisTargets: Record<string, string> = {
 		"Filter the timeline to this ID and locate the frame on the waveform.",
 	".spi-clock":
 		"Estimates clock rate from recurring edge intervals in the visible range, omitting pauses and other rates. Sparse sampling makes the estimate less reliable.",
-	".signal-fft-summary":
+	".signal-acquisition":
 		"Bin spacing is the distance between displayed bins; 1/T reflects the actual capture duration. A longer gate separates nearby frequencies better than a finer bin grid alone.",
 	"canvas.signal-spectrum":
 		"In FFT, the vertical axis shows peak amplitude in decibels relative to one trace unit; click a bin to place the active marker. In Waterfall, read time left to right and frequency bottom to top.",
@@ -202,10 +202,10 @@ const analysisTargets: Record<string, string> = {
 		"Enter a target in hertz to read the nearest FFT bin. Use Up or Down to move one bin, or hold Shift to move ten.",
 	".signal-frequency > .signal-fields button":
 		"Remove both frequency markers and clear the frequency difference, band power and band RMS readings.",
-	".signal-frequency-readings > span":
+	".signal-frequency-readings":
 		"Marker readings show the nearest bin's frequency and peak amplitude. Δf is the absolute separation between M1 and M2.",
 	".signal-band-power":
-		"Estimates power and RMS between the two marker bins, including both endpoints and excluding DC. Leakage outside those bins is not counted.",
+		"Estimates window-power corrected power and RMS between the two marker bins, including both endpoints and excluding DC. Leakage outside those bins is not counted.",
 	".signal-harmonics > summary":
 		"Estimate harmonics at multiples of the dominant peak, up to H10 when resolvable. dBc is the level relative to that peak, not an absolute amplitude.",
 	".signal-harmonics button":

@@ -7,20 +7,21 @@ export const views = {
 export const panes = {
 	closed: "Closed",
 	events: "Events",
-	lab: "Measurements",
+	lab: "Measure",
 	processing: "Display",
 	expressions: "Math",
 	notes: "Notes",
 };
+export const groupNames = ["Cursors", "Levels"];
 export const groups = [
 	[
 		["cursor", "At cursor"],
 		["a", "A"],
 		["b", "B"],
 		["delta", "B − A"],
-		["slope", "Δ / ms"],
-		["frequency", "Hz"],
-		["duty", "Duty %"],
+		["slope", "Slope"],
+		["frequency", "Frequency"],
+		["duty", "Duty"],
 	],
 	[
 		["peak", "Pk–pk"],
@@ -36,8 +37,9 @@ export const defaults = ["#85b9ff", "#f28eae", "#66e1cc", "#f6bc68"];
 export type Layout = {
 	mode: keyof typeof views;
 	pane: keyof typeof panes;
+	/** Side panel width in px, or 0 for automatic. */
 	width: number;
-	height: number;
+	/** Readings stay hidden while no tool is open. */
 	hidden: boolean;
 	power: boolean;
 	analysis: string;
@@ -50,7 +52,6 @@ export const standard: Layout = {
 	mode: "bench",
 	pane: "closed",
 	width: 0,
-	height: 0,
 	hidden: false,
 	power: false,
 	analysis: "fft",
@@ -117,8 +118,6 @@ function valid(p: Layout, analysisModes: string[]) {
 		typeof p.power === "boolean" &&
 		Number.isInteger(p.width) &&
 		(p.width === 0 || (p.width >= 280 && p.width <= 640)) &&
-		Number.isInteger(p.height) &&
-		(p.height === 0 || (p.height >= 84 && p.height <= 2000)) &&
 		Array.isArray(p.names) &&
 		p.names.length === 4 &&
 		p.names.every((n) => typeof n === "string" && n.length <= 16) &&
@@ -147,6 +146,6 @@ export function loadLayouts(
 				valid(r.layout, analysisModes),
 		)
 	)
-		throw new Error("Invalid saved workspaces");
+		throw new Error("Invalid saved layouts");
 	return rows;
 }

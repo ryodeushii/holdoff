@@ -1,6 +1,7 @@
 import { bounce } from "./bounce.ts";
 import type { Frame } from "./record.ts";
 import { settling } from "./settling.ts";
+import { quantity } from "./units.ts";
 
 type Base = {
 	channel: number;
@@ -91,12 +92,36 @@ export function validateTransient(
 			throw Error("Enter a finite target or a positive tail duration.");
 	}
 }
+function transientDescription(c: TransientSpec, display: boolean) {
+	let rule: string;
+	if (c.kind === "bounce") {
+		const contact = display
+			? `${quantity(c.low, "V")} to ${quantity(c.high, "V")}`
+			: `${c.low}–${c.high} V`;
+		rule = `contact ${contact} · ${c.activeLow ? "active low" : "active high"}`;
+	} else {
+		const level = display ? quantity(c.level, "V") : `${c.level} V`;
+		const target =
+			c.target === null
+				? "tail estimate"
+				: display
+					? quantity(c.target, "V")
+					: `${c.target} V`;
+		const tolerance = display
+			? quantity(c.tolerance, c.percent ? "%" : "V")
+			: `${c.tolerance}${c.percent ? "%" : " V"}`;
+		rule = `start CH${c.source} at ${level} · ${target} ±${tolerance}`;
+	}
+	const hold = display ? quantity(c.holdUs, "µs") : `${c.holdUs} µs`;
+	return `CH${c.channel} ${c.direction} · ${rule} · stable ${hold} · ${c.faultsOnly ? "failures only" : "confirmed events"}`;
+}
+
 export function describeTransient(c: TransientSpec) {
-	const rule =
-		c.kind === "bounce"
-			? `contact ${c.low}–${c.high} V · ${c.activeLow ? "active low" : "active high"}`
-			: `start CH${c.source} at ${c.level} V · ${c.target === null ? "tail estimate" : `${c.target} V`} ±${c.tolerance}${c.percent ? "%" : " V"}`;
-	return `CH${c.channel} ${c.direction} · ${rule} · stable ${c.holdUs} µs · ${c.faultsOnly ? "failures only" : "confirmed events"}`;
+	return transientDescription(c, false);
+}
+
+export function displayTransient(c: TransientSpec) {
+	return transientDescription(c, true);
 }
 export function transitions(
 	frame: Pick<Frame, "channels" | "values" | "us">,
@@ -134,6 +159,17 @@ export function verdict(t: Transient, c: TransientSpec, us: number) {
 	}
 	return "Pass";
 }
+export function displayTransientMatch(
+	event: Transient,
+	spec: TransientSpec,
+	us: number,
+) {
+	const { settled, confirmed } = event;
+	if (settled === undefined || confirmed === undefined) return "";
+	const options = { resolution: us };
+	return `${transitionLabel(spec, event.rising)} · ${quantity((settled - event.start) * us, "µs", options)} to settle · confirmed at ${quantity(confirmed * us, "µs", options)} · ${verdict(event, spec, us)}`;
+}
+
 export const fmt = (v: number) => Number(v.toPrecision(7));
 export function transientMatches(
 	frame: Pick<Frame, "channels" | "values" | "us">,

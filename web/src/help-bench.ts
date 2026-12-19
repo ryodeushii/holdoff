@@ -11,6 +11,8 @@ const modes: Record<string, string> = {
 		"Prepare a waveform or frequency sweep. Opening this view does not turn on the physical output.",
 };
 const panes: Record<string, string> = {
+	readings:
+		"Show live values for each trace beside the plot. They cover the A–B selection when present, otherwise the visible range.",
 	events:
 		"Find edges, pulses, faults or sequences in captured samples. These searches are separate from the hardware trigger.",
 	lab: "Measure timing, check limits and look for outliers across frames. Use an A–B selection to isolate part of a trace.",
@@ -55,17 +57,27 @@ const tips: Record<string, string> = {
 	"note-text":
 		"Attach a label to the cursor or the selected time span. Save a session to keep your notes with the recording.",
 	"plot-style":
-		"Choose a dark plot for screens or a light background for printing. The workspace colors stay unchanged.",
+		"Choose a dark plot for screens or a light background for printing. The layout colors stay unchanged.",
 	open: "Load a saved JSON session or CSV waveform in this tab. To keep the current trace alongside it, use Open as reference.",
 	save: "Export the displayed frame or plot. For a sequence of frames, use History and export a recording.",
 	generator:
 		"Show or hide the generator controls. The indicator describes the physical output, independent of acquisition.",
+	"file-menu":
+		"Open or save captures, manage history and recordings, and load setups or layouts.",
 	device:
-		"Check the board, compare zero offsets, release USB or inspect offline status. Zero means temporary shifts are active. Due is a local reminder.",
+		"Check the board, release USB, open Calibration or inspect offline status. Zero means temporary shifts are active. Due is a local reminder.",
+	"calibration-open":
+		"Open scope zero, probe zero and self-calibration. Reading the stored tables changes nothing.",
 	single:
 		"Capture one frame and stop. In Normal mode the scope waits for a matching trigger. Shortcut: S.",
 	setup:
-		"Choose active inputs, probe factors, sampling and the hardware event that starts a capture.",
+		"Every acquisition setting in one form, including pulse and video triggers, pre-trigger and software calibration. The strip covers the common ones.",
+	"strip-note":
+		"Settings in use that the strip has no direct control for. Open Setup to change them.",
+	"time-less":
+		"Shorter time per division, to see faster detail. Shortcut: [. A running acquisition rearms.",
+	"time-more":
+		"Longer time per division, to see more of the signal. Shortcut: ]. A running acquisition rearms.",
 	undo: "Restore the previous acquisition settings. This does not undo waveform edits or recover deleted captures.",
 	experiment:
 		"Save or load inputs, trigger, generator draft and sweep plan without running them. Stop capture and output first.",
@@ -75,8 +87,6 @@ const tips: Record<string, string> = {
 		"Choose a reusable arrangement of tools, channel names, colors and favorite readings. This does not change the hardware setup.",
 	commands:
 		"Find tools, measurements and lessons by name. Open with Ctrl+K or ⌘K.",
-	trigger:
-		"Review or change the next acquisition. The displayed frame may have been captured with different settings.",
 	stats:
 		"P50 and P95 summarize read times. Longest write includes browser and file storage. USB intervals include trigger waits and storage delays, not just sampled time.",
 	check,
@@ -180,7 +190,7 @@ const tips: Record<string, string> = {
 		"Probe-tip voltage used only when the alternate input is the trigger source.",
 	defaults:
 		"Restore the standard input and trigger choices in this form. Apply to use them.",
-	math: "Add a calculated waveform from captured channels. Tools → Math lets you edit expressions or add more traces.",
+	math: "Add a calculated waveform from captured channels. Math in the side panel lets you edit expressions or add more traces.",
 	reset:
 		"Return traces to their default vertical positions. This does not change the scope’s analog zero.",
 	reference:
@@ -194,10 +204,11 @@ const tips: Record<string, string> = {
 	less: "Show a longer time span without changing the recorded samples.",
 	more: "Expand the time axis to inspect individual samples.",
 	fit: "Show the entire captured time range again. This does not change the acquisition timebase.",
-	panes: "Show or hide the measurement table to make room for the waveform.",
 	"trace-options":
-		"Show or hide secondary waveform controls, including references, snapping and readings.",
-	"dock-close": "Close the tool pane to make more room for the waveform.",
+		"More waveform tools: exact times, tracking, snapping, voltage cursors, quick math, references and trigger timing.",
+	"drawer-open":
+		"Show or hide the side panel with readings and tools. Hiding it gives the waveform the full width.",
+	"dock-close": "Close the side panel to make more room for the waveform.",
 	trace:
 		"Tap to place the cursor, or drag to select a range. Wheel to zoom, Shift-drag to pan, or use Left and Right to step the cursor.",
 	overview:
@@ -328,17 +339,21 @@ const channels: Record<string, string> = {
 	"limit to 20 MHz":
 		"Reduce high-frequency noise before sampling. Fast edges may look slower.",
 };
+const stripInput: Record<string, string> = {
+	"input-coupling": channels.coupling,
+	"input-probe": channels.probe,
+	"input-bandwidth": channels["limit to 20 MHz"],
+	"input-position": channels["zero position"],
+};
 const layout: Record<string, string> = {
 	source:
-		"Start a draft from the current view, a preset or a saved layout. Apply to switch the workspace.",
+		"Start a draft from the current view, a preset or a saved layout. Apply to switch layouts.",
 	mode: "Choose the main view to display when you apply this layout.",
-	pane: "Choose the tool panel to open below the controls. Closed leaves more room for the waveform.",
+	pane: "Choose the tool to open in the side panel. Closed shows the readings, or nothing if they are hidden.",
 	analysis: "Select the spectrum or decoder view to open with Analyze.",
-	height:
-		"Height of the tool panel in pixels. Leave it empty for automatic sizing.",
 	width:
-		"Width of the readings column on the Bench in pixels. Leave it empty for automatic sizing.",
-	show: "Reserve space for readings alongside the waveform. Hiding them does not discard captured samples.",
+		"Width of the side panel in pixels. Leave it empty for automatic sizing.",
+	show: "Show readings beside the waveform while no tool is open. Hiding them does not discard captured samples.",
 	power:
 		"Open the shunt calculator with the Math pane to inspect current, power and energy.",
 	title:
@@ -386,13 +401,18 @@ export function benchHelp(e: HTMLElement) {
 	if (e.dataset.readingKey) return readings[e.dataset.readingKey];
 	if (e instanceof HTMLInputElement && e.name === "favorite")
 		return readings[e.value];
-	if (e.matches("#inputs input"))
+	if (e.matches("#inputs input, #channels button[aria-pressed]"))
 		return "Include this input in the next capture. At fast timebases, enabling another channel can reduce the available sample rate.";
+	if (e.matches("#channels select"))
+		return "Volts per vertical division at the probe tip. Increase this if peaks clip. Reduce it to resolve small changes. The wheel steps it.";
+	if (e.matches("#channels button"))
+		return "Coupling, probe factor, 20 MHz limit and analog zero for this input.";
 	if (e.matches("#inputs select,#analog-grid input"))
 		return channels[e.getAttribute("aria-label")?.slice(4) ?? ""];
+	if (e.id.startsWith("strip-")) return tips[e.id.slice(6)] ?? tips[e.id];
 	if (e.matches("#capture-quality summary"))
 		return "Check for clipped peaks and see the voltage represented by one ADC step. Step size is not measurement accuracy.";
 	if (e.matches("#analog-options summary"))
 		return "Adjust input filtering and baseline before digitization. These change the acquired signal, unlike display controls.";
-	return tips[e.id];
+	return stripInput[e.id] ?? tips[e.id];
 }

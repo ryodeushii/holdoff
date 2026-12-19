@@ -7,6 +7,7 @@ import {
 import type { Frame } from "./record.ts";
 import {
 	describeTransient,
+	displayTransient,
 	type Transient,
 	type TransientSpec,
 	transientMatches,
@@ -222,6 +223,13 @@ function withMatchOptions(
 	if (holdoffUs)
 		description += `; holdoff ${holdoffUs} µs from match to next start`;
 	return description;
+}
+
+/** On-screen text. `describeCondition` stays stable for saved evidence. */
+export function displayCondition(c: Condition): string {
+	return c.kind === "bounce" || c.kind === "settling"
+		? displayTransient(c)
+		: describeCondition(c);
 }
 
 export function describeCondition(c: Condition): string {

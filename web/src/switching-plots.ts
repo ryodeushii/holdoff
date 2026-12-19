@@ -1,6 +1,7 @@
-import { frequencyScale, plotLeft, plotRight } from "./response.ts";
+import { frequencyScale, plotRight } from "./response.ts";
 import { frequencies, type SweepPlan, type SweepPoint } from "./sweep.ts";
 import { type SwitchingSpec, switchingLimitFields } from "./switching.ts";
+import { quantity } from "./units.ts";
 
 const cols = [
 	["delayUs", "Delay (µs)", "delay_us"],
@@ -24,7 +25,7 @@ export const switchingHeadings = [
 	"Assessment",
 	"Uncertainty",
 ];
-const fmt = (n: number) => String(Number(n.toPrecision(4)));
+const plotLeft = 76;
 export function switchingCells(p: SweepPoint) {
 	const r = p.switching;
 	return [
@@ -153,13 +154,13 @@ function edgeNames(spec: SwitchingSpec) {
 		.join(" → ");
 }
 type Numeric = (typeof cols)[number][0];
-const charts: [string, Numeric, Numeric?][] = [
-	["Delay (µs) · selected / opposite", "delayUs", "oppositeDelayUs"],
-	["Output transition (µs) · rise / fall", "riseUs", "fallUs"],
-	["Output high time (%)", "duty"],
-	["Output levels (V) · max / min", "maxV", "minV"],
+const charts: [string, string, Numeric, Numeric?][] = [
+	["Delay · selected / opposite", "µs", "delayUs", "oppositeDelayUs"],
+	["Output transition · rise / fall", "µs", "riseUs", "fallUs"],
+	["Output high time", "%", "duty"],
+	["Output levels · max / min", "V", "maxV", "minV"],
 ];
-export const switchingTemplate = `<figure class="switch-plots" hidden><figcaption><strong data-switching-summary></strong><br><span data-switching-plot-note></span></figcaption><div>${charts.map(([title]) => `<div class="sweep-chart"><strong>${title}</strong><canvas role="img" aria-label="${title} versus frequency in Hz. See point results for values and verdicts."></canvas></div>`).join("")}</div></figure>`;
+export const switchingTemplate = `<figure class="switch-plots" hidden><figcaption><strong data-switching-summary></strong><br><span data-switching-plot-note></span></figcaption><div>${charts.map(([title]) => `<div class="sweep-chart"><strong>${title}</strong><canvas role="img" aria-label="${title} versus frequency. See point results for values and verdicts."></canvas></div>`).join("")}</div></figure>`;
 
 export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 	const canvases = Array.from(host.querySelectorAll("canvas"));
@@ -178,7 +179,7 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 		const ink = style.getPropertyValue("--muted"),
 			grid = style.getPropertyValue("--edge");
 		for (const [index, canvas] of canvases.entries()) {
-			const [, primary, secondary] = charts[index];
+			const [, unit, primary, secondary] = charts[index];
 			const w = canvas.clientWidth,
 				h = canvas.clientHeight,
 				ctx = canvas.getContext("2d");
@@ -224,7 +225,7 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 			ctx.textAlign = "right";
 			ctx.beginPath();
 			for (const n of [lo, (hi + lo) / 2, hi]) {
-				ctx.fillText(fmt(n), left - 5, y(n), left - 6);
+				ctx.fillText(quantity(n, unit), left - 5, y(n), left - 6);
 				ctx.moveTo(left, y(n));
 				ctx.lineTo(right, y(n));
 			}
@@ -238,7 +239,7 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 						: start + (end - start) * f;
 				ctx.textAlign = j === 0 ? "left" : j === ticks ? "right" : "center";
 				ctx.fillText(
-					`${fmt(hz)} Hz`,
+					quantity(hz, "Hz"),
 					x(hz),
 					h - 9,
 					(right - left) / (ticks + 1),
@@ -368,12 +369,12 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 			const coverage =
 				summary.passingHz === undefined
 					? "No passing run from the lowest planned frequency."
-					: `Highest tested passing frequency from the low end: ${summary.passingHz} Hz.`;
+					: `Highest tested passing frequency from the low end: ${quantity(summary.passingHz, "Hz")}.`;
 			const caveats = [
 				`${summary.pass} pass, ${summary.fail} fail, ${summary.incomplete} incomplete, ${summary.untested} untested.`,
 				summary.firstBlockHz === undefined
 					? ""
-					: `First fail, incomplete or untested point from the low end: ${summary.firstBlockHz} Hz.`,
+					: `First fail, incomplete or untested point from the low end: ${quantity(summary.firstBlockHz, "Hz")}.`,
 				summary.untested ? "Partial sweep." : "",
 				summary.nonmonotonic ? "Nonmonotonic: a pass follows a failure." : "",
 				summary.passBeyondGap
@@ -385,14 +386,16 @@ export function switchingPlots(host: HTMLElement, select: (i: number) => void) {
 			summaryText.textContent = [coverage, ...caveats.filter(Boolean)].join(
 				" ",
 			);
-			const levels = ({ mode, low, mid, high }: SwitchingSpec["drive"]) =>
-				`${low} / ${mid} / ${high} ${mode === "volts" ? "V" : "%"}`;
+			const levels = ({ mode, low, mid, high }: SwitchingSpec["drive"]) => {
+				const unit = mode === "volts" ? "V" : "%";
+				return `${quantity(low, unit)} / ${quantity(mid, unit)} / ${quantity(high, unit)}`;
+			};
 			const limitNote = switchingLimitFields.some(
 				([key]) => spec.limits?.[key] !== undefined,
 			)
 				? " Dotted guides show optional limits."
 				: " Verdict checks logic only.";
-			plotNote.textContent = `Square ${duty}% · ${active.switching.phase}° · CH${active.reference} → CH${active.response} · ${edgeNames(spec)} · ${spec.inverted ? "inverting" : "non-inverting"}. Drive ${levels(spec.drive)} · output ${levels(spec.output)}. Solid / dashed traces in label order. Shading: ${spec.vil}–${spec.vih} V undefined.${limitNote} Delay chart symbols: circle pass, cross fail, square incomplete. Select a point to inspect.`;
+			plotNote.textContent = `Square ${quantity(duty, "%", { digits: 3 })} · ${quantity(active.switching.phase, "°")} · CH${active.reference} → CH${active.response} · ${edgeNames(spec)} · ${spec.inverted ? "inverting" : "non-inverting"}. Drive ${levels(spec.drive)} · output ${levels(spec.output)}. Solid / dashed traces in label order. Shading: ${quantity(spec.vil, "V")} to ${quantity(spec.vih, "V")} undefined.${limitNote} Delay chart symbols: circle pass, cross fail, square incomplete. Select a point to inspect.`;
 			paint();
 		},
 	};

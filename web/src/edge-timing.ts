@@ -1,4 +1,5 @@
 import type { Frame } from "./record.ts";
+import { quantity } from "./units.ts";
 
 // Search outwards from the center. Only the first crossing on either side
 // can win. Never interpolate across a missing sample.
@@ -42,6 +43,11 @@ export function edgeTiming(frame: Frame) {
 	return { sample, offsetUs: (sample - t.sample) * frame.us };
 }
 
+export function displayTiming(us: number, resolution?: number) {
+	return quantity(us, "µs", { resolution });
+}
+
+// Keep exported plot metadata in its original format.
 export function timingLabel(us: number) {
 	const [scale, unit] =
 		Math.abs(us) < 1

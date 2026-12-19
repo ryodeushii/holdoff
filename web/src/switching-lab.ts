@@ -1,11 +1,12 @@
 import type { Frame } from "./record.ts";
-import { captureLayout, captureWindow } from "./settings.ts";
+import { captureLayout, captureWindow, voltsPerCode } from "./settings.ts";
 import {
 	defaultSwitching,
-	measureSwitching,
+	displaySwitching,
 	type SwitchingResult,
 } from "./switching.ts";
 import { switchingFields } from "./switching-fields.ts";
+import { quantity } from "./units.ts";
 import "./switching-lab.css";
 
 const readouts = [
@@ -21,12 +22,6 @@ const readouts = [
 	["outputMid", "Output mid threshold", "V"],
 	["drivePeriodUs", "Measured drive period", "µs"],
 ] as const;
-
-function format(value: number | undefined, unit: string) {
-	if (value === undefined || !Number.isFinite(value)) return "—";
-	const number = Number(value.toPrecision(6));
-	return unit ? `${number} ${unit}` : String(number);
-}
 
 const logicLabels = { pass: "Pass", fail: "Fail", incomplete: "Incomplete" };
 
@@ -145,8 +140,31 @@ export function switchingLab(root: HTMLDetailsElement) {
 		text(reason, note);
 		text(warning, result?.warning ? `Uncertainty: ${result.warning}` : "");
 		warning.hidden = !result?.warning;
+		const frame = view?.frame;
+		const settings = result && frame?.acquisition?.settings;
+		const driveStep =
+			settings && spec.drive.mode === "percent"
+				? voltsPerCode(settings, Number(drive.value) - 1)
+				: undefined;
+		const outputStep =
+			settings && voltsPerCode(settings, Number(output.value) - 1);
 		for (const [i, [key, , unit]] of readouts.entries()) {
-			text(cells[i], format(result?.[key], unit));
+			const value = result?.[key];
+			if (value === undefined || !unit) {
+				text(cells[i], value === undefined ? "—" : String(value));
+				continue;
+			}
+			let resolution: number | undefined;
+			if (unit === "µs") resolution = frame?.us;
+			else if (unit === "V") {
+				if (key === "driveMid") resolution = driveStep;
+				else if (key !== "outputMid" || spec.output.mode === "percent")
+					resolution = outputStep;
+			}
+			text(
+				cells[i],
+				quantity(value, unit, { digits: unit === "%" ? 3 : 4, resolution }),
+			);
 		}
 	}
 
@@ -170,7 +188,7 @@ export function switchingLab(root: HTMLDetailsElement) {
 				frame.triggered === true,
 				settings.roll,
 			);
-		const result = measureSwitching(
+		const result = displaySwitching(
 			frame.values[activeChannels.indexOf(Number(drive.value))],
 			frame.values[activeChannels.indexOf(Number(output.value))],
 			frame.us,

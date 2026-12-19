@@ -23,6 +23,7 @@ import {
 import type { playback } from "./playback.ts";
 import type { Frame, SavedComparison } from "./record.ts";
 import { captureLayout, type Settings } from "./settings.ts";
+import { quantity } from "./units.ts";
 
 export type LiveInspection = {
 	text: string;
@@ -32,16 +33,18 @@ export type LiveInspection = {
 
 function describeTest({ spec, comparison, settings }: Inspection) {
 	const { channel, startUs, endUs, lower, upper, mask } = spec;
-	const parts = [`Gate: ${startUs}–${endUs} µs (end excluded)`];
+	const parts = [
+		`Gate: ${quantity(startUs, "µs")} to ${quantity(endUs, "µs")} (end excluded)`,
+	];
 	if (lower !== undefined || upper !== undefined)
 		parts.push(`Primary limit: ${describeLimit(spec)}`);
 	if (mask)
 		parts.push(
-			`Forbidden on CH${channel}: ${mask.startUs}–${mask.endUs} µs, ${mask.minV} to ${mask.maxV} V`,
+			`Forbidden on CH${channel}: ${quantity(mask.startUs, "µs")} to ${quantity(mask.endUs, "µs")}, ${quantity(mask.minV, "V")} to ${quantity(mask.maxV, "V")}`,
 		);
 	if (comparison)
 		parts.push(
-			`CH${comparison.input} vs saved CH${comparison.reference} ${comparison.envelope ? `(${comparison.envelope.length}-point envelope)` : `±${comparison.tolerance} V`} · ${comparison.alignment} · shift ${comparison.shiftUs} µs`,
+			`CH${comparison.input} vs saved CH${comparison.reference} ${comparison.envelope ? `(${comparison.envelope.length}-point envelope)` : `±${quantity(comparison.tolerance, "V")}`} · ${comparison.alignment} · shift ${quantity(comparison.shiftUs, "µs")}`,
 		);
 	if (settings)
 		parts.push(
@@ -58,7 +61,7 @@ function describeLimit({
 	upper,
 }: MeasurementLimit) {
 	const paired = key === "phase" || key === "delay";
-	return `CH${channel} ${title}${paired ? ` vs CH${reference}` : ""}: ${lower ?? "−∞"} to ${upper ?? "∞"} ${unit}`;
+	return `CH${channel} ${title}${paired ? ` vs CH${reference}` : ""}: ${lower === undefined ? "−∞" : quantity(lower, unit)} to ${upper === undefined ? "∞" : quantity(upper, unit)}`;
 }
 
 export function inspectionPanel(
@@ -326,7 +329,7 @@ export function inspectionPanel(
 				throw Error(
 					"History changed. Replay the test recording and test history again.",
 				);
-			status.textContent = `First failure at record ${index + 1}: ${log?.firstReason}.`;
+			status.textContent = `First failure at record ${index + 1}: ${log?.firstDisplayReason}.`;
 		});
 	loadLive.onclick = () => liveFile.click();
 	liveFile.onchange = () => {

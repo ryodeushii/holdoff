@@ -8,6 +8,7 @@ import {
 import { captureContext, csvField, metrics } from "./lab-data.ts";
 import type { Frame } from "./record.ts";
 import { maxSamples, type Settings, validate } from "./settings.ts";
+import { quantity } from "./units.ts";
 
 export type MeasurementLimit = Pick<
 	AuditSpec,
@@ -370,7 +371,7 @@ export type Verdict = {
 	sample?: number;
 };
 type Evidence = { field: string; value: number; unit: string; count?: number };
-type Check = Verdict & { evidence?: Evidence };
+type Check = Verdict & { evidence?: Evidence; maskContact?: true };
 type Row = (number | string | undefined)[];
 
 function auditCheck(frame: Frame, spec: AuditSpec): Check {
@@ -388,6 +389,7 @@ function auditCheck(frame: Frame, spec: AuditSpec): Check {
 		const { sample } = result;
 		return {
 			...result,
+			maskContact: true,
 			evidence: {
 				field: "Mask contact time",
 				value: sample * frame.us,
@@ -573,6 +575,7 @@ export function inspectionLog(test: Inspection) {
 	let count = 0;
 	let firstFailure: number | undefined;
 	let firstReason: string | undefined;
+	let firstDisplayReason: string | undefined;
 	function summary() {
 		const verdict = counts.fail
 			? "FAIL"
@@ -588,6 +591,9 @@ export function inspectionLog(test: Inspection) {
 		get firstReason() {
 			return firstReason;
 		},
+		get firstDisplayReason() {
+			return firstDisplayReason;
+		},
 		get firstFailure() {
 			return firstFailure;
 		},
@@ -596,11 +602,15 @@ export function inspectionLog(test: Inspection) {
 				throw Error(
 					`Inspection exceeds ${auditLimit.toLocaleString("en-US")} frames.`,
 				);
-			const { state, reason, sample, evidence } = evaluate(frame);
+			const { state, reason, sample, evidence, maskContact } = evaluate(frame);
 			if (state === "fail" && firstFailure === undefined) {
 				firstFailure = count;
 				firstReason =
 					sample === undefined ? reason : `${reason} (sample ${sample})`;
+				firstDisplayReason =
+					maskContact && sample !== undefined
+						? `Mask contact near ${quantity(sample * frame.us, "µs", { resolution: frame.us })} (sample ${sample})`
+						: firstReason;
 			}
 			counts[state]++;
 			const time =

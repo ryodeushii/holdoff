@@ -3,7 +3,7 @@ import { node } from "./dom.ts";
 export function parseVolts(text: string) {
 	const match =
 		/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(µ|μ|u|m|k)?V?$/i.exec(
-			text.trim(),
+			text.trim().replace("−", "-"),
 		);
 	if (!match || match[2] === "M") return NaN;
 	const prefix = match[2]?.toLowerCase();

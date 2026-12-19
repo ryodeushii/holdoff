@@ -4,10 +4,7 @@
 }
 .gate-list > div {
 	display: grid;
-	grid-template-columns: minmax(226px, 1fr) minmax(15ch, auto) minmax(
-			180px,
-			2fr
-		) auto;
+	grid-template-columns: minmax(226px, 1fr) 15ch minmax(180px, 2fr) auto;
 	align-items: center;
 	gap: 4px 12px;
 	padding: 4px 0;
@@ -35,8 +32,8 @@
 	white-space: normal;
 }
 .gate-list button[aria-pressed="true"] {
-	color: var(--c3);
-	border-color: var(--c3);
+	color: var(--good);
+	border-color: var(--good);
 }
 .gate-detail {
 	max-width: 970px;
@@ -94,7 +91,7 @@
 	white-space: normal;
 }
 .gate-cycles span:last-child {
-	color: var(--c4);
+	color: var(--note);
 	text-align: right;
 }
 [data-lab="gates"] {
@@ -102,7 +99,7 @@
 }
 @container (max-width: 630px) {
 	.gate-list > div {
-		grid-template-columns: minmax(0, 1fr) fit-content(45%);
+		grid-template-columns: minmax(0, 1fr) min(15ch, 45%);
 	}
 	.gate-list small {
 		grid-column: 1;

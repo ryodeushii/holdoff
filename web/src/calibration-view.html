@@ -1,0 +1,97 @@
+<h2 id="calibration-title">Calibration</h2>
+<section id="zero-center" aria-labelledby="zero-title">
+	<h3 id="zero-title">Scope zero</h3>
+	<section class="zero-step">
+		<h4>1. Read stored tables and download a backup</h4>
+		<p>Keep a copy of the current calibration.</p>
+		<details class="why">
+			<summary>Why</summary>
+			<p>Scope zero · Stored offsets may come from an earlier self-calibration. A backup preserves those values, not factory defaults.</p>
+		</details>
+		<div class="calibration-actions">
+			<button id="zero-read" class="primary" type="button">Read stored tables</button>
+			<button id="zero-backup" type="button" disabled hidden>Download backup</button>
+		</div>
+		<p id="zero-board"></p>
+		<label id="zero-reminder" hidden><input id="zero-remind" type="checkbox" disabled> Remind me after 30 days on this browser</label>
+	</section>
+	<section class="zero-step" id="zero-setup-step">
+		<h4>2. Confirm bare inputs and warm-up</h4>
+		<p id="zero-warm"></p>
+		<label><input id="zero-bare" type="checkbox"> All four inputs are bare, the temperature is stable and the scope has been powered for at least 20 minutes.</label>
+		<details class="why">
+			<summary>Why</summary>
+			<p>Recheck after a 5 °C temperature change. This scope does not report temperature to the app. No PSU or generator needed.</p>
+		</details>
+	</section>
+	<section class="zero-step" id="zero-trial-step" hidden>
+		<h4>3. Run zero trial</h4>
+		<p>Keep the scope connected.</p>
+		<details class="why">
+			<summary>Why</summary>
+			<p>Trial measures all ranges and three ADC modes. Relays will click. Temporary changes affect only acquisition settings, never EEPROM.</p>
+		</details>
+		<button id="zero-start" type="button" disabled>Run zero trial</button>
+	</section>
+	<div class="calibration-actions">
+		<button id="zero-stop" type="button" disabled>Stop trial</button>
+		<progress id="zero-progress" hidden max="36" value="0"></progress>
+	</div>
+	<p id="zero-status" role="status"></p>
+	<section class="zero-step" id="zero-settings-step" hidden>
+		<h4>4. Use verified shifts or stored settings</h4>
+		<p>Apply verified shifts only for this tab.</p>
+		<details class="why">
+			<summary>Why</summary>
+			<p>Use stored settings to remove the override. Releasing the device or reloading also clears it. Retest any external two-point fit after changing offsets.</p>
+		</details>
+		<div class="calibration-actions">
+			<button id="zero-use" type="button" disabled>Use verified shifts</button>
+			<button id="zero-reset" type="button" disabled>Use stored settings</button>
+		</div>
+	</section>
+	<details id="zero-history" hidden>
+		<summary>Checks and before / after</summary>
+		<select aria-label="Zero check date" id="zero-date"></select>
+		<p id="zero-detail"></p>
+		<div id="zero-results"></div>
+	</details>
+</section>
+<details id="probe-zero" class="calibration-branch"></details>
+<details id="endpoint-center" class="calibration-branch">
+	<summary>Advanced · self-calibration and restore</summary>
+	<p>Read stored tables before choosing a backup.</p>
+	<details class="why">
+		<summary>Why</summary>
+		<p>Experimental. Turn off temporary shifts, read stored tables, confirm bare inputs above and choose the backup you just downloaded. All tests run in RAM. Center correction tests the same shift in three passes without changing span. Allow up to 16 minutes. Only groups you select enter review. Endpoint search measures each end separately.</p>
+	</details>
+	<label id="endpoint-backup-field">Stored backup (.bin)<input id="endpoint-backup" type="file" accept=".bin" disabled></label>
+	<p class="endpoint-keep-connected">Keep the scope connected.</p>
+	<div class="endpoint-previews">
+		<div class="calibration-actions">
+			<button id="center-preview" type="button" disabled>Preview center correction</button>
+			<button id="endpoint-run" type="button" disabled>Preview endpoint search</button>
+			<button id="zero-recovery" type="button" disabled>Diagnose large offsets</button>
+		</div>
+		<details class="why">
+			<summary>Why</summary>
+			<p>Large offsets: use 65,536 samples per frame to estimate zero at 5 mV/div, then check 2–100 mV/div three times. Diagnostic only. Results cannot be applied or saved.</p>
+		</details>
+	</div>
+	<button id="endpoint-cancel" type="button" disabled>Stop</button>
+	<p id="endpoint-status" role="status"></p>
+	<div id="endpoint-results"></div>
+	<div class="endpoint-review">
+		<p>Saving replaces only the accepted offset pairs. A power loss can leave a partial update. Keep this browser’s site data and the previous backup for rollback. Neither review button writes to the scope.</p>
+		<div class="calibration-actions">
+			<button id="endpoint-save" type="button" disabled>Review save</button>
+			<button id="endpoint-restore" type="button" disabled>Review restore</button>
+		</div>
+		<section id="endpoint-approval" hidden>
+			<p id="endpoint-challenge"></p>
+			<label>Authorization phrase <input id="endpoint-confirm" aria-describedby="endpoint-challenge" autocomplete="off" spellcheck="false"></label>
+			<button id="endpoint-commit" type="button" disabled>Save to scope</button>
+		</section>
+	</div>
+</details>
+<div class="actions"><button id="calibration-close" type="button">Close</button></div>

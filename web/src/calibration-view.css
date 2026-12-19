@@ -1,0 +1,103 @@
+#calibration {
+	box-sizing: border-box;
+	width: min(760px, 96vw);
+	max-height: 92dvh;
+	padding: clamp(12px, 3vw, 24px);
+	border-color: var(--edge);
+	background: var(--panel);
+	overflow: auto;
+	overflow-wrap: anywhere;
+	overscroll-behavior: contain;
+}
+#calibration :focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 3px;
+}
+#zero-title,
+.zero-step h4 {
+	margin: 0;
+}
+.zero-step {
+	margin-block: 10px;
+	padding: 12px;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	background: var(--base);
+}
+.zero-step p {
+	margin-block: 6px 8px;
+}
+#calibration .why {
+	color: var(--muted);
+	margin-block: 6px;
+}
+#calibration summary {
+	cursor: pointer;
+}
+#calibration .why > summary {
+	width: fit-content;
+	padding-block: 4px;
+}
+#calibration .calibration-branch {
+	border-block-start: 1px solid var(--edge);
+	margin-block-start: 12px;
+	padding-block-start: 0;
+}
+#calibration .calibration-branch > summary {
+	padding-block: 10px;
+	font-weight: 600;
+}
+#calibration .actions {
+	margin-block-start: 16px;
+}
+#zero-center label:where(:not([hidden])),
+#endpoint-center label {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	margin-block: 8px;
+}
+#endpoint-center label {
+	flex-wrap: wrap;
+}
+#zero-board {
+	font: 12px / 1.5 var(--mono);
+}
+#zero-board:empty,
+#zero-stop:disabled,
+#endpoint-cancel:disabled,
+#endpoint-save:disabled,
+#endpoint-restore:disabled,
+#calibration:not(:has(#zero-backup:not([hidden]))) #endpoint-backup-field,
+#endpoint-center:not(:has(#center-preview:enabled)) .endpoint-previews,
+#endpoint-center:not(:has(#center-preview:enabled, #endpoint-cancel:enabled))
+	.endpoint-keep-connected,
+.endpoint-review:not(
+	:has(
+		#endpoint-save:enabled,
+		#endpoint-restore:enabled,
+		#endpoint-approval:not([hidden])
+	)
+) {
+	display: none;
+}
+/* Advanced previews share the attestation, but need the selected file rather than a new download. */
+#calibration:not(:has(#endpoint-center[open] #endpoint-backup:enabled))
+	#zero-setup-step:not([data-backup-requested]) {
+	display: none;
+}
+#calibration :is(#zero-status, #endpoint-status):empty {
+	margin: 0;
+}
+@media (pointer: coarse) {
+	#calibration :is(button, input:not([type="checkbox"]), select),
+	#calibration summary,
+	#calibration label:has(> input[type="checkbox"]) {
+		min-block-size: 44px;
+		min-inline-size: 44px;
+		align-content: center;
+	}
+	#calibration label:has(> input[type="checkbox"]) {
+		align-items: center;
+	}
+}

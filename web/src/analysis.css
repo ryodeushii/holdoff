@@ -81,7 +81,7 @@
 }
 
 .signal-field :is(select, input):focus-visible {
-	outline: 1px solid var(--c4);
+	outline: 1px solid var(--accent);
 	outline-offset: 1px;
 }
 
@@ -97,30 +97,36 @@
 }
 .spi-guide summary {
 	cursor: pointer;
-	color: var(--c3);
+	color: var(--good);
 }
 .spi-guide p {
 	margin: 5px 0;
 }
 .spi-clock {
 	font: 11px / 1.5 var(--mono);
-	color: var(--c4);
+	color: var(--note);
 }
 .signal-summary {
-	color: var(--muted);
 	flex: none;
 	height: 2lh;
 	overflow: auto;
-	font: 11px / 1.4 var(--mono);
+	font-size: 11px;
+	line-height: 1.4;
+}
+
+.signal-summary-text {
+	color: var(--muted);
+	font-family: var(--mono);
 	font-variant-numeric: tabular-nums;
 }
 
-.signal-summary:empty {
+.signal-summary:not(:has(> :not([hidden]))) {
 	display: none;
 }
 
 .signal-summary.signal-fft-summary {
 	height: auto;
+	overflow: visible;
 }
 
 .signal-spectrum-plot {
@@ -153,17 +159,17 @@
 	font-variant-numeric: tabular-nums;
 }
 .decoder-slots .signal-action[aria-pressed="true"] {
-	border-color: var(--c4);
-	color: var(--c4);
+	border-color: var(--note);
+	color: var(--note);
 }
 .decoder-filters input[aria-invalid="true"] {
 	border-color: var(--danger, #ff968a);
 }
 .signal-results button[data-slot="A"] > :nth-child(2) {
-	color: var(--c3);
+	color: var(--good);
 }
 .signal-results button[data-slot="B"] > :nth-child(2) {
-	color: var(--c4);
+	color: var(--note);
 }
 .signal-events {
 	overflow: auto;
@@ -237,7 +243,7 @@
 }
 
 .signal-results button.selected {
-	box-shadow: inset 3px 0 var(--c3);
+	box-shadow: inset 3px 0 var(--good);
 	background: #21403c;
 }
 .signal-results button:last-child {
@@ -245,7 +251,7 @@
 }
 
 .signal-results button:focus-visible {
-	outline: 1px solid var(--c4);
+	outline: 1px solid var(--accent);
 	outline-offset: -2px;
 }
 
@@ -258,7 +264,7 @@
 }
 
 .signal-results button > :last-child {
-	color: var(--c3);
+	color: var(--good);
 	overflow-wrap: anywhere;
 }
 
@@ -273,7 +279,7 @@
 	translate: -100% 0;
 	border-inline-end: 1px dashed currentColor;
 	padding: 0 3px;
-	color: var(--c4);
+	color: var(--note);
 	font: 11px / 1 var(--mono);
 	text-shadow: 0 1px var(--base);
 }
@@ -298,34 +304,52 @@
 	width: 15ch;
 }
 
-.signal-frequency-readings {
-	display: flex;
-	gap: 4px 14px;
-	flex-wrap: wrap;
-}
-
-.signal-frequency-readings,
-.signal-band-power,
-.signal-density,
-.signal-spectrum-diagnostics {
-	font: 11px / 1.4 var(--mono);
-	font-variant-numeric: tabular-nums;
-}
-
-.signal-band-power,
-.signal-density,
-.signal-spectrum-diagnostics {
+.signal-readouts {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
+	gap: 5px 10px;
 	margin: 0;
-	overflow-wrap: anywhere;
+	font-size: 11px;
+	line-height: 1.35;
 }
 
-.signal-spectrum-diagnostics {
-	flex: none;
+.signal-readouts dt,
+.signal-readout-note {
 	color: var(--muted);
 }
 
-.signal-frequency-readings span:empty {
-	display: none;
+.signal-readouts dd {
+	margin: 0;
+	font: 12px / 1.35 var(--mono);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.signal-spectrum-diagnostics dd {
+	font-size: 13px;
+}
+
+.signal-acquisition {
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--edge);
+}
+
+.signal-acquisition dd {
+	font-size: 11px;
+	color: var(--muted);
+}
+
+.signal-readout-note {
+	margin: 3px 0 0;
+	font-size: 11px;
+	line-height: 1.4;
+}
+
+.signal-analysis
+	:is(.signal-readouts, .signal-band-power, .signal-density):focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: 2px;
 }
 
 .signal-action {
@@ -419,14 +443,14 @@
 
 .signal-inspection button:is(:hover, [aria-current="true"]),
 .signal-results button[aria-current="true"] > :last-child {
-	color: var(--c3);
+	color: var(--good);
 	text-decoration: underline;
 }
 
 .signal-action:focus-visible,
 .signal-inspection
 	:is(h3, summary, button, .signal-inspection-scroll):focus-visible {
-	outline: 1px solid var(--c4);
+	outline: 1px solid var(--accent);
 	outline-offset: 1px;
 }
 

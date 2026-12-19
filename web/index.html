@@ -10,8 +10,14 @@
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body data-mode="bench">
+<a id="skip" href="#trace">Skip to waveform</a>
 <header>
-  <strong><svg width="31" height="24" viewBox="0 0 34 24" fill="none" aria-hidden="true"><path stroke="currentColor" stroke-width="2" d="M0 13h7V4h10v16h10v-7h7"/></svg>Open Hantek <small>6204BD</small></strong>
+  <strong><svg width="31" height="24" viewBox="0 0 34 24" fill="none" aria-hidden="true"><path stroke="currentColor" stroke-width="2" d="M0 13h7V4h10v16h10v-7h7"/></svg><span>Open Hantek <small>6204BD</small></span></strong>
+  <div class="run-group" role="group" aria-label="Acquisition">
+    <button id="run" disabled>Run</button><button id="single" disabled>Single</button>
+    <button id="autoset" disabled title="Take one capture and preview suggested ranges, timebase and trigger. Your settings stay unchanged until you apply.">Autoset…</button>
+    <span id="state" class="tag">Ready</span>
+  </div>
   <nav aria-label="Workspace">
     <button data-mode="bench" aria-pressed="true"><kbd>1</kbd> Bench</button>
     <button data-mode="timeline" aria-pressed="false"><kbd>2</kbd> Timeline</button>
@@ -20,81 +26,51 @@
     <button data-mode="generator" aria-pressed="false"><kbd>5</kbd> Generator</button>
   </nav>
   <div class="actions">
-    <button id="open">Open</button><input id="file" type="file" hidden accept=".csv,.json">
-    <button id="save" disabled>Save</button>
-    <button id="generator" aria-label="Generator remote · Generator idle in this tab" aria-controls="generator-panel" aria-expanded="false" data-output="Off"><span aria-hidden="true">Gen <span id="generator-indicator">Idle</span></span></button>
+    <button id="file-menu" popovertarget="file-items">File</button>
+    <div id="file-items" class="menu" popover>
+      <button id="open">Open capture…</button><input id="file" type="file" hidden accept=".csv,.json">
+      <button id="save" disabled>Save or export…</button>
+      <button id="library">History and recordings…</button>
+      <button id="experiment" type="button" aria-haspopup="dialog">Setups…</button>
+      <button id="workspace" aria-haspopup="dialog">Layouts…</button>
+      <button id="switch-lab" aria-haspopup="dialog">SwitchLab…</button>
+    </div>
+    <button id="commands" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">Tools <kbd aria-hidden="true">⌃K</kbd></button>
     <button id="device">Device</button>
   </div>
 </header>
 <div id="active-output" hidden><span id="output-summary"></span><button id="output-stop">Stop output</button></div>
 <main>
-  <section class="transport" aria-label="Acquisition">
-    <button id="run" disabled>Run</button><button id="single" disabled>Single</button>
-    <button id="setup">Inputs &amp; trigger</button><button id="autoset" disabled title="Take one capture and preview suggested ranges, timebase and trigger. Your settings stay unchanged until you apply.">Autoset…</button><button id="undo" disabled>Undo</button>
-    <button id="experiment" type="button" aria-haspopup="dialog">Experiment</button>
-    <button id="library">History</button>
-    <button id="event-toggle" data-pane="events" aria-controls="events" aria-pressed="false">Events</button>
-    <button id="workspace" aria-haspopup="dialog">Workspace</button>
-    <button id="commands" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">Tools <kbd aria-hidden="true">⌃K</kbd></button>
-    <div class="next-acquisition">
-      <div id="channels"></div><button id="trigger" title="Edit timebase and trigger for acquisition"></button>
+  <section class="strip" aria-label="Settings for the next acquisition">
+    <span id="next-run" hidden title="These settings apply to the next acquisition. The displayed capture used different ones.">Next run</span>
+    <div id="channels" role="group" aria-label="Inputs"></div>
+    <div id="timebase" class="chip" role="group" aria-label="Horizontal">
+      <button id="time-less" aria-label="Less time per division" aria-keyshortcuts="[">‹</button>
+      <select id="strip-time" aria-label="Time per division"></select>
+      <button id="time-more" aria-label="More time per division" aria-keyshortcuts="]">›</button>
+      <select id="strip-depth" aria-label="Samples per input"></select>
+    </div>
+    <div id="trigger-chip" class="chip" role="group" aria-label="Trigger">
+      <span aria-hidden="true">Trig</span>
+      <select id="strip-source" aria-label="Trigger source"></select>
+      <button id="strip-edge"></button>
+      <input id="strip-level" aria-label="Trigger level at the probe" spellcheck="false" autocomplete="off">
+      <select id="strip-sweep" aria-label="Sweep"><option>Normal</option><option>Auto</option><option>Roll</option></select>
+    </div>
+    <button id="setup" aria-haspopup="dialog" title="All input, timebase, trigger and software calibration settings">Setup…</button>
+    <span id="strip-note"></span>
+    <button id="undo" disabled aria-keyshortcuts="Control+z">Undo</button>
+    <button id="generator" aria-label="Generator remote · Generator idle in this tab" aria-controls="generator-panel" aria-expanded="false" data-output="Off"><span aria-hidden="true">Gen <span id="generator-indicator">Idle</span></span></button>
+    <div id="input-options" class="menu" popover>
+      <strong id="input-options-title"></strong>
+      <label>Coupling<select id="input-coupling"><option>DC</option><option>AC</option></select></label>
+      <label>Probe<select id="input-probe"></select></label>
+      <label class="check"><input id="input-bandwidth" type="checkbox"> Limit to 20 MHz</label>
+      <label>Zero position (0–255)<input id="input-position" type="number" min="0" max="255" step="1" required></label>
     </div>
   </section>
-  <div class="notice"><span id="state" class="tag">Ready</span><span id="status" role="status">Choose Run to connect, or open a recording.</span><span id="stats"></span></div>
-  <section id="dock" aria-label="Scope tools" hidden>
-    <div class="dock-tabs">
-      <button data-pane="events" aria-controls="events" aria-pressed="false">Events</button>
-      <button data-pane="lab" aria-controls="lab" aria-pressed="false">Measurements</button>
-      <button data-pane="processing" aria-controls="processing" aria-pressed="false">Display</button>
-      <button data-pane="expressions" aria-controls="expressions" aria-pressed="false">Math</button>
-      <button data-pane="notes" aria-controls="notes" aria-pressed="false">Notes</button>
-      <button id="switch-lab" aria-haspopup="dialog">SwitchLab</button>
-      <button id="dock-close" aria-label="Close tools" aria-keyshortcuts="Escape" title="Close tools (Escape outside editing fields)">Close</button>
-    </div>
-    <div id="events" hidden>
-      <fieldset id="event-fields"><legend>Software condition</legend><div id="event-query"></div></fieldset>
-      <div class="event-actions"><span id="event-description"></span><button id="event-prev">Previous</button><button id="event-next">Find next</button><button id="event-arm" class="primary">Run until match</button></div>
-      <div class="event-actions"><small>Search raw samples in each record. Auto capture can miss events between records.</small><output id="event-result" role="status"></output></div>
-      <details id="event-capture">
-        <summary>Capture multiple events with context</summary>
-        <fieldset id="capture-fields">
-          <div class="event-editor">
-            <label>Events to collect<input id="capture-count" type="number" min="1" max="128" value="10"></label>
-            <label>Frames before<input id="capture-before" type="number" min="0" max="128" value="2"></label>
-            <label>Frames after<input id="capture-after" type="number" min="0" max="128" value="2"></label>
-            <button type="button" class="primary" id="capture-start" disabled>Capture events</button>
-          </div>
-          <div class="event-actions"><output id="capture-budget"></output><small>Save matches and nearby frames locally in History. Matches in one frame count separately. Gaps between captures are unknown.</small></div>
-        </fieldset>
-      </details>
-      <section id="event-timeline" hidden></section>
-      <section id="transients" hidden aria-label="Transient characterization">
-        <div class="event-actions">
-          <button id="transient-scan">Analyze history</button>
-          <button id="transient-target" hidden>Use selection as target</button>
-          <button id="transient-save" disabled>Save events CSV</button>
-          <button id="transient-pin" disabled>Keep summary</button>
-          <label id="margin-control">Debounce margin (µs) <input id="debounce-margin" type="number" step="any" min="0" placeholder="Optional"></label>
-        </div>
-        <div id="transient-status" role="status"></div>
-        <div id="transient-summary"></div>
-        <div id="held-comparison" hidden><button id="transient-dismiss">Clear saved summary</button><div id="transient-held"></div></div>
-        <div class="event-actions" id="transition-picker" hidden>
-          <button id="transient-back" aria-label="Previous event page">‹</button>
-          <select id="transient-list" aria-label="Inspect transition"></select>
-          <button id="transient-more" aria-label="Next event page">›</button>
-        </div>
-        <div id="transient-plot"></div>
-      </section>
-    </div>
-    <div id="lab" hidden></div>
-    <div id="processing" hidden></div>
-    <div id="expressions" hidden></div>
-    <div id="notes" hidden>
-      <form id="add-note"><label>Label the selection or cursor <input id="note-text" maxlength="160" required placeholder="e.g. Supply droop"></label><button class="primary">Add note</button></form>
-      <div id="note-list"></div>
-    </div>
-  </section>
+  <div class="stage">
+  <div class="content">
   <section id="generator-panel" aria-labelledby="generator-title" hidden>
     <div class="generator-heading">
       <h2 id="generator-title" tabindex="-1">Signal generator</h2>
@@ -183,10 +159,10 @@
   <section id="welcome" aria-labelledby="welcome-title">
     <h1 id="welcome-title">Connect your 6204BD</h1>
     <p>Use a V1.00 / E005 board and close other scope software. Run starts acquisition, not generator output.</p>
-    <p>Connect the ×1 probe to the compensation output for the default CH4 rising-edge trigger, or choose Auto in Inputs &amp; trigger.</p>
+    <p>Connect the ×1 probe to the compensation output for the default CH4 rising-edge trigger, or set the sweep to Auto in the strip above.</p>
     <button id="check">Check connection</button>
     <h2>Explore without hardware</h2>
-    <p>Choose an example below, or use Open for a saved capture.</p>
+    <p>Choose an example below, or use File → Open capture for a saved one.</p>
     <div class="actions welcome-examples">
       <button id="learn">Measure a recorded pulse</button><button id="demo">Synthetic demo</button>
       <button id="learn-missing">Find a missing pulse</button><button id="learn-spi">Decode a synthetic SPI burst</button>
@@ -205,20 +181,9 @@
       <output id="lesson-hint"></output>
     </section>
     <div id="signal-names" aria-label="Channel labels"></div>
-    <section class="bar">
-      <span id="metadata"></span>
-      <select id="math" aria-label="Math trace M" title="Quick math on M. Use Tools → Math for M2 and M3."><option value="">M off</option></select>
-      <button id="reset">Reset Y</button><button id="reference" aria-pressed="false">Reference</button>
-      <button id="load-base">Open as reference</button>
-      <button id="recorded-base">From history</button>
-      <input type="file" id="base-file" accept=".json,.csv" hidden>
-      <select id="voltage" aria-label="Voltage cursors"><option value="">ΔV off</option></select>
-      <div class="zoom"><button id="less" aria-label="Zoom out">−</button><output id="scale"></output><button id="more" aria-label="Zoom in">+</button></div>
-      <button id="fit">Fit</button>
-      <button id="edit-time">Set time</button>
-      <button id="panes" aria-pressed="true" title="Show or hide measurements">Readings</button>
-      <button id="trace-options" aria-expanded="false" aria-label="More waveform controls" aria-controls="reset reference load-base recorded-base voltage panes crosshair snap snap-channel lock">More</button>
-    </section>
+    <button id="load-base" hidden>Open as reference</button>
+    <button id="recorded-base" hidden>From history</button>
+    <input type="file" id="base-file" accept=".json,.csv" hidden>
     <div id="base-error" role="alert" hidden></div>
     <section id="baseline" aria-label="Recorded reference" hidden>
       <div class="base-controls">
@@ -257,67 +222,137 @@
       <output id="errors"></output>
     </section>
     <section class="overview"><span>Record</span><canvas id="overview" tabindex="0" aria-label="Full record overview" aria-keyshortcuts="ArrowLeft ArrowRight Home End"></canvas></section>
-    <div class="tools">
-      <div role="group" aria-label="Drag waveform"><button id="select" aria-pressed="true">Select</button><button id="pan" aria-pressed="false">Pan</button><button id="position-y" aria-pressed="false">Move Y</button></div>
-      <select id="move-channel" aria-label="Trace to move vertically" hidden></select>
-      <output id="region">Drag a range or move the time cursor</output>
-      <button id="crosshair" aria-pressed="false" title="Track a trace at the time cursor">Track</button>
-      <button id="zoom-region" disabled>Zoom A–B</button>
-      <select id="snap" aria-label="Cursor snapping"><option value="">Free cursor</option><option value="rise">Rising edge</option><option value="fall">Falling edge</option><option value="zero">Zero crossing</option><option value="peak">Peak</option></select>
-      <select id="snap-channel" aria-label="Snap to trace" hidden></select>
-      <button id="lock" aria-pressed="false" disabled>Lock Δt</button><button id="clear" disabled>Clear</button>
-    </div>
-    <div id="levels" hidden>
-      <label>Y1 <input id="y1" spellcheck="false"> <span data-level-unit>V</span></label>
-      <label>Y2 <input id="y2" spellcheck="false"> <span data-level-unit>V</span></label>
-      <output id="swing" for="y1 y2"></output>
-      <button id="lock-v" aria-pressed="false">Lock ΔV</button>
-      <button id="extrema">Use min/max</button>
-    </div>
     <div class="work">
       <section class="scope">
-        <div class="title"><strong id="trace-title">Voltage vs time</strong><button id="edge-toggle" aria-expanded="false" aria-controls="edge-info">Timing</button><span id="interval"></span></div>
+        <div class="tools">
+          <div role="group" aria-label="Drag waveform"><button id="select" aria-pressed="true">Select</button><button id="pan" aria-pressed="false">Pan</button><button id="position-y" aria-pressed="false">Move Y</button></div>
+          <select id="move-channel" aria-label="Trace to move vertically" hidden></select>
+          <output id="region">Drag a range or move the time cursor</output>
+          <button id="zoom-region" disabled>Zoom A–B</button><button id="clear" disabled>Clear</button>
+          <div class="zoom"><button id="less" aria-label="Zoom out">−</button><output id="scale"></output><button id="more" aria-label="Zoom in">+</button></div>
+          <button id="fit">Fit</button>
+          <button id="trace-options" popovertarget="plot-more">More</button>
+          <button id="drawer-open" aria-controls="dock" aria-expanded="false" title="Show or hide readings and tools">Side panel</button>
+          <div id="plot-more" class="menu" popover>
+            <button id="edit-time">Set time…</button>
+            <button id="crosshair" aria-pressed="false" title="Track a trace at the time cursor">Track</button>
+            <label>Snap<select id="snap" aria-label="Cursor snapping"><option value="">Free cursor</option><option value="rise">Rising edge</option><option value="fall">Falling edge</option><option value="zero">Zero crossing</option><option value="peak">Peak</option></select></label>
+            <select id="snap-channel" aria-label="Snap to trace" hidden></select>
+            <button id="lock" aria-pressed="false" disabled>Lock Δt</button>
+            <label>Voltage cursors<select id="voltage" aria-label="Voltage cursors"><option value="">ΔV off</option></select></label>
+            <label>Quick math<select id="math" aria-label="Math trace M" title="Quick math on M. Use Tools → Math for M2 and M3."><option value="">M off</option></select></label>
+            <button id="reset">Reset Y</button>
+            <button id="reference" aria-pressed="false">Reference</button>
+            <button id="edge-toggle" aria-expanded="false" aria-controls="edge-info">Trigger timing</button>
+          </div>
+        </div>
+        <div id="levels" hidden>
+          <label>Y1 <input id="y1" spellcheck="false"> <span data-level-unit>V</span></label>
+          <label>Y2 <input id="y2" spellcheck="false"> <span data-level-unit>V</span></label>
+          <output id="swing" for="y1 y2"></output>
+          <button id="lock-v" aria-pressed="false">Lock ΔV</button>
+          <button id="extrema">Use min/max</button>
+        </div>
         <div id="edge-info" hidden>
           <div><strong id="edge-level"></strong><output id="edge-offset"></output><button id="edge-jump">Go to edge</button></div>
           <p id="edge-grid"><span id="edge-step"></span><span id="edge-time"></span><span id="edge-sample"></span></p>
           <p>Nearest crossing to nominal T, interpolated from recorded volts before display processing. On repetitive signals it may be a different cycle. The sample interval is not a timing error bound.</p>
         </div>
-        <button id="bench-divider" aria-label="Resize readings" title="Drag to resize readings. Double-click to reset."></button>
         <div class="graph">
-          <canvas id="trace" tabindex="0" aria-label="Voltage against time. Drag a channel label to position it, or drag a range to measure it. Arrow keys move the cursor."></canvas>
+          <canvas id="trace" tabindex="0" aria-keyshortcuts="g" aria-label="Voltage against time. Drag a channel label to position it, or drag a range to measure it. Arrow keys move the cursor."></canvas>
           <div id="threshold-guide" hidden></div>
           <button id="threshold" hidden aria-label="Adjust trigger level">T</button>
         </div>
       </section>
       <section class="xy"><div class="title"><strong>XY plot</strong><div id="pair"><label>X <select id="xy-x"></select></label><label>Y <select id="xy-y"></select></label></div></div><div class="graph"><canvas id="phase" aria-label="XY plot"></canvas></div></section>
       <div id="analysis"></div>
-      <aside>
-        <div class="title"><strong>Measurements</strong><span id="extent">Visible range</span></div>
-        <details id="capture-quality">
-          <summary>Signal quality</summary>
-          <div id="quality-rows"></div>
-          <p id="quality-scale"></p>
-          <p id="quality-note">ADC codes 0–1 or 254–255 suggest clipping. Increase V/div if needed. Step size is not accuracy.</p>
-        </details>
-        <div id="metrics"></div>
-        <div class="readout"><span>Time cursor</span><output id="cursor"></output></div>
-      </aside>
     </div>
     <div class="history">
-      <strong id="name"></strong><button id="play">Play</button>
-      <button id="prev" aria-label="Previous frame">‹</button>
-      <input type="range" id="history" aria-label="Acquisition history" min="0" max="0" value="0">
-      <button id="next" aria-label="Next frame">›</button><output id="position"></output>
-      <button id="pin">Pin</button>
-      <select id="bookmarks" aria-label="Bookmarks"><option value="">Pins</option></select>
-      <select id="faults" aria-label="Recorded mask failures" hidden></select>
-      <output id="stamp"></output><output id="usage"></output>
+      <strong id="name"></strong><span id="trace-title">Voltage vs time</span><span id="interval"></span><span id="metadata"></span>
+      <div id="frames">
+        <button id="play">Play</button>
+        <button id="prev" aria-label="Previous frame">‹</button>
+        <input type="range" id="history" aria-label="Acquisition history" min="0" max="0" value="0">
+        <button id="next" aria-label="Next frame">›</button><output id="position"></output>
+        <button id="pin">Pin</button>
+        <select id="bookmarks" aria-label="Bookmarks"><option value="">Pins</option></select>
+        <select id="faults" aria-label="Recorded mask failures" hidden></select>
+        <output id="stamp"></output><output id="usage"></output>
+      </div>
     </div>
     <canvas hidden id="loupe" width="320" height="160" aria-hidden="true"></canvas>
   </div>
-  <footer><span><span class="shortcuts">Space Run / Stop · S Single · A Autoset · Shift-drag Pan · </span>Hover, Tab or hold for help</span><span id="info">Local processing · No uploads</span></footer>
+  </div>
+  <aside id="dock" aria-label="Readings and tools" hidden>
+    <button id="bench-divider" aria-label="Resize panel" title="Drag to resize the panel. Double-click to reset."></button>
+    <div class="dock-tabs">
+      <button id="panes" data-pane="readings" aria-controls="readings" aria-pressed="false">Readings</button>
+      <button data-pane="lab" aria-controls="lab" aria-pressed="false">Measure</button>
+      <button id="event-toggle" data-pane="events" aria-controls="events" aria-pressed="false">Events</button>
+      <button data-pane="expressions" aria-controls="expressions" aria-pressed="false">Math</button>
+      <button data-pane="processing" aria-controls="processing" aria-pressed="false">Display</button>
+      <button data-pane="notes" aria-controls="notes" aria-pressed="false">Notes</button>
+      <button id="dock-close" aria-label="Close panel" aria-keyshortcuts="Escape" title="Close panel (Escape outside editing fields)">Close</button>
+    </div>
+    <div id="readings" hidden>
+      <div class="title"><strong>Readings</strong><span id="extent">Visible range</span></div>
+      <details id="capture-quality">
+        <summary>Signal quality</summary>
+        <div id="quality-rows"></div>
+        <p id="quality-scale"></p>
+        <p id="quality-note">ADC codes 0–1 or 254–255 suggest clipping. Increase V/div if needed. Step size is not accuracy.</p>
+      </details>
+      <div id="metrics"></div>
+      <div class="readout"><span>Time cursor</span><output id="cursor"></output></div>
+    </div>
+    <div id="events" hidden>
+      <fieldset id="event-fields"><legend>Software condition</legend><div id="event-query"></div></fieldset>
+      <div class="event-actions"><span id="event-description"></span><button id="event-prev">Previous</button><button id="event-next">Find next</button><button id="event-arm" class="primary">Run until match</button></div>
+      <div class="event-actions"><small>Search raw samples in each record. Auto capture can miss events between records.</small><output id="event-result" role="status"></output></div>
+      <details id="event-capture">
+        <summary>Capture multiple events with context</summary>
+        <fieldset id="capture-fields">
+          <div class="event-editor">
+            <label>Events to collect<input id="capture-count" type="number" min="1" max="128" value="10"></label>
+            <label>Frames before<input id="capture-before" type="number" min="0" max="128" value="2"></label>
+            <label>Frames after<input id="capture-after" type="number" min="0" max="128" value="2"></label>
+            <button type="button" class="primary" id="capture-start" disabled>Capture events</button>
+          </div>
+          <div class="event-actions"><output id="capture-budget"></output><small>Save matches and nearby frames locally in History. Matches in one frame count separately. Gaps between captures are unknown.</small></div>
+        </fieldset>
+      </details>
+      <section id="event-timeline" hidden></section>
+      <section id="transients" hidden aria-label="Transient characterization">
+        <div class="event-actions">
+          <button id="transient-scan">Analyze history</button>
+          <button id="transient-target" hidden>Use selection as target</button>
+          <button id="transient-save" disabled>Save events CSV</button>
+          <button id="transient-pin" disabled>Keep summary</button>
+          <label id="margin-control">Debounce margin (µs) <input id="debounce-margin" type="number" step="any" min="0" placeholder="Optional"></label>
+        </div>
+        <div id="transient-status" role="status"></div>
+        <div id="transient-summary"></div>
+        <div id="held-comparison" hidden><button id="transient-dismiss">Clear saved summary</button><div id="transient-held"></div></div>
+        <div class="event-actions" id="transition-picker" hidden>
+          <button id="transient-back" aria-label="Previous event page">‹</button>
+          <select id="transient-list" aria-label="Inspect transition"></select>
+          <button id="transient-more" aria-label="Next event page">›</button>
+        </div>
+        <div id="transient-plot"></div>
+      </section>
+    </div>
+    <div id="lab" hidden></div>
+    <div id="processing" hidden></div>
+    <div id="expressions" hidden></div>
+    <div id="notes" hidden>
+      <form id="add-note"><label>Label the selection or cursor <input id="note-text" maxlength="160" required placeholder="e.g. Supply droop"></label><button class="primary">Add note</button></form>
+      <div id="note-list"></div>
+    </div>
+  </aside>
+  </div>
+  <footer><span id="status" role="status">Choose Run to connect, or open a recording.</span><span id="stats"></span><span id="info">Local processing · No uploads</span><span class="shortcuts">Space Run · S Single · A Autoset · [ ] Time/div · G Plot · ⌃K Tools</span></footer>
 </main>
-<dialog id="layouts" aria-label="Workspace"></dialog>
+<dialog id="layouts" aria-label="Layouts"></dialog>
 <dialog id="palette" aria-labelledby="command-title">
   <div class="command-heading">
     <h2 id="command-title">Find a command</h2>
@@ -340,7 +375,7 @@
 </dialog>
 <dialog id="config">
   <form id="settings">
-    <h2>Inputs &amp; trigger</h2>
+    <h2>Setup</h2>
     <div class="settings-body">
     <div id="proposal" hidden>
       <p>Autoset took one capture and chose the strongest signal relative to its range. Review the changes below. Cancel keeps your settings.</p>
@@ -434,7 +469,7 @@
   </form>
 </dialog>
 <dialog id="library-dialog">
-  <h2>Capture history</h2>
+  <h2>History and recordings</h2>
   <form id="retention">
     <div class="timing">
       <label>Keep last (seconds)<input id="seconds" type="number" min="1" max="86400" step="1" list="durations" required></label>
@@ -459,49 +494,12 @@
 <dialog id="hardware" aria-labelledby="hardware-title">
   <h2 id="hardware-title">6204BD · V1.00 / E005</h2><p id="identity">Check the board and calibration markers without starting capture.</p>
   <button id="verify">Check connection</button><button id="forget">Release device</button>
-  <section id="zero-center" aria-labelledby="zero-title">
-    <h3 id="zero-title">Calibration Center</h3>
-    <p>Scope zero · Stored offsets may come from an earlier self-calibration. A backup preserves those values, not factory defaults.</p>
-    <p id="zero-warm"></p>
-    <button id="zero-read">Read stored tables</button>
-    <button id="zero-backup" disabled>Download backup</button>
-    <p id="zero-board"></p>
-    <label><input id="zero-remind" type="checkbox" disabled> Remind me after 30 days on this browser</label>
-    <p>Recheck after a 5 °C temperature change. This scope does not report temperature to the app. No PSU or generator needed.</p>
-    <label><input id="zero-bare" type="checkbox"> All four inputs are bare, the temperature is stable and the scope has been powered for at least 20 minutes.</label>
-    <p>Trial measures all ranges and three ADC modes. Relays will click. Temporary changes affect only acquisition settings, never EEPROM. Keep the scope connected.</p>
-    <button id="zero-start" disabled>Run zero trial</button>
-    <button id="zero-stop" disabled>Stop trial</button>
-    <progress id="zero-progress" hidden max="36" value="0"></progress>
-    <p id="zero-status" role="status"></p>
-    <button id="zero-use" disabled>Use verified shifts</button>
-    <button id="zero-reset" disabled>Use stored settings</button>
-    <details id="zero-history"><summary>Checks and before / after</summary><select aria-label="Zero check date" id="zero-date"></select><p id="zero-detail"></p><div id="zero-results"></div></details>
-    <details id="endpoint-center">
-      <summary>Advanced · Scope self-calibration and restore</summary>
-      <p>Experimental. Turn off temporary shifts, read stored tables, confirm bare inputs above and choose the backup you just downloaded. All tests run in RAM. Center correction tests the same shift in three passes without changing span. Allow up to 16 minutes. Only groups you select enter review. Endpoint search measures each end separately.</p>
-      <label>Stored backup (.bin)<input id="endpoint-backup" type="file" accept=".bin" disabled></label>
-      <button id="center-preview" disabled>Preview center correction</button>
-      <button id="endpoint-run" disabled>Preview endpoint search</button>
-      <button id="zero-recovery" disabled>Diagnose large offsets</button>
-      <p>Large offsets: use 65,536 samples per frame to estimate zero at 5 mV/div, then check 2–100 mV/div three times. Diagnostic only. Results cannot be applied or saved.</p>
-      <button id="endpoint-cancel" disabled>Stop</button>
-      <p id="endpoint-status" role="status"></p>
-      <div id="endpoint-results"></div>
-      <p>Saving replaces only the accepted offset pairs. A power loss can leave a partial update. Keep this browser’s site data and the previous backup for rollback. Neither review button writes to the scope.</p>
-      <button id="endpoint-save" disabled>Review save</button>
-      <button id="endpoint-restore" disabled>Review restore</button>
-      <section id="endpoint-approval" hidden>
-        <label><span id="endpoint-challenge"></span><input id="endpoint-confirm" autocomplete="off" spellcheck="false"></label>
-        <button id="endpoint-commit" disabled>Save to scope</button>
-      </section>
-    </details>
-  </section>
-  <section id="probe-zero"></section>
+  <button id="calibration-open" type="button">Calibration…</button>
   <p id="offline-status" role="status" hidden></p>
   <button type="button" id="install-app" hidden>Install app</button>
   <div class="actions"><button data-close>Close</button></div>
 </dialog>
+<dialog id="calibration" aria-labelledby="calibration-title"></dialog>
 <dialog id="exports" aria-labelledby="exports-title">
   <h2 id="exports-title">Save displayed frame</h2>
   <p id="save-info"></p>

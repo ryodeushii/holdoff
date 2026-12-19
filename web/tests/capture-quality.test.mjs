@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { captureQuality } from "../src/capture-quality.ts";
+import {
+	captureQuality,
+	displayQualitySummary,
+} from "../src/capture-quality.ts";
 import { plotMetadata } from "../src/plot-export-data.ts";
 import { decode, defaults, voltsPerCode } from "../src/settings.ts";
 import { pulseResolution } from "../src/trigger.ts";
@@ -45,6 +48,10 @@ test("export reports only the selected evidence, not rail hits outside the gate"
 		meta.details.join(" "),
 		/CH3 · 0 missing · 1 near rail · 250 mV\/code/,
 	);
+});
+test("capture-quality display uses engineering units without changing export metadata", () => {
+	const [line] = displayQualitySummary(frame, 1, 3);
+	assert.match(line, /0 near rail · 10\.00 mV\/code · 100 code span/);
 });
 test("without raw data clipping and conversion are unknown, not zero", () => {
 	const quality = captureQuality({ ...frame, raw: undefined }, 0, 3)[1];

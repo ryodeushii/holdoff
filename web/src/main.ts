@@ -3,6 +3,7 @@ import "./trigger-preview.css";
 import { acquire } from "./acquire.ts";
 import { captureRecipe, recipeView } from "./analysis-recipe.ts";
 import { burst, type Generator } from "./burst.ts";
+import { mountCalibrationView } from "./calibration-view.ts";
 import { describe, describeInputs, editor, suggest } from "./controls.ts";
 import { DeliveryStats } from "./delivery.ts";
 import { createRecording } from "./disk.ts";
@@ -15,7 +16,7 @@ import {
 import { eventSearch } from "./event-search.ts";
 import {
 	type Condition,
-	describeCondition,
+	displayCondition,
 	type Match,
 	matches,
 } from "./events.ts";
@@ -26,6 +27,7 @@ import { MiB, type RawRecord } from "./history.ts";
 import { selectedInputs, selectedView } from "./input-view.ts";
 import { inspectionPanel, type LiveInspection } from "./inspection-panel.ts";
 import { library } from "./library.ts";
+import { menu } from "./menu.ts";
 import { continuousOutput, type OutputState } from "./output.ts";
 import { decodeFrame, playback } from "./playback.ts";
 import { filter, probe } from "./probe.ts";
@@ -39,11 +41,11 @@ import {
 import { recordingSession } from "./recording-session.ts";
 import { RecordingStatus, recordingFailure } from "./recording-status.ts";
 import { referencePicker } from "./reference-picker.ts";
+import { scopeStrip } from "./scope-strip.ts";
 import {
 	captureLayout,
 	defaults,
 	intervalUs,
-	ranges,
 	type Settings,
 	validate,
 } from "./settings.ts";
@@ -148,39 +150,10 @@ function report(message: string, state = "Connecting") {
 function failure(error: unknown) {
 	report(error instanceof Error ? error.message : String(error), "Error");
 }
-function settingsBar() {
-	node("#trigger").textContent = describe(settings);
-	const channels = node("#channels");
-	channels.replaceChildren();
-	let index = 0;
-	const descriptions = describeInputs(settings);
-	for (const [i, c] of settings.channels.entries())
-		if (c.enabled) {
-			const tag = document.createElement("select");
-			tag.dataset.ch = String(i + 1);
-			tag.setAttribute("aria-label", `CH${i + 1} acquisition range at BNC`);
-			const description = descriptions[index++];
-			for (const range of ranges)
-				tag.add(
-					new Option(
-						range === c.volts
-							? description
-							: `CH${i + 1} ${Number((range * c.probe).toPrecision(5))} V/div ${c.ac ? "AC" : "DC"} ×${c.probe}`,
-						String(range),
-					),
-				);
-			tag.value = String(c.volts);
-			tag.title =
-				"Input range at BNC. Changing this during Run rearms acquisition.";
-			tag.onchange = () => {
-				const next = structuredClone(settings);
-				next.channels[i].volts = Number(tag.value);
-				tag.value = String(c.volts);
-				quickApply(next);
-			};
-			channels.append(tag);
-		}
-}
+const strip = scopeStrip(quickApply);
+menu(button("file-menu"), node("#file-items"));
+const setupText = (s: Settings) =>
+	`${describeInputs(s).join(" · ")} · ${describe(s)}`;
 function quickApply(next: Settings) {
 	if (setup.disabled) return;
 	try {
@@ -252,7 +225,7 @@ const updateExperiments = experimentControls(
 			throw Error("Open a frame before including its analysis.");
 		const inspection = includeTest ? tests.snapshot() : undefined;
 		if (includeTest && !inspection)
-			throw Error("Freeze or load a test in Measurements first.");
+			throw Error("Freeze or load a test in Measure first.");
 		return {
 			acquisition: settings,
 			...panel.readSetup(),
@@ -272,7 +245,7 @@ const updateExperiments = experimentControls(
 	},
 	(recipe) => {
 		if (!displayed)
-			throw Error("Open a compatible frame first, then return to Experiment.");
+			throw Error("Open a compatible frame first, then return to Setups.");
 		const view = recipeView(recipe, displayed);
 		deck.pause();
 		baseline.disarm();
@@ -378,6 +351,7 @@ const calibrationSession: Exclusive = async (work) => {
 		controls();
 	}
 };
+mountCalibrationView();
 const updateZeroCenter = zeroCenter(calibrationSession, stop);
 const updateProbeZero = mountProbeZero(
 	node("#probe-zero"),
@@ -419,12 +393,16 @@ function controls() {
 	);
 	updateExperiments();
 	button("library").disabled = busy;
-	button("trigger").disabled = setup.disabled =
+	setup.disabled =
 		switchingOutput() || (busy && (!running || recording || searching));
-	for (const input of document.querySelectorAll<HTMLSelectElement>(
-		"#channels select",
-	))
-		input.disabled = setup.disabled;
+	const captured = displayed?.acquisition?.settings;
+	strip.render(
+		settings,
+		setup.disabled,
+		!busy &&
+			!!displayed &&
+			(!captured || setupText(captured) !== setupText(settings)),
+	);
 	updateThreshold();
 	undo.disabled = !previous.length || setup.disabled;
 	save.disabled = !displayed || busy;
@@ -522,7 +500,6 @@ function configure(next: Settings, remember = true) {
 		pending = 0;
 		projectInputs();
 	}
-	settingsBar();
 	controls();
 	if (running) {
 		restart = true;
@@ -530,7 +507,7 @@ function configure(next: Settings, remember = true) {
 	} else report("Settings ready for the next acquisition.", "Ready");
 }
 const edit = editor(configure);
-button("trigger").onclick = setup.onclick = () => edit(settings);
+setup.onclick = () => edit(settings);
 undo.onclick = () => {
 	const value = previous.pop();
 	if (value) configure(value, false);
@@ -710,7 +687,7 @@ async function start(
 			investigation
 				? investigation.progress
 				: condition
-					? `Software · ${describeCondition(condition)}`
+					? `Software · ${displayCondition(condition)}`
 					: `${s.alternate ? "Alternating acquisitions · " : ""}${hardware}`,
 			condition
 				? "Searching"
@@ -937,7 +914,7 @@ async function start(
 			search.found(hit, condition);
 			if (node("#state").dataset.state !== "Error")
 				report(
-					`Software match · ${describeCondition(condition)} · ${frames} frames checked`,
+					`Software match · ${displayCondition(condition)} · ${frames} frames checked`,
 					"Matched",
 				);
 		}
@@ -1044,11 +1021,12 @@ window.addEventListener("keydown", (e) => {
 	}
 	if (e.key === "s") single.click();
 	if (e.key === "a") autoset.click();
+	if (e.key === "[" || e.key === "]") strip.stepTime(e.key === "[" ? -1 : 1);
+	if (e.key === "g" && displayed) node("#trace").focus();
 });
 save.onclick = () => {
 	deck.pause();
 	if (displayed) exportFrame(displayed, failure);
 };
-settingsBar();
 controls();
 void import("./help.ts");

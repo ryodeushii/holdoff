@@ -17,12 +17,15 @@ import {
 	spectrumNoise,
 } from "./spectrum.ts";
 import {
+	decibels,
 	harmonicCsv,
 	harmonicRows,
+	readoutValues,
 	type SpectrumGate,
 	spectrumBinAt,
 	spectrumCsv,
 } from "./spectrum-report.ts";
+import { quantity } from "./units.ts";
 import { waterfall, waterfallSizes } from "./waterfall.ts";
 
 const MAX_ROWS = 128;
@@ -197,9 +200,34 @@ export function createAnalysis(
 			<p class="spi-clock"></p>
 			<p>For a new capture, trigger on CS assertion (falling for active low, rising for active high). Leave pre-trigger space to see idle SCLK. Choose mode 0/1 for idle low or 2/3 for idle high. Modes 0/2 sample on the first edge, 1/3 on the second. Verify the mode and bit order against the peripheral’s data sheet.</p>
 		</details>
- 		<div class="signal-summary"></div>
+		<div class="signal-summary">
+			<div class="signal-summary-text" hidden></div>
+			<div class="signal-fft-readouts" hidden>
+				<dl class="signal-readouts signal-spectrum-diagnostics" aria-label="FFT measurements" tabindex="0" hidden>
+					<div><dt>Peak frequency</dt><dd></dd></div>
+					<div><dt>Peak amplitude</dt><dd></dd></div>
+					<div><dt>THD</dt><dd></dd></div>
+					<div><dt>Outside-lobe RMS</dt><dd></dd></div>
+					<div><dt>Lobe/outside</dt><dd></dd></div>
+				</dl>
+				<p class="signal-readout-note" data-thd-note hidden></p>
+				<p class="signal-readout-note" data-lobe-note hidden></p>
+				<dl class="signal-readouts signal-acquisition" aria-label="FFT acquisition" tabindex="0">
+					<div><dt>Gate</dt><dd></dd></div>
+					<div><dt>Range start</dt><dd></dd></div>
+					<div><dt>Range end</dt><dd></dd></div>
+					<div><dt>Window</dt><dd></dd></div>
+					<div><dt>Samples</dt><dd></dd></div>
+					<div><dt>Bin width</dt><dd></dd></div>
+					<div><dt>Resolution (1/T)</dt><dd></dd></div>
+					<div><dt>Nyquist</dt><dd></dd></div>
+					<div><dt>Plot scale</dt><dd></dd></div>
+					<div><dt>DC</dt><dd></dd></div>
+				</dl>
+				<p class="signal-readout-note" data-coverage-note hidden></p>
+			</div>
+		</div>
 		<div class="signal-noise-panel" hidden></div>
- 		<p class="signal-spectrum-diagnostics" hidden></p>
  		<div class="signal-spectrum-plot" hidden>
  			<canvas class="signal-spectrum" role="img" aria-label="Signal amplitude in dBV versus frequency"></canvas>
  			<div class="signal-frequency-guides" aria-hidden="true" hidden>
@@ -213,17 +241,38 @@ export function createAnalysis(
  				<button type="button" class="signal-action">Clear markers</button>
  			</div>
  			<p class="signal-inspection-summary">Click the plot or enter a frequency to read the nearest bin. ↑/↓ step by one bin.</p>
- 			<div class="signal-frequency-readings" aria-label="Marker readings">
- 				<span></span><span></span><span></span>
- 			</div>
- 			<p class="signal-band-power" title="Window-power corrected. Includes both snapped marker bins and excludes DC. Leakage outside the band is not counted."></p>
+			<dl class="signal-readouts signal-frequency-readings" aria-label="Marker readings" tabindex="0">
+				<div><dt>M1 frequency</dt><dd></dd></div>
+				<div><dt>M1 amplitude</dt><dd></dd></div>
+				<div><dt>M2 frequency</dt><dd></dd></div>
+				<div><dt>M2 amplitude</dt><dd></dd></div>
+				<div><dt>Δf</dt><dd></dd></div>
+			</dl>
+			<div class="signal-band-power" role="group" aria-label="Marker band readings" tabindex="0">
+				<dl class="signal-readouts" aria-label="Marker band power" hidden>
+					<div><dt>Band power</dt><dd></dd></div>
+					<div><dt>Band RMS</dt><dd></dd></div>
+				</dl>
+				<p class="signal-readout-note"></p>
+			</div>
 			<details class="signal-inspection signal-noise">
 				<summary>Noise and spectral density</summary>
 				<div class="signal-fields">
 					<label class="signal-field">Include<select name="noise-mode"><option value="all">All AC bins</option><option value="residual">Exclude peak and harmonics</option></select></label>
 					<button type="button" class="signal-action">Export spectrum CSV</button>
 				</div>
-				<p class="signal-density"></p>
+				<div class="signal-density" role="group" aria-label="Noise and density readings" tabindex="0">
+					<dl class="signal-readouts" aria-label="Noise and density readings" hidden>
+						<div><dt>Band</dt><dd></dd></div>
+						<div><dt>RMS</dt><dd></dd></div>
+						<div><dt>Amplitude density</dt><dd></dd></div>
+						<div><dt>Retained bandwidth</dt><dd></dd></div>
+						<div><dt>Retained bins</dt><dd></dd></div>
+						<div><dt>Excluded bins</dt><dd></dd></div>
+						<div><dt>ENBW</dt><dd></dd></div>
+					</dl>
+					<p class="signal-readout-note" hidden></p>
+				</div>
 				<p class="signal-inspection-summary">One marker measures a single bin. Two set the band. Exclusion removes the main lobes of the dominant peak and its resolved harmonics. Other tones, distortion and leakage can remain. CSV includes all bins.</p>
 			</details>
  		</section>
@@ -535,11 +584,21 @@ export function createAnalysis(
 	}
 
 	const summary = element(".signal-summary");
+	const summaryText = element(".signal-summary-text");
+	const fftReadouts = element(".signal-fft-readouts");
+	const fftAcquisition = readoutValues(element(".signal-acquisition"));
+	const diagnostics = element(".signal-spectrum-diagnostics");
+	const fftMeasurements = readoutValues(diagnostics);
+	const thdNote = element("[data-thd-note]");
+	const lobeNote = element("[data-lobe-note]");
+	const coverageNote = element("[data-coverage-note]");
 	const empty = element(".signal-empty");
 	const noiseRoot = element(".signal-noise-panel");
+	const displayHz = (value: number, digits = 4) =>
+		quantity(value, "Hz", { digits });
 	const noisePanel = createNoisePanel(
 		noiseRoot,
-		{ number, hz, time },
+		{ number, hz: displayHz, time: (value) => quantity(value, "µs") },
 		downloadCsv,
 	);
 	const canvas = element<HTMLCanvasElement>(".signal-spectrum");
@@ -550,17 +609,20 @@ export function createAnalysis(
 	const markerKey = element<HTMLSelectElement>(".signal-frequency select");
 	const markerHz = element<HTMLInputElement>(".signal-frequency input");
 	const clearMarkers = element<HTMLButtonElement>(".signal-frequency button");
-	const markerReadings = element(".signal-frequency-readings").children;
-	const bandPower = element(".signal-band-power");
+	const markerReadings = readoutValues(element(".signal-frequency-readings"));
+	const bandPower = element(".signal-band-power dl");
+	const setBandPower = readoutValues(bandPower);
+	const bandPowerNote = element(".signal-band-power p");
 	const noise = element<HTMLDetailsElement>(".signal-noise");
-	const density = element(".signal-density");
+	const density = element(".signal-density dl");
+	const setDensity = readoutValues(density);
+	const densityNote = element(".signal-density p");
 	const noiseMode = element<HTMLSelectElement>("[name=noise-mode]");
 	element<HTMLButtonElement>(".signal-noise button").onclick = () => {
 		if (chart && fftGate) downloadCsv(spectrumCsv(chart, fftGate), "spectrum");
 	};
 	noise.ontoggle = () => refreshMarkers();
 	noiseMode.onchange = () => refreshMarkers();
-	const diagnostics = element(".signal-spectrum-diagnostics");
 	const markers: [number?, number?] = [];
 	const harmonicsPanel = element<HTMLDetailsElement>(".signal-harmonics");
 	const harmonicQuality = element(".signal-harmonics p");
@@ -619,6 +681,10 @@ export function createAnalysis(
 	function syncMarkerInput() {
 		markerHz.value = String(markers[activeMarker()] ?? "");
 	}
+	function note(target: HTMLElement, message: string) {
+		target.hidden = !message;
+		if (target.textContent !== message) target.textContent = message;
+	}
 	function refreshMarkers(updateInput = false) {
 		if (!chart?.peak || !fftGate) return;
 		const max = nyquistHz(chart);
@@ -628,64 +694,91 @@ export function createAnalysis(
 			markers[0] === undefined && markers[1] === undefined;
 		const first = spectrumBinAt(chart, markers[0]);
 		const second = spectrumBinAt(chart, markers[1]);
+		const { unit } = fftGate;
+		const values: string[] = [];
 		for (const [i, bin] of [first, second].entries()) {
 			const guide = guides.children[i] as HTMLElement;
-			const name = `M${i + 1}`;
 			guide.hidden = !bin;
-			if (bin) guide.style.left = `${(100 * bin.hz) / max}%`;
-			markerReadings[i].textContent = bin
-				? `${name} ${hz(bin.hz, 7)} · ${bin.hz ? `${number(bin.amplitude)} ${fftGate.unit} peak` : "DC removed"}`
-				: markers[i] === undefined
-					? `${name} unset`
-					: `${name} outside FFT range`;
+			if (bin) {
+				guide.style.left = `${(100 * bin.hz) / max}%`;
+				values.push(
+					displayHz(bin.hz),
+					bin.hz ? `${quantity(bin.amplitude, unit)} peak` : "DC removed",
+				);
+			} else
+				values.push(
+					markers[i] === undefined ? "Unset" : "Outside FFT range",
+					"—",
+				);
 		}
-		markerReadings[2].textContent =
-			first && second ? `Δf ${hz(Math.abs(second.hz - first.hz))}` : "";
+		values.push(
+			first && second ? displayHz(Math.abs(second.hz - first.hz)) : "—",
+		);
+		markerReadings(...values);
 
 		if (noise.open) {
 			const full = markers[0] === undefined && markers[1] === undefined;
 			const a = full ? 0 : markers[0] === undefined ? second?.hz : first?.hz,
 				b = full ? max : markers[1] === undefined ? first?.hz : second?.hz;
-			const exclude = noiseMode.value === "residual";
+			let message = "";
 			if (a === undefined || b === undefined) {
-				density.textContent =
+				message =
 					"A marker is outside the FFT range. Move it or clear both markers.";
 			} else if (a === 0 && b === 0) {
-				density.textContent = "DC was removed. Select an AC bin.";
+				message = "DC was removed. Select an AC bin.";
 			} else {
 				const result = spectrumNoise(
 					chart,
 					Math.round(a / chart.binHz),
 					Math.round(b / chart.binHz),
-					exclude,
+					noiseMode.value === "residual",
 				);
-				const band = full
-					? "Full AC band"
-					: a === b
-						? hz(a)
-						: `${hz(Math.min(a, b))}–${hz(Math.max(a, b))}`;
-				const unit = fftGate.unit;
-				density.textContent = result
-					? `${band} · ${number(result.rms)} ${unit} RMS · ${number(result.density)} ${unit}/√Hz · ${hz(result.bandwidthHz)} retained · ${result.bins} ${result.bins === 1 ? "bin" : "bins"} · ${result.excluded} excluded · ENBW ${hz(chart.enbwBins * chart.binHz)}`
-					: "No usable bins after exclusion. Widen the band or include all AC bins.";
+				if (result) {
+					const band = full
+						? "Full AC band"
+						: a === b
+							? displayHz(a)
+							: `${displayHz(Math.min(a, b))} – ${displayHz(Math.max(a, b))}`;
+					setDensity(
+						band,
+						`${quantity(result.rms, unit)} RMS`,
+						quantity(result.density, `${unit}/√Hz`),
+						displayHz(result.bandwidthHz),
+						String(result.bins),
+						String(result.excluded),
+						displayHz(chart.enbwBins * chart.binHz),
+					);
+				} else
+					message =
+						"No usable bins after exclusion. Widen the band or include all AC bins.";
 			}
+			density.hidden = !!message;
+			note(densityNote, message);
 		}
-		if (!first || !second) {
-			bandPower.textContent =
-				"Band power and RMS: set M1 and M2 within the FFT range.";
-			return;
+		const power =
+			first && second
+				? spectrumBandPower(
+						chart,
+						Math.round(first.hz / chart.binHz),
+						Math.round(second.hz / chart.binHz),
+					)
+				: undefined;
+		bandPower.hidden = power === undefined;
+		if (power === undefined) {
+			note(
+				bandPowerNote,
+				first && second
+					? "Band power and RMS: choose two different bins."
+					: "Band power and RMS: set M1 and M2 within the FFT range.",
+			);
+		} else {
+			const powerUnit = unit.length === 1 ? `${unit}²` : `(${unit})²`;
+			setBandPower(
+				`≈ ${quantity(power, powerUnit)}`,
+				`≈ ${quantity(Math.sqrt(power), unit)} RMS`,
+			);
+			note(bandPowerNote, "Both marker bins included; DC removed.");
 		}
-		const power = spectrumBandPower(
-			chart,
-			Math.round(first.hz / chart.binHz),
-			Math.round(second.hz / chart.binHz),
-		);
-		const { unit } = fftGate;
-		const powerUnit = unit.length === 1 ? `${unit}²` : `(${unit})²`;
-		bandPower.textContent =
-			power === undefined
-				? "Band power and RMS: choose two different bins."
-				: `Band power ≈ ${number(power)} ${powerUnit} · Band RMS ≈ ${number(Math.sqrt(power))} ${unit} RMS · both bins included, DC removed`;
 	}
 	function setMarker(value: number | undefined) {
 		markers[activeMarker()] = value;
@@ -740,7 +833,7 @@ export function createAnalysis(
 				: chart.harmonicLimit === "nyquist"
 					? "Higher orders are too close to or above Nyquist."
 					: "Harmonic estimates stop at H10.";
-		harmonicQuality.textContent = `H1 is the dominant peak. Amplitudes are estimated at its multiples, not independent peak detections. Leakage and noise can contribute. Window main-lobe half-width ≈ ${hz(chart.mainLobeHalfWidthHz)}. ${limit}`;
+		harmonicQuality.textContent = `H1 is the dominant peak. Amplitudes are estimated at its multiples, not independent peak detections. Leakage and noise can contribute. Window main-lobe half-width ≈ ${displayHz(chart.mainLobeHalfWidthHz)}. ${limit}`;
 		harmonicBody.replaceChildren(
 			...harmonicRows(chart).map(({ order, frequencyHz, amplitude, dbc }) => {
 				const row = document.createElement("tr");
@@ -748,10 +841,9 @@ export function createAnalysis(
 				label.scope = "row";
 				label.textContent = `H${order}`;
 				row.append(label);
-				row.insertCell().textContent = hz(frequencyHz);
-				row.insertCell().textContent = `${number(amplitude)} ${unit} peak`;
-				row.insertCell().textContent =
-					dbc === -Infinity ? "−∞" : dbc.toFixed(1);
+				row.insertCell().textContent = displayHz(frequencyHz);
+				row.insertCell().textContent = `${quantity(amplitude, unit)} peak`;
+				row.insertCell().textContent = decibels(dbc, "");
 				return row;
 			}),
 		);
@@ -763,9 +855,74 @@ export function createAnalysis(
 	};
 
 	function status(info: string, message = "") {
-		if (summary.textContent !== info) summary.textContent = info;
-		empty.hidden = !message;
-		if (empty.textContent !== message) empty.textContent = message;
+		fftReadouts.hidden = true;
+		note(summaryText, info);
+		note(empty, message);
+	}
+
+	function renderFftReadouts(
+		result: Spectrum | undefined,
+		gate: SpectrumGate,
+		dbUnit: string,
+	) {
+		note(summaryText, "");
+		fftReadouts.hidden = false;
+		const { us, unit, start, end, window } = gate;
+		const at = (index: number) =>
+			Number.isFinite(us) && us > 0
+				? quantity(index * us, "µs", { resolution: us })
+				: "—";
+		fftAcquisition(
+			gate.gate,
+			at(start),
+			at(end),
+			fftWindows[window],
+			result ? String(result.end - result.start) : "—",
+			result ? displayHz(result.binHz) : "—",
+			result ? displayHz(result.resolutionHz) : "—",
+			result ? displayHz(nyquistHz(result)) : "—",
+			`${dbUnit} (peak)`,
+			"Removed",
+		);
+		note(
+			coverageNote,
+			result && (result.start !== start || result.end !== end)
+				? `Used ${at(result.start)} – ${at(result.end)} only (gaps or sample limit).`
+				: "",
+		);
+		diagnostics.hidden = !result?.peak;
+		if (!result?.peak) {
+			note(thdNote, "");
+			note(lobeNote, "");
+			return;
+		}
+		const { peak, thd, harmonics, harmonicLimit, peakLobe: lobe } = result;
+		const ratio = lobe ? dbv(lobe.rms) - dbv(lobe.outsideRms) : NaN;
+		fftMeasurements(
+			displayHz(peak.hz),
+			`${quantity(peak.volts, unit)} peak`,
+			thd === undefined
+				? "Unavailable"
+				: `≈ ${quantity(thd * 100, "%", { digits: 3 })}`,
+			lobe ? `≈ ${quantity(lobe.outsideRms, unit)} RMS` : "Unavailable",
+			lobe
+				? `${ratio === Infinity ? "" : "≈ "}${decibels(ratio)}`
+				: "Unavailable",
+		);
+		note(
+			thdNote,
+			thd !== undefined
+				? `THD includes H2–H${harmonics}.`
+				: harmonicLimit === "resolution"
+					? "THD unavailable: the gate is too short to separate H1 from its harmonics."
+					: "THD unavailable: the harmonics are too close to or above Nyquist.",
+		);
+		note(
+			lobeNote,
+			lobe
+				? `Outside-lobe RMS excludes ±${displayHz(result.mainLobeHalfWidthHz)} around the peak. It includes distortion and leakage.`
+				: "Peak-lobe diagnostics unavailable: the lobe reaches DC or Nyquist.",
+		);
 	}
 
 	function markCurrent(button: Element, current: boolean) {
@@ -979,7 +1136,6 @@ export function createAnalysis(
 		if (!noiseView) noisePanel.clear();
 		if (kind !== "fft") {
 			chart = fftGate = fftSignal = undefined;
-			diagnostics.hidden = true;
 			plot.hidden =
 				guides.hidden =
 				frequency.hidden =
@@ -1077,46 +1233,23 @@ export function createAnalysis(
 				guides.hidden =
 				frequency.hidden =
 				harmonicsPanel.hidden =
-				diagnostics.hidden =
 					!chart?.peak;
-			if (!chart) {
+			renderFftReadouts(chart, fftGate, dbUnit);
+			if (!chart?.peak) {
 				const sampleHz = 1e6 / us;
-				status(
-					`${gate} · ${fftWindows[window]} · DC removed`,
-					!signal
-						? "Choose a captured input channel."
-						: Number.isFinite(sampleHz) && sampleHz > 0
-							? "FFT needs at least 16 contiguous samples in the gate."
-							: "The capture has no valid sample interval.",
+				note(
+					empty,
+					chart
+						? "No AC component detected."
+						: !signal
+							? "Choose a captured input channel."
+							: Number.isFinite(sampleHz) && sampleHz > 0
+								? "FFT needs at least 16 contiguous samples in the gate."
+								: "The capture has no valid sample interval.",
 				);
 				return;
 			}
-			const coverage =
-				chart.start !== from || chart.end !== to
-					? ` · used ${time(chart.start * us)}–${time(chart.end * us)} only (gaps or sample limit)`
-					: "";
-			const limits = `${gate} ${time(from * us)}–${time(to * us)} · ${fftWindows[window]} · DC removed · ${chart.end - chart.start} samples${coverage} · bins ${hz(chart.binHz)} · 1/T ${hz(chart.resolutionHz)} · Nyquist ${hz(nyquistHz(chart))}`;
-			if (!chart.peak) {
-				status(limits, "No AC component detected.");
-				return;
-			}
-			const { peak, thd, harmonics } = chart;
-			const distortion =
-				thd === undefined
-					? "THD unavailable"
-					: `THD ≈ ${number(thd * 100, 3)}% (H2–H${harmonics})`;
-			status(
-				`Peak ${hz(peak.hz)} · ${number(peak.volts)} ${unit} peak · ${distortion} · ${dbUnit} (peak) · ${limits}`,
-			);
-			const lobe = chart.peakLobe;
-			if (lobe) {
-				const ratioDb = dbv(lobe.rms) - dbv(lobe.outsideRms);
-				const ratio = ratioDb === Infinity ? "∞" : `≈ ${number(ratioDb)}`;
-				diagnostics.textContent = `Outside peak lobe (±${hz(chart.mainLobeHalfWidthHz)}) ≈ ${number(lobe.outsideRms)} ${unit} RMS · Lobe/outside ${ratio} dB · outside includes distortion and leakage`;
-			} else {
-				diagnostics.textContent =
-					"Peak-lobe diagnostics unavailable: the lobe reaches DC or Nyquist.";
-			}
+			note(empty, "");
 			color = channel === "CH4" ? "--c4" : "--c3";
 			refreshMarkers();
 			renderHarmonics();

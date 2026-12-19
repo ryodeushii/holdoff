@@ -9,17 +9,12 @@ import {
 import "./power.css";
 import template from "./power.html?raw";
 import type { Frame } from "./record.ts";
+import { quantity } from "./units.ts";
 
 type Gate = { frame: Frame; start: number; end: number; selected: boolean };
 
 function showText(node: HTMLElement, value: string) {
 	if (node.textContent !== value) node.textContent = value;
-}
-
-function reading(value: number | undefined, unit: string) {
-	return value !== undefined && Number.isFinite(value)
-		? `${Number(value.toPrecision(5))} ${unit}`
-		: "—";
 }
 
 export function powerPanel(
@@ -83,9 +78,11 @@ export function powerPanel(
 		};
 		const setup = preparePower(frame, circuit);
 		const count = end - start;
+		const time = (sample: number) =>
+			quantity(sample * frame.us, "µs", { resolution: frame.us });
 		showText(
 			gate,
-			`${selected ? "Selection" : "Visible range"} · ${Number((start * frame.us).toPrecision(12))}–${Number((end * frame.us).toPrecision(12))} µs · Original inputs`,
+			`${selected ? "Selection" : "Visible range"} · ${time(start)} to ${time(end)} · Original inputs`,
 		);
 		if ("error" in setup) {
 			ready = undefined;
@@ -95,11 +92,11 @@ export function powerPanel(
 		} else {
 			ready = setup;
 			const result = analyzePower(setup, start, end);
-			showText(rms, reading(result.rmsAmps, "A"));
-			showText(mean, reading(result.meanWatts, "W"));
-			showText(net, reading(result.netJoules, "J"));
-			showText(positive, reading(result.positiveJoules, "J"));
-			showText(negative, reading(result.negativeJoules, "J"));
+			showText(rms, quantity(result.rmsAmps ?? NaN, "A"));
+			showText(mean, quantity(result.meanWatts ?? NaN, "W"));
+			showText(net, quantity(result.netJoules ?? NaN, "J"));
+			showText(positive, quantity(result.positiveJoules ?? NaN, "J"));
+			showText(negative, quantity(result.negativeJoules ?? NaN, "J"));
 			showText(
 				coverage,
 				`Coverage: ${result.currentSamples}/${count} current samples · ${result.powerSamples}/${count} power samples · ${result.intervals}/${Math.max(0, count - 1)} time steps`,

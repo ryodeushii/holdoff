@@ -96,7 +96,7 @@
 }
 .event-timeline-jump-status {
 	font-size: 12px;
-	color: var(--c3);
+	color: var(--good);
 }
 @media (max-width: 580px) {
 	.event-timeline-search input {

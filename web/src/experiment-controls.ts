@@ -17,7 +17,7 @@ export function experimentControls(
 	document.body.insertAdjacentHTML(
 		"beforeend",
 		`<dialog id="experiment-dialog" aria-labelledby="experiment-title">
-		<h2 id="experiment-title">Experiment setup</h2>
+		<h2 id="experiment-title">Setups</h2>
 		<p>Save inputs, trigger, generator and sweep drafts. Loading never starts acquisition or output.</p>
 		<fieldset><legend>Also include when saving</legend>
 			<label><input id="experiment-analysis" type="checkbox"> Analysis from the displayed frame</label>
@@ -102,7 +102,7 @@ export function experimentControls(
 			link.download = `hantek-experiment-${Date.now()}.json`;
 			link.click();
 			setTimeout(() => URL.revokeObjectURL(url), 1000);
-			status.textContent = "Experiment setup ready to save.";
+			status.textContent = "Setup ready to save.";
 		} catch (error) {
 			showError(error);
 		}
@@ -130,7 +130,7 @@ export function experimentControls(
 			node("#experiment-recipe p").textContent = loaded
 				? describeRecipe(loaded)
 				: "";
-			status.textContent = `Setup loaded. No output commands sent. Wiring confirmation cleared. ${setup.inspection ? "Frozen test loaded in Measurements." : "Existing test unchanged."}`;
+			status.textContent = `Setup loaded. No output commands sent. Wiring confirmation cleared. ${setup.inspection ? "Frozen test loaded in Measure." : "Existing test unchanged."}`;
 		} catch (error) {
 			if (!cancelled && dialog.open) showError(error);
 		} finally {

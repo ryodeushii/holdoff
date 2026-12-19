@@ -179,7 +179,7 @@ export function mountProbeZero(
 	root.classList.add("probe-zero");
 	root.setAttribute("aria-labelledby", "probe-zero-title");
 	root.innerHTML = `
-		<h3 id="probe-zero-title">Probe zero · software only</h3>
+		<summary id="probe-zero-title">Probe zero · software only</summary>
 		<p>Disconnect the selected probes from the circuit. Short each probe tip to its own ground clip. Use DC coupling and the probe factor, range and timebase you intend to use.</p>
 		<fieldset class="probe-zero-inputs">
 			<legend>Inputs to zero</legend>
@@ -187,12 +187,15 @@ export function mountProbeZero(
 		</fieldset>
 		<label class="probe-zero-confirm"><input type="checkbox"> Each selected probe is shorted to its own ground.</label>
 		<div class="calibration-actions">
-			<button type="button" class="primary" data-zero>Zero probes</button>
+			<button type="button" data-zero>Zero probes</button>
 			<button type="button" data-stop>Stop probe zero</button>
 			<button type="button" data-clear>Clear probe zero</button>
 		</div>
 		<p data-active role="status"></p>
-		<p>Probe zero shifts only the voltage baseline for matching settings. It does not change scope offsets, EEPROM, or the gain from an external two-point fit. Re-zero after changing the scope’s zero calibration.</p>
+		<details class="why">
+			<summary>Why</summary>
+			<p>Probe zero shifts only the voltage baseline for matching settings. It does not change scope offsets, EEPROM, or the gain from an external two-point fit. Re-zero after changing the scope’s zero calibration.</p>
+		</details>
 		<details>
 			<summary>Local probe zero profiles</summary>
 			<p>Save or load offsets for this scope and probe set. Profiles stay in this browser.</p>
@@ -280,7 +283,7 @@ export function mountProbeZero(
 			: "Probe zero is off.";
 		const setup = eligible
 			? ` ${timeLabel(s.timeUs)}/div.`
-			: " Enable a DC input in Inputs & trigger.";
+			: " Enable a DC input in the strip above the plot.";
 		if (active.textContent !== status + setup)
 			active.textContent = status + setup;
 		start.disabled = busy || !selected || !confirmShort.checked;

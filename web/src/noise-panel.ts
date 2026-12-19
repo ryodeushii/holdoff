@@ -6,7 +6,13 @@ import {
 	type NoiseAssessment,
 } from "./noise.ts";
 import { spectrumBinPsd } from "./spectrum.ts";
-import { type SpectrumGate, spectrumCsv } from "./spectrum-report.ts";
+import {
+	decibels,
+	readoutValues,
+	type SpectrumGate,
+	spectrumCsv,
+} from "./spectrum-report.ts";
+import { quantity } from "./units.ts";
 
 const MAX_TONES = 6;
 const LOW_BAND_HZ = 500;
@@ -75,6 +81,15 @@ export function createNoisePanel(
 			<div><dt>Mains candidates</dt><dd data-mains></dd></div>
 			<div><dt>Possible ADC interleave</dt><dd data-interleave></dd></div>
 		</dl>
+		<dl class="signal-readouts" aria-label="Noise acquisition">
+			<div><dt>Finite gate samples</dt><dd></dd></div>
+			<div><dt>Hann FFT samples</dt><dd></dd></div>
+			<div><dt>FFT start</dt><dd></dd></div>
+			<div><dt>FFT end</dt><dd></dd></div>
+			<div><dt>Resolution (1/T)</dt><dd></dd></div>
+			<div><dt>ENBW</dt><dd></dd></div>
+			<div><dt>ASD bandwidth</dt><dd></dd></div>
+		</dl>
 		<p class="signal-inspection-summary" data-evidence-note></p>
 	</section>
 	<dl class="signal-noise-metrics" aria-label="Time-domain noise statistics">
@@ -87,11 +102,24 @@ export function createNoisePanel(
 		<figure>
 			<figcaption>Sample histogram <span>Count</span></figcaption>
 			<canvas role="img" data-noise-histogram></canvas>
+			<dl class="signal-readouts" aria-label="Histogram statistics">
+				<div><dt>Samples</dt><dd></dd></div>
+				<div><dt>Minimum</dt><dd></dd></div>
+				<div><dt>Maximum</dt><dd></dd></div>
+				<div><dt>Bins</dt><dd></dd></div>
+				<div><dt>Bin width</dt><dd></dd></div>
+			</dl>
 			<p class="signal-inspection-summary" data-histogram-note></p>
 		</figure>
 		<figure>
 			<figcaption>Power spectral density <span data-psd-unit></span></figcaption>
 			<canvas role="img" data-noise-psd></canvas>
+			<dl class="signal-readouts" aria-label="Power spectral density settings" hidden>
+				<div><dt>Window</dt><dd>Hann</dd></div>
+				<div><dt>Vertical span</dt><dd>80 dB</dd></div>
+				<div><dt>Bin width</dt><dd data-psd-bin-width></dd></div>
+				<div><dt>DC</dt><dd>Excluded</dd></div>
+			</dl>
 			<p class="signal-inspection-summary" data-psd-note></p>
 			<div class="signal-fields">
 				<label class="signal-field" data-psd-range>PSD span<select><option value="full">Full band</option><option value="low">0–500 Hz</option></select></label>
@@ -120,11 +148,18 @@ export function createNoisePanel(
 	const mains = element("[data-mains]");
 	const lanes = element("[data-interleave]");
 	const evidenceNote = element("[data-evidence-note]");
-	const metrics = root.querySelectorAll(".signal-noise-metrics dd");
+	const setEvidence = readoutValues(
+		element(".signal-noise-evidence .signal-readouts"),
+	);
+	const metrics = readoutValues(element(".signal-noise-metrics"));
 	const histogram = element<HTMLCanvasElement>("[data-noise-histogram]");
+	const histogramStats = element("[data-noise-histogram] + dl");
+	const setHistogramStats = readoutValues(histogramStats);
 	const histogramNote = element("[data-histogram-note]");
 	const psdCanvas = element<HTMLCanvasElement>("[data-noise-psd]");
 	const psdUnit = element("[data-psd-unit]");
+	const psdStats = element("[data-noise-psd] + dl");
+	const psdBinWidth = element("[data-psd-bin-width]");
 	const psdNote = element("[data-psd-note]");
 	const range = element("[data-psd-range]");
 	const span = element<HTMLSelectElement>("[data-psd-range] select");
@@ -180,6 +215,8 @@ export function createNoisePanel(
 		const last = Math.min(volts.length - 1, Math.floor(maxHz / binHz));
 		if (!last) {
 			psdCanvas.hidden = true;
+			psdStats.hidden = true;
+			psdNote.hidden = false;
 			psdNote.textContent = `No AC bins below ${hz(maxHz)}. Choose Full band or a longer gate.`;
 			return;
 		}
@@ -203,10 +240,11 @@ export function createNoisePanel(
 			bottom -
 			Math.max(0, (10 * Math.log10(power) - floor) / 80) * (bottom - top);
 		const x = (bin: number) => left + ((right - left) * bin * binHz) / maxHz;
-		psdNote.textContent =
-			peak > 0
-				? `Hann periodogram · 80 dB view · bins spaced ${hz(binHz)} · DC excluded`
-				: "No AC power in this span; zero has no decibel value.";
+		psdStats.hidden = !peak;
+		psdNote.hidden = !!peak;
+		if (!peak)
+			psdNote.textContent =
+				"No AC power in this span; zero has no decibel value.";
 		if (!peak) return;
 		ctx.strokeStyle = style.getPropertyValue(color).trim();
 		ctx.beginPath();
@@ -291,29 +329,22 @@ export function createNoisePanel(
 			lines,
 		} = result;
 		const { unit, start, end, us } = next;
-		const rms = (value: number) => `${number(value)} ${unit} RMS`;
-		const quantity = unit.length === 1 ? unit : `(${unit})`;
-		const timeCoverage = `${stats?.count ?? 0}/${end - start} finite gate samples`;
-		for (const [i, value] of [
-			stats?.dc,
-			stats?.rms,
-			stats?.acRms,
-			density,
-		].entries())
-			metrics[i].textContent =
-				value === undefined
-					? "—"
-					: i === 3
-						? `${number(value)} ${quantity}/√Hz`
-						: `${number(value)} ${unit}`;
+		const rms = (value: number) => `${quantity(value, unit)} RMS`;
+		const wrappedUnit = unit.length === 1 ? unit : `(${unit})`;
+		metrics(
+			quantity(stats?.dc ?? NaN, unit),
+			quantity(stats?.rms ?? NaN, unit),
+			quantity(stats?.acRms ?? NaN, unit),
+			quantity(density ?? NaN, `${unit}/√Hz`),
+		);
 		kind.textContent = {
 			insufficient: "Insufficient data for noise classification",
 			"no-ac": "No AC power in the FFT run",
 			inconclusive:
-				"Inconclusive · power is concentrated or the two halves differ",
-			broadband: "Broadband / random-like · no repeatable line resolved",
-			mixed: `Mixed · repeatable lines contain ≈${number(lineShare * 100, 2)}% of spectral power`,
-			periodic: `Periodic-dominant · repeatable lines contain ≈${number(lineShare * 100, 2)}% of spectral power`,
+				"Inconclusive: power is concentrated or the two halves differ.",
+			broadband: "Broadband / random-like: no repeatable line resolved.",
+			mixed: `Mixed: repeatable lines contain ≈ ${quantity(lineShare * 100, "%", { digits: 2 })} of spectral power.`,
+			periodic: `Periodic-dominant: repeatable lines contain ≈ ${quantity(lineShare * 100, "%", { digits: 2 })} of spectral power.`,
 		}[result.kind];
 		const mainsResult = result.mains;
 		if (!periodogram) mains.textContent = "Unavailable without an FFT.";
@@ -325,7 +356,7 @@ export function createNoisePanel(
 								.slice(1)
 								.map(
 									({ order, hz: freq, rms: value }) =>
-										`H${order} ${hz(freq, 6)} (${rms(value)})`,
+										`H${order} ${hz(freq)} (${rms(value)})`,
 								);
 							const checked =
 								maxOrder < 2
@@ -333,7 +364,7 @@ export function createNoisePanel(
 									: harmonics.length
 										? harmonics.join(", ")
 										: `No repeatable H2–H${maxOrder}`;
-							return `${nominal} Hz candidate: ${hz(lines[0].hz, 6)} (${rms(lines[0].rms)}). ${checked}${maxOrder > 1 && maxOrder < LAST_MAINS_HARMONIC ? `; search limited to H${maxOrder}` : ""}.`;
+							return `${nominal} Hz candidate: ${hz(lines[0].hz)} (${rms(lines[0].rms)}). ${checked}${maxOrder > 1 && maxOrder < LAST_MAINS_HARMONIC ? `; search limited to H${maxOrder}` : ""}.`;
 						})
 						.join(" ")
 				: "No repeatable 50 or 60 Hz fundamental resolved. A harmonic alone does not establish mains pickup.";
@@ -349,29 +380,51 @@ export function createNoisePanel(
 			: result.kind === "insufficient"
 				? `Need ${MIN_DIAGNOSTIC_SAMPLES} contiguous FFT samples to check.`
 				: "No stable period-2 or period-4 offset pattern resolved. Other artifacts can remain.";
+		setEvidence(
+			`${stats?.count ?? 0}/${end - start}`,
+			periodogram ? String(periodogram.end - periodogram.start) : "—",
+			periodogram ? time(periodogram.start * us) : "—",
+			periodogram ? time(periodogram.end * us) : "—",
+			periodogram ? hz(periodogram.resolutionHz) : "—",
+			periodogram ? hz(periodogram.binHz * periodogram.enbwBins) : "—",
+			periodogram ? hz(bandwidthHz ?? 0) : "—",
+		);
 		evidenceNote.textContent = periodogram
-			? `${timeCoverage} · Hann FFT used ${periodogram.end - periodogram.start} samples at ${time(periodogram.start * us)}–${time(periodogram.end * us)} · 1/T ${hz(periodogram.resolutionHz)} · ENBW ${hz(periodogram.binHz * periodogram.enbwBins)} · ASD bandwidth ${hz(bandwidthHz ?? 0)}. Candidate lines do not identify their source.`
-			: `${timeCoverage} · ${Number.isFinite(us) && us > 0 ? "FFT needs at least 16 contiguous samples." : "Capture sample interval unavailable."}`;
-		histogram.hidden = !stats;
+			? "Candidate lines do not identify their source."
+			: Number.isFinite(us) && us > 0
+				? "FFT needs at least 16 contiguous samples."
+				: "Capture sample interval unavailable.";
+		histogram.hidden = histogramStats.hidden = !stats;
+		histogramNote.hidden = !!stats;
 		if (stats) {
 			const { min, max, width, bins } = stats.histogram;
-			histogramNote.textContent =
-				bins.length === 1
-					? `${stats.count} samples at ${number(min)} ${unit}`
-					: `${stats.count} samples · ${number(min)} to ${number(max)} ${unit} · ${bins.length} bins of ${number(width)} ${unit}`;
+			const low = quantity(min, unit);
+			const high = quantity(max, unit);
+			const binWidth = bins.length > 1 ? quantity(width, unit) : "—";
+			setHistogramStats(
+				String(stats.count),
+				low,
+				high,
+				String(bins.length),
+				binWidth,
+			);
 			histogram.setAttribute(
 				"aria-label",
-				`Sample histogram. ${histogramNote.textContent}. Tallest bin: ${Math.max(...bins)} samples.`,
+				`Sample histogram. ${stats.count} samples ${bins.length === 1 ? `at ${low}` : `from ${low} to ${high}. ${bins.length} bins of ${binWidth}`}. Tallest bin: ${Math.max(...bins)} samples.`,
 			);
 		} else histogramNote.textContent = "No finite samples in this gate.";
 		psdCanvas.hidden = exportButton.disabled = !periodogram;
-		psdUnit.textContent = `dB re 1 ${quantity}²/Hz`;
+		psdUnit.textContent = `dB re 1 ${wrappedUnit}²/Hz`;
 		range.hidden =
 			!periodogram ||
 			(periodogram.volts.length - 1) * periodogram.binHz <= LOW_BAND_HZ;
-		if (!periodogram)
+		if (periodogram) psdBinWidth.textContent = hz(periodogram.binHz);
+		else {
+			psdStats.hidden = true;
+			psdNote.hidden = false;
 			psdNote.textContent =
 				"Not enough contiguous samples for spectral density.";
+		}
 		tones.hidden = !lines.length;
 		toneCount.textContent =
 			lines.length > MAX_TONES
@@ -380,9 +433,9 @@ export function createNoisePanel(
 		toneRows.replaceChildren(
 			...lines.slice(0, MAX_TONES).map((line) => {
 				const row = document.createElement("tr");
-				row.insertCell().textContent = hz(line.hz, 6);
+				row.insertCell().textContent = hz(line.hz);
 				row.insertCell().textContent = rms(line.rms);
-				row.insertCell().textContent = `${number(line.contrastDb, 3)} dB`;
+				row.insertCell().textContent = decibels(line.contrastDb);
 				return row;
 			}),
 		);

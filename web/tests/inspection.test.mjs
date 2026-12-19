@@ -119,10 +119,13 @@ test("metric and mask parity, with a mask hit winning over a gap", () => {
 	const mask = { startUs: 0.94, endUs: 0.96, minV: 0.9, maxV: 1.1 };
 	const masked = { ...spec, mask };
 	const gapped = { ...frame, values: [frame.values[0].with(15, NaN)] };
-	const result = inspectionLog({ spec: masked }).visit(gapped);
+	const log = inspectionLog({ spec: masked });
+	const result = log.visit(gapped);
 	assert.equal(result.state, auditFrame(gapped, masked).state);
 	assert.equal(result.state, "fail");
 	assert.equal(result.sample, 9);
+	assert.equal(log.firstDisplayReason, "Mask contact near 900 ns (sample 9)");
+	assert.equal(log.firstReason, "Mask contact near 0.9 µs (sample 9)");
 	assert.equal(
 		inspectionLog({
 			spec: { ...gate, mask: { ...mask, minV: 5, maxV: 6 } },

@@ -2,6 +2,7 @@ import { type AuditSpec, auditReport, type VisitHistory } from "./audit.ts";
 import { recordingTrend } from "./audit-trend.ts";
 import { showRecordingTrend } from "./audit-trend-panel.ts";
 import { metrics } from "./lab-data.ts";
+import { quantity } from "./units.ts";
 
 type AuditHistory = {
 	visitHistory: VisitHistory;
@@ -142,9 +143,9 @@ export function auditPanel(
 			if (report) {
 				const limits =
 					min.value || max.value
-						? ` · ${spec.metric[1]} ${min.value || "−∞"} to ${max.value || "∞"} ${spec.metric[2]}`
+						? ` · ${spec.metric[1]} ${spec.lower === undefined ? "−∞" : quantity(spec.lower, spec.metric[2])} to ${spec.upper === undefined ? "∞" : quantity(spec.upper, spec.metric[2])}`
 						: "";
-				status.textContent = `${report.summary()} · CH${spec.channel} · ${spec.startUs}–${spec.endUs} µs${limits}${spec.mask ? " · mask enabled" : ""}${coverage}`;
+				status.textContent = `${report.summary()} · CH${spec.channel} · ${quantity(spec.startUs, "µs")} to ${quantity(spec.endUs, "µs")}${limits}${spec.mask ? " · mask enabled" : ""}${coverage}`;
 				save.disabled = false;
 				save.onclick = () => {
 					if (!invalidateSource()) download(report.csv());

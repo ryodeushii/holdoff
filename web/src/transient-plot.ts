@@ -1,12 +1,13 @@
 import type { Frame } from "./record.ts";
+import { voltsPerCode } from "./settings.ts";
 import {
 	duration,
-	fmt,
 	type Transient,
 	type TransientSpec,
 	transitionLabel,
 	verdict,
 } from "./transient.ts";
+import { quantity } from "./units.ts";
 
 export function evidencePlot(
 	root: HTMLElement,
@@ -18,25 +19,30 @@ export function evidencePlot(
 	const canvas = document.createElement("canvas");
 	const text = document.createElement("div");
 	const elapsed = duration(t, frame.us);
-	const time = (sample: number) => `${fmt(sample * frame.us)} µs`;
+	const formatTime = (us: number) =>
+		quantity(us, "µs", { resolution: frame.us });
+	const time = (sample: number) => formatTime(sample * frame.us);
+	const settings = frame.acquisition?.settings;
+	const step = settings && voltsPerCode(settings, c.channel - 1);
+	const voltage = (value: number) => quantity(value, "V", { resolution: step });
 	const facts = [
 		`${transitionLabel(c, t.rising)} · ${t.reason ?? verdict(t, c, frame.us)}`,
 		`Start ${time(t.start)}`,
 	];
 	if (t.settled !== undefined && elapsed !== undefined)
-		facts.push(`Settled ${time(t.settled)} (Δ ${fmt(elapsed)} µs)`);
+		facts.push(`Settled ${time(t.settled)} (Δ ${formatTime(elapsed)})`);
 	if (t.confirmed !== undefined) facts.push(`Confirmed ${time(t.confirmed)}`);
 	if (t.reversals !== undefined) facts.push(`${t.reversals} reversals`);
 	if (t.longestUs !== undefined)
-		facts.push(`Longest break ${fmt(t.longestUs)} µs`);
+		facts.push(`Longest break ${formatTime(t.longestUs)}`);
 	if (t.shortestUs !== undefined)
-		facts.push(`Shortest pulse ${fmt(t.shortestUs)} µs`);
+		facts.push(`Shortest pulse ${formatTime(t.shortestUs)}`);
 	if (t.excluded) facts.push(`${t.excluded} filtered`);
 	if (t.target !== undefined && t.band !== undefined)
-		facts.push(`Target ${fmt(t.target)} ±${fmt(t.band)} V`);
+		facts.push(`Target ${voltage(t.target)} ±${quantity(t.band, "V")}`);
 	if (t.overshoot !== undefined && t.undershoot !== undefined)
 		facts.push(
-			`Overshoot ${fmt(t.overshoot)} V · undershoot ${fmt(t.undershoot)} V`,
+			`Overshoot ${voltage(t.overshoot)} · undershoot ${voltage(t.undershoot)}`,
 		);
 	if (t.ringCount !== undefined)
 		facts.push(`Ringing ${t.ringCount} · late excursions ${t.late ?? 0}`);
@@ -47,9 +53,9 @@ export function evidencePlot(
 		t.pkpk !== undefined
 	)
 		facts.push(
-			`Noise [${time(t.noiseStart)}, ${time(t.noiseEnd)}) · AC RMS ${fmt(t.rms)} V · p-p ${fmt(t.pkpk)} V`,
+			`Noise [${time(t.noiseStart)}, ${time(t.noiseEnd)}) · AC RMS ${voltage(t.rms)} · p-p ${voltage(t.pkpk)}`,
 		);
-	facts.push(`CH${c.channel} · ${fmt(frame.us)} µs/sample`);
+	facts.push(`CH${c.channel} · ${quantity(frame.us, "µs/sample")}`);
 	text.textContent = facts.join("  ·  ");
 	root.replaceChildren(text, canvas);
 	canvas.setAttribute("aria-label", `Raw signal. ${text.textContent}`);

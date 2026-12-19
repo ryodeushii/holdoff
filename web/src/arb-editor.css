@@ -94,8 +94,8 @@
 }
 
 .arb-editor .arb-use {
-	border-color: var(--c3);
-	color: var(--c3);
+	border-color: var(--good);
+	color: var(--good);
 }
 
 @media (pointer: coarse) {

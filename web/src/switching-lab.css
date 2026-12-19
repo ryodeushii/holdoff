@@ -5,7 +5,7 @@
 	min-width: 5ch;
 }
 .switching-lab :is(summary, select):focus-visible {
-	outline: 2px solid var(--c4);
+	outline: 2px solid var(--accent);
 	outline-offset: 1px;
 }
 .switching-lab .switching-lab-status {
@@ -17,7 +17,7 @@
 	font-weight: 600;
 }
 .switching-lab [data-state="pass"] {
-	color: var(--c3);
+	color: var(--good);
 }
 .switching-lab [data-state="fail"],
 .switching-lab .lab-note.switching-lab-error {
@@ -28,7 +28,7 @@
 }
 .switching-lab [data-state="incomplete"],
 .switching-lab .lab-note.switching-lab-warning {
-	color: var(--c4);
+	color: var(--note);
 }
 .switching-lab .switching-lab-readings {
 	margin-top: 8px;

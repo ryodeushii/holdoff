@@ -310,7 +310,7 @@ export function library(
 		actions.className = "recording-row-actions";
 		const load = document.createElement("button");
 		const active = info.id === activeId;
-		if (active) infoLine.textContent += " · Open in workspace";
+		if (active) infoLine.textContent += " · Open now";
 		load.className = "recording-replay";
 		load.textContent = active
 			? "Return to replay"

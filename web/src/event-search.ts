@@ -4,7 +4,7 @@ import { eventEditor } from "./event-editor.ts";
 import { eventTimeline } from "./event-timeline.ts";
 import {
 	type Condition,
-	describeCondition,
+	displayCondition,
 	type Match,
 	matches,
 	sequenceSamplingIssue,
@@ -14,7 +14,9 @@ import { MiB } from "./history.ts";
 import type { playback } from "./playback.ts";
 import { physicalChannels, protocolSamplingIssue } from "./protocol-events.ts";
 import type { Frame } from "./record.ts";
+import { displayTransientMatch } from "./transient.ts";
 import { transientPanel } from "./transient-panel.ts";
+import { quantity } from "./units.ts";
 import { selectInterval } from "./workspace.ts";
 
 function samplingIssue(c: Condition, us: number, samples: number) {
@@ -97,7 +99,7 @@ export function eventSearch(
 			condition = editor.read();
 			const protocol = condition.kind === "protocol";
 			validateCondition(condition, protocol ? physicalChannels : channels);
-			description.textContent = describeCondition(condition);
+			description.textContent = displayCondition(condition);
 			if (
 				frame &&
 				(condition.kind === "bounce" || condition.kind === "settling") &&
@@ -158,16 +160,22 @@ export function eventSearch(
 			c.kind === "sequence" && !c.third
 				? ` · A→B ${time(match.end - 1 - match.start)} µs`
 				: "";
+		const transient = c.kind === "bounce" || c.kind === "settling";
 		const location =
 			c.kind === "period" || c.kind === "jitter"
 				? `${time(match.start)}–${time(match.end - 1)} µs evidence`
 				: c.kind === "protocol"
 					? `${time(match.start)}–${time(match.end)} µs`
-					: `${time(match.start)} µs${delay}`;
-		result.textContent = `${label} · ${source.name} · ${location}${match.detail ? ` · ${match.detail}` : ""}`;
+					: transient
+						? quantity(match.start * source.us, "µs", { resolution: source.us })
+						: `${time(match.start)} µs${delay}`;
+		const detail =
+			transient && match.transient
+				? displayTransientMatch(match.transient, c, source.us)
+				: match.detail;
+		result.textContent = `${label} · ${source.name} · ${location}${detail ? ` · ${detail}` : ""}`;
 		selectInterval(match.start, match.end);
-		if (match.transient && (c.kind === "bounce" || c.kind === "settling"))
-			panel.show(source, c, match.transient);
+		if (transient && match.transient) panel.show(source, c, match.transient);
 	}
 	async function search(backwards: boolean) {
 		if (searching) {

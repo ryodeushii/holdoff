@@ -561,7 +561,7 @@ export function generator(
 	const nav = node("nav");
 	const heading = node(".generator-heading");
 	const title = node("#generator-title");
-	const transport = node(".transport");
+	const transport = node(".strip");
 	const place = button("generator-place"),
 		collapse = button("generator-collapse"),
 		close = button("generator-close");

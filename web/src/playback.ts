@@ -76,7 +76,7 @@ export function playback(
 		generation = 0;
 	const pins = new Map<number, RawRecord>();
 	const faults = node<HTMLSelectElement>("#faults");
-	const transport = node(".history");
+	const transport = node("#frames");
 	transport.setAttribute("role", "region");
 	transport.setAttribute("aria-label", "Frame navigation");
 	const seekBar = document.createElement("div");

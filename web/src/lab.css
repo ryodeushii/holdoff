@@ -13,7 +13,7 @@
 	color: var(--danger, #ff968a);
 }
 .inspection [data-lab="test-rule"]:not(:empty) {
-	color: var(--c4);
+	color: var(--note);
 }
 .inspection output {
 	font: 12px var(--mono);
@@ -51,9 +51,10 @@
 	font-variant-numeric: tabular-nums;
 }
 .measurement-lab input[type="checkbox"] {
-	accent-color: var(--c4);
+	accent-color: var(--accent);
 }
 .measurement-lab [data-lab="gate"] {
+	flex-basis: 100%;
 	margin: 0;
 	color: var(--muted);
 	font-size: 11px;
@@ -79,6 +80,9 @@
 	gap: 4px;
 	align-items: baseline;
 }
+:where(.lab-readings) [data-reading] > span {
+	white-space: nowrap;
+}
 .lab-readings dd small {
 	color: var(--muted);
 	font-size: 10px;
@@ -87,7 +91,7 @@
 	overflow-wrap: anywhere;
 }
 .measurement-lab [data-lab="quality-state"][data-warning="true"] {
-	color: var(--c4);
+	color: var(--note);
 }
 .lab-quality-reading {
 	margin-block: 8px;
@@ -109,7 +113,7 @@
 }
 .measurement-lab
 	:is([data-lab="stats-note"], td[data-lab-unavailable]):focus-visible {
-	outline: 2px solid var(--c4);
+	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
 .lab-distribution {
@@ -173,10 +177,10 @@
 	color: #ff9288;
 }
 .measurement-lab summary [data-state="pass"] {
-	color: var(--c3);
+	color: var(--good);
 }
 .measurement-lab summary [data-state="incomplete"] {
-	color: var(--c4);
+	color: var(--note);
 }
 .measurement-lab .lab-note {
 	max-width: 78ch;
@@ -215,7 +219,7 @@
 	display: block;
 	width: 100%;
 	max-height: 165px;
-	color: var(--c3);
+	color: var(--good);
 }
 .measurement-lab svg text {
 	fill: var(--muted);
@@ -240,17 +244,17 @@
 	stroke: currentColor;
 }
 .measurement-lab .lab-outlier-mark {
-	stroke: var(--c4);
+	stroke: var(--note);
 }
 .measurement-lab [data-lab="trend-key"] span:empty:not([hidden]) {
 	display: inline-block;
 	width: 8px;
 	height: 8px;
 	margin-inline: 5px 2px;
-	border: 1px solid var(--c3);
+	border: 1px solid var(--good);
 }
 .measurement-lab [data-lab="trend-key"] .lab-outlier-key {
-	border-color: var(--c4);
+	border-color: var(--note);
 	transform: rotate(45deg);
 }
 .measurement-lab .lab-evidence {
@@ -300,7 +304,7 @@
 	text-align: left;
 }
 .measurement-lab .lab-evidence button:focus-visible {
-	outline: 2px solid var(--c4);
+	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
 #dock .lab-readings button {
@@ -324,7 +328,7 @@
 }
 #dock .lab-readings button:is(:hover, :focus-visible),
 #dock .lab-readings [aria-current="true"] {
-	color: var(--c3);
+	color: var(--good);
 	background: none;
 }
 @media (pointer: coarse) {
@@ -343,7 +347,7 @@
 }
 .measurement-lab .lab-audit-trend input[type="range"] {
 	width: min(10rem, 42vw);
-	accent-color: var(--c3);
+	accent-color: var(--accent);
 }
 .measurement-lab .lab-audit-dots {
 	fill: none;
@@ -359,11 +363,11 @@
 	stroke-dasharray: 3 3;
 }
 .measurement-lab .lab-audit-selection {
-	stroke: var(--c4);
+	stroke: var(--note);
 	stroke-opacity: 0.6;
 }
 .measurement-lab .lab-audit-trend :is(button, input):focus-visible {
-	outline: 2px solid var(--c4);
+	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
 .measurement-lab .lab-export {

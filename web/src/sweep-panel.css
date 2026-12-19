@@ -81,7 +81,7 @@
 }
 #sweep-progress {
 	width: min(100%, 12rem);
-	accent-color: var(--c3);
+	accent-color: var(--accent);
 }
 .switch-plots {
 	margin: 14px 0;
@@ -123,7 +123,7 @@
 	font-size: 12px;
 }
 #sweep-warning strong:first-child {
-	color: var(--c4);
+	color: var(--note);
 }
 #sweep-validation:empty {
 	display: none;
@@ -228,7 +228,7 @@
 	border: 1px solid var(--edge);
 }
 .sweep-table button[aria-pressed="true"] {
-	border-color: var(--c3);
+	border-color: var(--good);
 	background: var(--panel);
 }
 .sweep-evidence {
@@ -253,11 +253,11 @@
 	text-align: left;
 }
 #sweep-trial-stats output {
-	color: var(--c3);
+	color: var(--good);
 }
 #sweep-trial-note[data-excluded],
 .sweep-table small {
-	color: var(--c4);
+	color: var(--note);
 }
 .sweep-actions label {
 	display: flex;

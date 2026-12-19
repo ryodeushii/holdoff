@@ -1,3 +1,5 @@
+import { quantity } from "./units.ts";
+
 export type Thresholds = {
 	mode: "volts" | "percent";
 	low: number;
@@ -422,6 +424,7 @@ function assess(
 	limits: SwitchingLimits | undefined,
 	uncertainty: Partial<Record<LimitedMetric, string>>,
 	gaps: boolean,
+	displaySampleUs?: number,
 ): Pick<SwitchingResult, "verdict" | "assessment"> {
 	if (!limits)
 		return { verdict: point.logic, assessment: `Logic only: ${point.reason}` };
@@ -438,10 +441,20 @@ function assess(
 		if (problem) incomplete.add(problem);
 		else if (value === undefined || !Number.isFinite(value))
 			incomplete.add(`${label} could not be checked.`);
-		else if (key === "minDutyPct" ? value < limit : value > limit)
-			failures.push(
-				`${label}: measured ${Number(value.toPrecision(6))} ${unit}, limit ${limit} ${unit}.`,
-			);
+		else if (key === "minDutyPct" ? value < limit : value > limit) {
+			const measured =
+				displaySampleUs === undefined
+					? `${Number(value.toPrecision(6))} ${unit}`
+					: quantity(value, unit, {
+							digits: unit === "%" ? 3 : 4,
+							resolution: unit === "µs" ? displaySampleUs : undefined,
+						});
+			const bound =
+				displaySampleUs === undefined
+					? `${limit} ${unit}`
+					: quantity(limit, unit);
+			failures.push(`${label}: measured ${measured}, limit ${bound}.`);
+		}
 	}
 	if (!configured)
 		return { verdict: point.logic, assessment: `Logic only: ${point.reason}` };
@@ -466,6 +479,29 @@ export function measureSwitching(
 	spec: SwitchingSpec,
 	start = 0,
 	end = Math.max(drive.length, output.length),
+): SwitchingResult {
+	return switchingMeasurements(drive, output, us, spec, start, end, false);
+}
+
+export function displaySwitching(
+	drive: Float64Array,
+	output: Float64Array,
+	us: number,
+	spec: SwitchingSpec,
+	start = 0,
+	end = Math.max(drive.length, output.length),
+): SwitchingResult {
+	return switchingMeasurements(drive, output, us, spec, start, end, true);
+}
+
+function switchingMeasurements(
+	drive: Float64Array,
+	output: Float64Array,
+	us: number,
+	spec: SwitchingSpec,
+	start: number,
+	end: number,
+	display: boolean,
 ): SwitchingResult {
 	validateSwitching(spec);
 	if (!Number.isFinite(us) || us <= 0)
@@ -563,7 +599,7 @@ export function measureSwitching(
 		);
 	return {
 		...point,
-		...assess(point, spec.limits, uncertainty, gaps),
+		...assess(point, spec.limits, uncertainty, gaps, display ? us : undefined),
 		warning: warnings.length ? warnings.join(" ") : undefined,
 	};
 }

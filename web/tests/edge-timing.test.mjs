@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { edgeTiming, nearestCrossing } from "../src/edge-timing.ts";
+import {
+	displayTiming,
+	edgeTiming,
+	nearestCrossing,
+} from "../src/edge-timing.ts";
 import { plotMetadata } from "../src/plot-export-data.ts";
 
 const frame = {
@@ -27,6 +31,13 @@ test("measured threshold comes from the recorded channel and slope, not its midp
 	assert.match(
 		result.details.join(" "),
 		/nominal T 0.004 µs.*Nearest recorded crossing 0.0005 µs · edge − T -3.5 ns · sample interval 2 ns/,
+	);
+});
+test("displayed edge offsets use the sample interval for an interpolated crossing", () => {
+	const capture = { ...frame, trigger: { ...frame.trigger, level: 0.4 } };
+	assert.equal(
+		displayTiming(edgeTiming(capture).offsetUs, capture.us),
+		"−4 ns",
 	);
 });
 test("selects by interpolated distance and takes earlier edge on a tie", () => {

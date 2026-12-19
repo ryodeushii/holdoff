@@ -84,12 +84,12 @@
 	flex-basis: 9rem;
 }
 .math-workbench :is(select, input, button):focus-visible {
-	outline: 1px solid var(--c4);
+	outline: 1px solid var(--accent);
 	outline-offset: 2px;
 }
 .math-actions button:first-child {
-	border-color: var(--c4);
-	color: var(--c4);
+	border-color: var(--note);
+	color: var(--note);
 }
 .math-source {
 	position: relative;
@@ -99,7 +99,7 @@
 	background: var(--base);
 }
 .math-source:focus-within {
-	border-color: var(--c4);
+	border-color: var(--note);
 }
 .math-source :is(pre, textarea) {
 	box-sizing: border-box;
@@ -128,7 +128,7 @@
 	resize: none;
 	background: transparent;
 	color: transparent;
-	caret-color: var(--c4);
+	caret-color: var(--accent);
 }
 .math-source textarea::placeholder {
 	color: var(--muted);
@@ -138,10 +138,10 @@
 	color: #fffaf0;
 }
 .math-source [data-tone="channel"] {
-	color: var(--c3);
+	color: var(--good);
 }
 .math-source [data-tone="function"] {
-	color: var(--c4);
+	color: var(--note);
 }
 .math-source [data-tone="number"] {
 	color: #cbb8ef;
@@ -176,7 +176,7 @@
 .math-preview canvas {
 	width: 100%;
 	height: 56px;
-	color: var(--c3);
+	color: var(--good);
 }
 @media (forced-colors: active) {
 	.math-source pre {

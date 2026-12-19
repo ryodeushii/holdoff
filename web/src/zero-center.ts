@@ -40,7 +40,11 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		progress = node<HTMLProgressElement>("#zero-progress");
 	const dates = node<HTMLSelectElement>("#zero-date"),
 		status = node("#zero-status"),
-		hardware = node<HTMLDialogElement>("#hardware");
+		dialog = node<HTMLDialogElement>("#calibration");
+	const setupStep = node("#zero-setup-step"),
+		trialStep = node("#zero-trial-step"),
+		settingsStep = node("#zero-settings-step"),
+		reminder = node("#zero-reminder");
 	let board: Board | undefined,
 		verified: number[] | undefined,
 		active = false,
@@ -49,6 +53,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		requested = false;
 	let connected: USBDevice | undefined,
 		since = 0;
+	let primary: HTMLButtonElement | undefined = read;
 	const updateEndpoints = selfCalibration(exclusive, stop, forget);
 	function message(text: string) {
 		status.textContent = text;
@@ -60,7 +65,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 			: "Read the stored tables to identify the connected scope.";
 	}
 	window.setInterval(() => {
-		if (hardware.open) warm();
+		if (dialog.open) warm();
 	}, 30000);
 	function update() {
 		read.disabled = blocked || busy;
@@ -73,6 +78,20 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		use.disabled = blocked || busy || active || !verified;
 		reset.disabled = blocked || busy || !active;
 		remind.disabled = !board || busy;
+		backup.hidden = reminder.hidden = !board;
+		setupStep.toggleAttribute("data-backup-requested", requested);
+		if (!start.disabled) trialStep.hidden = false;
+		let next = start;
+		if (!board) next = read;
+		else if (!requested) next = backup;
+		else if (active) next = reset;
+		else if (verified) next = use;
+		const action = next.disabled ? undefined : next;
+		if (primary !== action) {
+			primary?.classList.remove("primary");
+			action?.classList.add("primary");
+			primary = action;
+		}
 		node("#zero-history").hidden = !board?.history.length;
 		const last = board?.history[0];
 		const due = remind.checked && (!last || Date.now() - last.date >= 30 * day);
@@ -153,6 +172,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 		verified = undefined;
 		active = false;
 		requested = false;
+		trialStep.hidden = settingsStep.hidden = true;
 		bare.checked = remind.checked = false;
 		message("");
 		history();
@@ -244,6 +264,7 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 						...board.history,
 					].slice(0, 8);
 					history();
+					settingsStep.hidden = false;
 					const excluded = results.filter(
 						(r) => !r.before.every(stable),
 					).length;
@@ -275,13 +296,13 @@ export function zeroCenter(exclusive: Exclusive, stop: () => void) {
 	start.onclick = () => void run(true);
 	cancel.onclick = stop;
 	bare.onchange = update;
-	hardware.addEventListener("cancel", (e) => {
+	dialog.addEventListener("cancel", (e) => {
 		if (busy) {
 			e.preventDefault();
 			stop();
 		}
 	});
-	hardware.addEventListener("close", () => {
+	dialog.addEventListener("close", () => {
 		bare.checked = false;
 		if (busy) stop();
 		update();

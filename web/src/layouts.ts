@@ -21,14 +21,14 @@ export function layouts(
 	const analyzer = node<HTMLSelectElement>(".signal-mode select");
 	const modes = Array.from(analyzer.options, (o) => o.value);
 	dialog.innerHTML = `<form>
- <h2>Workspace</h2>
+ <h2>Layouts</h2>
  <div class="layout-line"><label>Start from<select name="source"></select></label><button type="button" data-delete>Delete</button></div>
- <div class="layout-grid"><label>View<select name="mode"></select></label><label>Tool pane<select name="pane"></select></label><label>Analysis<select name="analysis"></select></label><label>Pane height (px)<input name="height" type="number" placeholder="Auto" min="84" max="2000"></label><label>Bench width (px)<input name="width" type="number" min="280" max="640" placeholder="Auto"></label><label><input name="show" type="checkbox">Show readings</label></div>
+ <div class="layout-grid"><label>View<select name="mode"></select></label><label>Side panel tool<select name="pane"></select></label><label>Analysis<select name="analysis"></select></label><label>Side panel width (px)<input name="width" type="number" min="280" max="640" placeholder="Auto"></label><label><input name="show" type="checkbox">Show readings when no tool is open</label></div>
  <label data-power-open><input type="checkbox" name="power">Expand shunt power &amp; energy</label>
  <fieldset><legend>Channel labels and colors</legend><div class="layout-channels">${[1, 2, 3, 4].map((ch) => `<div><label>CH${ch}<input name="ch${ch}" type="text" placeholder="Optional label" maxlength="16"></label><input name="color${ch}" aria-label="CH${ch} color" type="color"></div>`).join("")}</div></fieldset>
  <fieldset><legend>Favorite readings</legend><div class="layout-metrics">${metrics.map(([id, text]) => `<label><input type="checkbox" name="favorite" value="${id}">${text}</label>`).join("")}</div></fieldset>
- <div class="layout-line"><label>Save on this browser<input name="title" type="text" maxlength="40" placeholder="Workspace name"></label><button type="button" data-store>Save copy</button></div>
- <p role="status"></p><div class="actions"><button type="button" data-cancel>Cancel</button><button class="primary">Apply workspace</button></div></form>`;
+ <div class="layout-line"><label>Save on this browser<input name="title" type="text" maxlength="40" placeholder="Layout name"></label><button type="button" data-store>Save copy</button></div>
+ <p role="status"></p><div class="actions"><button type="button" data-cancel>Cancel</button><button class="primary">Apply layout</button></div></form>`;
 	const form = dialog.querySelector("form") as HTMLFormElement;
 	const field = <
 		T extends HTMLInputElement | HTMLSelectElement = HTMLInputElement,
@@ -68,9 +68,8 @@ export function layouts(
 		store.disabled = !writable || !title.value.trim();
 		remove.disabled = !writable || index() < 0;
 		field("analysis").disabled = field("mode").value !== "analysis";
-		field("height").disabled = field("pane").value === "closed";
 		field("width").disabled =
-			!field("show").checked || field("mode").value !== "bench";
+			!field("show").checked && field("pane").value === "closed";
 		node("#layouts [data-power-open]").hidden =
 			field("pane").value !== "expressions";
 	}
@@ -78,7 +77,7 @@ export function layouts(
 		const preset = presets[source.selectedIndex - 1];
 		const p = saved[index()]?.layout ?? preset?.layout ?? current;
 		title.value = saved[index()]?.name ?? "";
-		for (const name of ["mode", "pane", "analysis", "width", "height"] as const)
+		for (const name of ["mode", "pane", "analysis", "width"] as const)
 			field(name).value = String(p[name] || "");
 		field("show").checked = !p.hidden;
 		field("power").checked = p.power;
@@ -95,17 +94,15 @@ export function layouts(
 	}
 	function read(): Layout | undefined {
 		if (!form.reportValidity()) return;
-		for (const name of ["height", "width"]) {
-			const input = field(name);
-			if (
-				input.disabled &&
-				input.value &&
-				(Number(input.value) < Number(input.min) ||
-					Number(input.value) > Number(input.max) ||
-					!Number.isInteger(Number(input.value)))
-			)
-				input.value = "";
-		}
+		const width = field("width");
+		if (
+			width.disabled &&
+			width.value &&
+			(Number(width.value) < Number(width.min) ||
+				Number(width.value) > Number(width.max) ||
+				!Number.isInteger(Number(width.value)))
+		)
+			width.value = "";
 		const favorites = boxes.filter((b) => b.checked).map((b) => b.value);
 		if (!favorites.length) {
 			status.textContent = "Choose at least one reading.";
@@ -130,8 +127,7 @@ export function layouts(
 			analysis: field("analysis").value,
 			hidden: !field("show").checked,
 			power: field("power").checked,
-			width: Number(field("width").value),
-			height: Number(field("height").value),
+			width: Number(width.value),
 			favorites,
 			names,
 			colors,
@@ -141,7 +137,7 @@ export function layouts(
 		try {
 			localStorage.setItem(key, JSON.stringify(next));
 		} catch {
-			status.textContent = "Could not save workspaces. Check browser storage.";
+			status.textContent = "Could not save layouts. Check browser storage.";
 			return false;
 		}
 		saved = next;
@@ -156,11 +152,11 @@ export function layouts(
 		const existing = next.findIndex((p) => p.name === name);
 		if (existing >= 0 && existing !== index()) {
 			status.textContent =
-				"Choose a new name or select the saved workspace to update it.";
+				"Choose a new name or select the saved layout to update it.";
 			return;
 		}
 		if (existing < 0 && next.length >= 32) {
-			status.textContent = "32 workspaces saved. Delete one first.";
+			status.textContent = "32 layouts saved. Delete one first.";
 			return;
 		}
 		const at = existing < 0 ? next.length : existing;
@@ -172,7 +168,7 @@ export function layouts(
 	};
 	remove.onclick = () => {
 		const i = index();
-		if (i < 0 || !confirm(`Delete workspace “${saved[i].name}”?`)) return;
+		if (i < 0 || !confirm(`Delete layout “${saved[i].name}”?`)) return;
 		if (persist(saved.filter((_, j) => i !== j))) fill();
 	};
 	form.oninput = sync;

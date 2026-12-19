@@ -68,10 +68,10 @@
 }
 .power-warning {
 	padding-inline-start: 8px;
-	border-inline-start: 1px solid var(--c4);
+	border-inline-start: 1px solid var(--note);
 }
 .power-warning strong {
-	color: var(--c4);
+	color: var(--note);
 }
 .power-actions {
 	display: flex;
@@ -83,8 +83,8 @@
 	padding: 4px 8px;
 }
 #power-plot:enabled {
-	border-color: var(--c4);
-	color: var(--c4);
+	border-color: var(--note);
+	color: var(--note);
 }
 @media (pointer: coarse) {
 	.power-panel > summary,

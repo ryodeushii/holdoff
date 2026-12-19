@@ -1,6 +1,7 @@
 import {
 	type ChannelQuality,
 	channelQuality,
+	displayQualityLine,
 	qualityLine,
 	qualityWarnings,
 } from "./capture-quality.ts";
@@ -32,6 +33,7 @@ import { auditPanel } from "./audit-panel.ts";
 import type { GateTraces } from "./gate-data.ts";
 import { gatePanel } from "./gate-panel.ts";
 import { switchingLab } from "./switching-lab.ts";
+import { quantity } from "./units.ts";
 
 const method = [
 	"The gate includes A and excludes B. Times are relative to the record start. Only captured inputs are measured.",
@@ -60,7 +62,9 @@ function putText(target: HTMLElement, text: string) {
 	if (target.textContent !== text) target.textContent = text;
 }
 
-const fmt = (n: number) => String(Number(n.toPrecision(7)));
+function displayReading(value: number, unit: string, resolution?: number) {
+	return quantity(value, unit, { digits: unit === "%" ? 3 : 4, resolution });
+}
 const x0 = 90;
 const x1 = 292;
 const y0 = 12;
@@ -71,12 +75,14 @@ function axes(
 	y: [number, number],
 	xlabel: string,
 	ylabel: string,
+	formatX: (value: number) => string,
+	formatY: (value: number) => string,
 ) {
 	const center = (x0 + x1) / 2;
 	const xticks =
 		x[0] === x[1]
-			? `<text x="${center}" y="113" text-anchor="middle">${fmt(x[0])}</text>`
-			: `<text x="${x0}" y="113">${fmt(x[0])}</text><text x="${x1}" y="113" text-anchor="end">${fmt(x[1])}</text>`;
+			? `<text x="${center}" y="113" text-anchor="middle">${formatX(x[0])}</text>`
+			: `<text x="${x0}" y="113">${formatX(x[0])}</text><text x="${x1}" y="113" text-anchor="end">${formatX(x[1])}</text>`;
 	const centerY = (y0 + y1) / 2;
 	const yticks =
 		y[0] === y[1]
@@ -91,7 +97,7 @@ function axes(
 		<text x="${center}" y="130" text-anchor="middle">${xlabel}</text>
 		<text x="12" y="54" text-anchor="middle" transform="rotate(-90 12 54)">${ylabel}</text>
 		${xticks}
-		${yticks.map(([v, py]) => `<text x="${x0 - 6}" y="${py + 4}" text-anchor="end">${fmt(v)}</text>`).join("")}`;
+		${yticks.map(([v, py]) => `<text x="${x0 - 6}" y="${py + 4}" text-anchor="end">${formatY(v)}</text>`).join("")}`;
 }
 
 function chart(host: HTMLElement, label: string, content: string) {
@@ -103,7 +109,7 @@ function plotStats(
 	distribution: HTMLElement,
 	points: readonly TrendPoint[],
 	summary: TrendSummary,
-	unit: string,
+	format: (value: number) => string,
 	axis: TrendAxis,
 ) {
 	const { first, last, origin } = axis;
@@ -134,19 +140,28 @@ function plotStats(
 			marks += `<rect class="lab-extreme-mark" x="${x - 6}" y="${y - 6}" width="12" height="12"/>`;
 	}
 	const timeAxis =
-		origin !== undefined ? "Elapsed capture time (s)" : "Observed frame";
+		origin !== undefined ? "Elapsed capture time" : "Observed frame";
 	chart(
 		trend,
-		`${summary.count} resolved frames; ${points.length - summary.count} unresolved. Range ${fmt(min)} to ${fmt(max)} ${unit}. Horizontal axis: ${timeAxis}.`,
-		axes([first, last], [min, max], timeAxis, unit) + dots + marks,
+		`${summary.count} resolved frames; ${points.length - summary.count} unresolved. Range ${format(min)} to ${format(max)}. Horizontal axis: ${timeAxis}.`,
+		axes(
+			[first, last],
+			[min, max],
+			timeAxis,
+			"Estimate",
+			origin === undefined ? String : (value) => quantity(value, "s"),
+			format,
+		) +
+			dots +
+			marks,
 	);
-	plotDistribution(distribution, values, unit, "Frames");
+	plotDistribution(distribution, values, format, "Frames");
 }
 
 function plotDistribution(
 	distribution: HTMLElement,
 	values: number[],
-	unit: string,
+	format: (value: number) => string,
 	population: "Frames" | "Cycles",
 ) {
 	const bins = histogram(values);
@@ -162,8 +177,9 @@ function plotDistribution(
 		.join("");
 	chart(
 		distribution,
-		`${population}: ${values.length} observations in ${bins.counts.length} bins; range ${fmt(bins.min)} to ${fmt(bins.max)} ${unit}. Counts: ${bins.counts.join(", ")}.`,
-		axes([bins.min, bins.max], [0, peak], `Value (${unit})`, population) + bars,
+		`${population}: ${values.length} observations in ${bins.counts.length} bins; range ${format(bins.min)} to ${format(bins.max)}. Counts: ${bins.counts.join(", ")}.`,
+		axes([bins.min, bins.max], [0, peak], "Value", population, format, String) +
+			bars,
 	);
 }
 
@@ -239,8 +255,8 @@ export function lab(
 		</div>
 		<dl class="lab-readings" aria-label="Current gate measurements">${metrics
 			.map(
-				([key, title, unit]) =>
-					`<div><dt><button type="button" data-trend="${key}" data-lab-unavailable="${noCaptureHelp}" aria-description="${noCaptureHelp}">${title} <span>(${unit})</span></button></dt><dd data-reading="${key}"><span>—</span><small>Unavailable</small></dd></div>`,
+				([key, title]) =>
+					`<div><dt><button type="button" data-trend="${key}" data-lab-unavailable="${noCaptureHelp}" aria-description="${noCaptureHelp}">${title}</button></dt><dd data-reading="${key}"><span>—</span><small>Unavailable</small></dd></div>`,
 			)
 			.join("")}</dl>
 		<details data-lab="quality">
@@ -264,7 +280,7 @@ export function lab(
 		<details data-lab="statistics">
 			<summary>Frame statistics</summary>
 			<div class="lab-toolbar">
-				<label>Metric <select data-lab="metric">${metrics.map(([key, title, unit]) => `<option value="${key}"${key === "period" ? " selected" : ""}>${title} (${unit})</option>`).join("")}</select></label>
+				<label>Metric <select data-lab="metric">${metrics.map(([key, title]) => `<option value="${key}"${key === "period" ? " selected" : ""}>${title}</option>`).join("")}</select></label>
 				<button type="button" data-lab="clear" disabled>Clear statistics</button>
 			</div>
 			<p class="lab-note" data-lab="current-reason" hidden></p>
@@ -331,7 +347,13 @@ export function lab(
 	const gates = gatePanel(
 		node<HTMLDetailsElement>("gates"),
 		select,
-		(host, values, unit) => plotDistribution(host, values, unit, "Cycles"),
+		(host, values, unit) =>
+			plotDistribution(
+				host,
+				values,
+				(value) => displayReading(value, unit, metricResolution(unit)),
+				"Cycles",
+			),
 		(text) => download(text, "csv", "gates"),
 	);
 	const switching = switchingLab(node<HTMLDetailsElement>("switching"));
@@ -362,12 +384,14 @@ export function lab(
 	const clear = node<HTMLButtonElement>("clear");
 	const report = node<HTMLButtonElement>("report");
 	const csv = node<HTMLButtonElement>("csv");
-	const readings = metrics.map(([key], i) => {
+	const readings = metrics.map(([key, , unit], i) => {
 		const value = nodeReading(key, "span");
 		const count = nodeReading(key, "small");
 		const button = metricButtons[i];
 		return (r: LabReadings[typeof key], help: string) => {
-			const number = r ? fmt(r.value) : "—";
+			const number = r
+				? displayReading(r.value, unit, metricResolution(unit))
+				: "—";
 			putText(value, number);
 			putText(count, r ? `n=${r.count}` : "Unavailable");
 			setLabHelp(button, help);
@@ -388,6 +412,10 @@ export function lab(
 	let channels = "";
 	let mask: Mask | undefined;
 	let verdict: MaskResult | undefined;
+	function metricResolution(unit: string) {
+		if (unit === "µs") return view?.frame.us;
+		if (unit === "V") return view?.quality[0]?.step;
+	}
 	const audit = auditPanel(
 		node("audit"),
 		(validateMask) => {
@@ -449,7 +477,7 @@ export function lab(
 			else if (!quality.noise) status = "Noise not checked";
 			summary.push(`CH${quality.channel}: ${status}`);
 			if (qualityPanel.open) {
-				putText(line, qualityLine(quality));
+				putText(line, displayQualityLine(quality));
 				putText(advice, qualityAdvice(quality));
 			}
 		}
@@ -482,6 +510,8 @@ export function lab(
 		if (!statisticPanel.open) return;
 		renderCurrentReason();
 		const [metric, , unit] = metrics[statistic.selectedIndex];
+		const resolution = metricResolution(unit);
+		const format = (value: number) => displayReading(value, unit, resolution);
 		const s = stats.summary();
 		const seen = stats.points.length;
 		const samples = `${s?.count ?? 0}/${seen} resolved · rolling ${stats.capacity} displayed frames`;
@@ -526,11 +556,10 @@ export function lab(
 		}
 		for (const [i, [, value]] of values.entries()) {
 			const cell = distributionSummary.children[i].lastElementChild;
-			if (cell)
-				cell.textContent = value === undefined ? "—" : `${fmt(value)} ${unit}`;
+			if (cell) cell.textContent = value === undefined ? "—" : format(value);
 		}
 		const axis = trendAxis(stats.points);
-		if (s) plotStats(trend, distribution, stats.points, s, unit, axis);
+		if (s) plotStats(trend, distribution, stats.points, s, format, axis);
 		else {
 			if (trend.textContent !== help) trend.textContent = help;
 			const empty = "No resolved estimates yet.";
@@ -573,8 +602,7 @@ export function lab(
 					estimate.tabIndex = 0;
 					setLabHelp(estimate, labUnavailable[reason]);
 				}
-			} else
-				estimate.textContent = `${fmt(point.value)} ${unit} · n=${point.count}`;
+			} else estimate.textContent = `${format(point.value)} · n=${point.count}`;
 			const source = row.insertCell();
 			const { ordinal, name, time } = point;
 			const label = `${name || "Unnamed record"} · observed #${ordinal}`;
@@ -628,7 +656,7 @@ export function lab(
 							break;
 						case "fail":
 							state = "Fail";
-							note = `First contact near ${fmt(verdict.hit * view.frame.us)} µs.`;
+							note = `First contact near ${quantity(verdict.hit * view.frame.us, "µs", { resolution: view.frame.us })}.`;
 							break;
 						case "incomplete":
 							state = "Incomplete";
@@ -713,7 +741,9 @@ export function lab(
 			ref,
 		]);
 		const observed = stats.add(frame, scope, current, time, missing);
-		const gateText = `Gate ${fmt(start * frame.us)}–${fmt(end * frame.us)} µs · ${end - start} samples · ${fmt(frame.us)} µs/sample`;
+		const gateTime = (sample: number) =>
+			quantity(sample * frame.us, "µs", { resolution: frame.us });
+		const gateText = `Gate ${gateTime(start)} to ${gateTime(end)} · ${end - start} samples · ${quantity(frame.us, "µs/sample")}`;
 		if (gate.textContent !== gateText) gate.textContent = gateText;
 		for (const [i, [key]] of metrics.entries()) {
 			const reason = missing[key];

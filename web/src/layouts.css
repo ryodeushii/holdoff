@@ -28,7 +28,7 @@
 }
 #layouts input {
 	min-width: 0;
-	accent-color: var(--c3);
+	accent-color: var(--accent);
 }
 #layouts input[type="text"],
 #layouts input[type="color"] {
@@ -96,7 +96,7 @@
 	opacity: 0.55;
 }
 #layouts :focus-visible {
-	outline: 2px solid var(--c3);
+	outline: 2px solid var(--accent);
 	outline-offset: 1px;
 }
 #signal-names {

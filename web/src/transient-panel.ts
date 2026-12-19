@@ -1,9 +1,9 @@
 import { node } from "./dom.ts";
 import type { playback } from "./playback.ts";
 import type { Frame } from "./record.ts";
+import { voltsPerCode } from "./settings.ts";
 import {
-	describeTransient,
-	fmt,
+	displayTransient,
 	type Transient,
 	type TransientSpec,
 } from "./transient.ts";
@@ -14,6 +14,7 @@ import {
 	transientCsv,
 } from "./transient-report.ts";
 import { stats } from "./transient-samples.ts";
+import { quantity } from "./units.ts";
 import { selectInterval, snapshot } from "./workspace.ts";
 
 export function transientPanel(deck: ReturnType<typeof playback>) {
@@ -67,7 +68,9 @@ export function transientPanel(deck: ReturnType<typeof playback>) {
 		const estimate = node<HTMLSelectElement>("#event-estimate");
 		estimate.value = "fixed";
 		estimate.dispatchEvent(new Event("change", { bubbles: true }));
-		status.textContent = `Fixed target ${fmt(mean)} V from samples [${gate.start}, ${gate.end}).`;
+		const settings = frame.acquisition?.settings;
+		const resolution = settings && voltsPerCode(settings, spec.channel - 1);
+		status.textContent = `Fixed target ${quantity(mean, "V", { resolution })} from samples [${gate.start}, ${gate.end}).`;
 	};
 	const back = node<HTMLButtonElement>("#transient-back"),
 		more = node<HTMLButtonElement>("#transient-more");
@@ -86,6 +89,11 @@ export function transientPanel(deck: ReturnType<typeof playback>) {
 	function summaries() {
 		if (!report) return;
 		const digital = report.spec.kind === "bounce";
+		const us = report.rows[0]?.us;
+		const resolution = report.rows.every((row) => row.us === us)
+			? us
+			: undefined;
+		const time = (value: number) => quantity(value, "µs", { resolution });
 		summary.replaceChildren();
 		for (const row of summarize(report.rows)) {
 			const line = document.createElement("div");
@@ -101,15 +109,15 @@ export function transientPanel(deck: ReturnType<typeof playback>) {
 				row.p95 !== undefined
 			) {
 				parts.push(
-					`Median ${fmt(row.median)} µs`,
-					`P95 ${fmt(row.p95)} µs`,
-					`Worst ${fmt(row.worst)} µs`,
+					`Median ${time(row.median)}`,
+					`P95 ${time(row.p95)}`,
+					`Worst ${time(row.worst)}`,
 				);
 				if (digital) {
 					parts.push(`Max ${row.maxReversals} reversals`);
 					if (margin.valueAsNumber >= 0)
 						parts.push(
-							`Debounce estimate ${fmt(row.worst + margin.valueAsNumber)} µs (worst + ${margin.valueAsNumber} µs, not guaranteed)`,
+							`Debounce estimate ${time(row.worst + margin.valueAsNumber)} (worst + ${quantity(margin.valueAsNumber, "µs")}, not guaranteed)`,
 						);
 				}
 			}
@@ -120,7 +128,7 @@ export function transientPanel(deck: ReturnType<typeof playback>) {
 	margin.oninput = summaries;
 	pin.onclick = () => {
 		if (!report) return;
-		held.textContent = `Saved comparison · ${report.rows[0].name} · ${describeTransient(report.spec)} · limit ${report.spec.maxUs} µs`;
+		held.textContent = `Saved comparison · ${report.rows[0].name} · ${displayTransient(report.spec)} · limit ${quantity(report.spec.maxUs, "µs")}`;
 		held.append(summary.cloneNode(true));
 		held.lastElementChild?.removeAttribute("id");
 		node("#held-comparison").hidden = false;
@@ -146,7 +154,7 @@ export function transientPanel(deck: ReturnType<typeof playback>) {
 			const row = report.rows[i];
 			list.add(
 				new Option(
-					`${i + 1} · ${row.label} · ${row.status}${row.elapsed === undefined ? "" : ` · ${fmt(row.elapsed)} µs`} · ${row.name} @ ${fmt(row.event.start * row.us)} µs`,
+					`${i + 1} · ${row.label} · ${row.status}${row.elapsed === undefined ? "" : ` · ${quantity(row.elapsed, "µs", { resolution: row.us })}`} · ${row.name} @ ${quantity(row.event.start * row.us, "µs", { resolution: row.us })}`,
 					String(i),
 				),
 			);

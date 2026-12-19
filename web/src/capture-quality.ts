@@ -1,5 +1,6 @@
 import type { Frame } from "./record.ts";
 import { captureLayout, voltsPerCode } from "./settings.ts";
+import { quantity } from "./units.ts";
 import { correction } from "./voltage-calibration.ts";
 
 export const qualityLimits = {
@@ -199,7 +200,7 @@ export function qualityWarnings(quality: ChannelQuality) {
 	return warnings;
 }
 
-export function qualityLine(quality: ChannelQuality) {
+function formatQualityLine(quality: ChannelQuality, display: boolean) {
 	const {
 		channel,
 		valid,
@@ -216,21 +217,46 @@ export function qualityLine(quality: ChannelQuality) {
 	else if (rails === undefined) result.push("No ADC codes");
 	else result.push(`${rails} near rail`);
 	if (step !== undefined)
-		result.push(`${Number((step * 1000).toPrecision(4))} mV/code`);
+		result.push(
+			display
+				? quantity(step, "V/code")
+				: `${Number((step * 1000).toPrecision(4))} mV/code`,
+		);
 	else if (rails !== undefined) result.push("Step unknown");
 	if (codeSpan !== undefined) result.push(`${codeSpan} code span`);
 	result.push(calibrationLabels[calibration]);
 	if (noise) {
-		const mv = Number((noise.sigma * 1000).toPrecision(3));
+		const voltage = display
+			? quantity(noise.sigma, "V", { digits: 3, resolution: step })
+			: `${Number((noise.sigma * 1000).toPrecision(3))} mV`;
+		const fraction =
+			noise.fraction === undefined ? undefined : noise.fraction * 100;
 		const percent =
-			noise.fraction === undefined
+			fraction === undefined
 				? ""
-				: ` (${Number((noise.fraction * 100).toPrecision(3))}% of swing)`;
-		result.push(`Noise indicator ${mv} mV${percent}`);
+				: ` (${display ? quantity(fraction, "%", { digits: 3 }) : `${Number(fraction.toPrecision(3))}%`} of swing)`;
+		result.push(`Noise indicator ${voltage}${percent}`);
 	}
 	if (clipped) result.push(`${clipped} at rail`);
 	result.push(...qualityWarnings(quality));
 	return result.join(" · ");
+}
+
+// Reports and SVG metadata use the original text.
+export function qualityLine(quality: ChannelQuality) {
+	return formatQualityLine(quality, false);
+}
+
+export function displayQualityLine(quality: ChannelQuality) {
+	return formatQualityLine(quality, true);
+}
+
+export function displayQualitySummary(
+	frame: Frame,
+	start: number,
+	end: number,
+) {
+	return captureQuality(frame, start, end).map(displayQualityLine);
 }
 
 export function qualitySummary(frame: Frame, start: number, end: number) {

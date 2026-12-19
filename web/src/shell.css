@@ -1,0 +1,597 @@
+/* App shell: app bar, scope strip, plot stage, side panel and status line. */
+body {
+	display: flex;
+	flex-direction: column;
+	min-height: 100dvh;
+}
+#skip {
+	position: absolute;
+	left: 8px;
+	top: -48px;
+	z-index: 30;
+	padding: 8px 12px;
+	border-radius: 5px;
+	background: var(--ink);
+	color: #100f0e;
+}
+#skip:focus {
+	top: 8px;
+}
+header {
+	flex: none;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+	min-height: 48px;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--edge);
+	background: var(--panel);
+}
+header strong {
+	gap: 8px;
+	font-size: 14px;
+	letter-spacing: -0.3px;
+	white-space: nowrap;
+}
+header strong svg {
+	color: var(--ink);
+}
+.run-group {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+#autoset {
+	border: 1px solid #49453e;
+	color: var(--ink);
+}
+header nav {
+	margin-inline: auto;
+}
+main:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+}
+
+/* Settings for the next acquisition. */
+.strip {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-height: 40px;
+	padding: 4px 12px;
+	border-bottom: 1px solid var(--edge);
+}
+#next-run {
+	color: var(--note);
+	font: 11px var(--mono);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+#channels {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 6px;
+}
+.chip {
+	display: flex;
+	align-items: stretch;
+	height: 30px;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	background: var(--panel);
+	font: 12px var(--mono);
+}
+.chip > span {
+	align-self: center;
+	padding-inline: 8px 2px;
+	color: var(--muted);
+}
+.chip :is(button, select, input) {
+	min-height: 0;
+	padding: 0 7px;
+	border: 0;
+	border-radius: 5px;
+	background: none;
+	color: inherit;
+	font: inherit;
+}
+.chip select {
+	appearance: none;
+	cursor: pointer;
+	text-align: center;
+}
+.chip :is(select, input):hover:where(:enabled) {
+	background: #36332e;
+}
+.chip :is(select, input, button):disabled {
+	opacity: 0.5;
+}
+.chip option,
+.menu option {
+	background: var(--panel);
+	color: var(--ink);
+}
+.chip button[aria-pressed] {
+	font-weight: 600;
+}
+.chip button[aria-pressed="true"] {
+	background: color-mix(in srgb, currentColor 14%, transparent);
+	color: inherit;
+}
+.chip button[aria-pressed="false"] {
+	color: var(--muted);
+}
+.chip [hidden] {
+	display: none;
+}
+.chip .input-detail {
+	color: var(--muted);
+	font-size: 11px;
+}
+#timebase :is(#time-less, #time-more),
+#strip-edge {
+	min-width: 26px;
+	font-size: 15px;
+}
+#strip-time {
+	width: calc(10ch + 16px);
+	text-overflow: ellipsis;
+}
+#strip-depth {
+	border-left: 1px solid var(--edge);
+	border-radius: 0 5px 5px 0;
+	color: var(--muted);
+}
+#strip-level {
+	width: 9ch;
+	text-align: right;
+}
+#setup,
+#generator {
+	border: 1px solid #49453e;
+	color: var(--ink);
+}
+#strip-note {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--muted);
+	font: 11px var(--mono);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+#strip-note:empty,
+#undo:disabled {
+	display: none;
+}
+#generator {
+	margin-left: auto;
+}
+
+/* Menus open under their button and float above the plot. */
+.menu[popover] {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	min-width: 208px;
+	max-height: calc(100dvh - 64px);
+	overflow: auto;
+	padding: 6px;
+	border: 1px solid #49453e;
+	border-radius: 8px;
+	background: var(--panel);
+	color: inherit;
+	box-shadow: 0 8px 26px #0008;
+}
+.menu:popover-open {
+	display: grid;
+	gap: 2px;
+}
+.menu button {
+	padding: 7px 10px;
+	color: var(--ink);
+	text-align: left;
+}
+.menu button[aria-pressed="true"]::after {
+	content: "On";
+	float: right;
+	color: var(--accent);
+	font: 11px var(--mono);
+}
+.menu > strong {
+	padding: 4px 10px;
+	font-size: 13px;
+}
+.menu label {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 3px 10px;
+	font-size: 13px;
+}
+.menu label.check {
+	justify-content: flex-start;
+	gap: 8px;
+	padding-block: 7px;
+}
+.menu [hidden] {
+	display: none;
+}
+:is(.menu, .tools, .history) select,
+.menu input[type="number"] {
+	min-height: 28px;
+	max-width: 100%;
+	padding: 4px 6px;
+	border: 1px solid var(--edge);
+	border-radius: 5px;
+	background: var(--base);
+	color: inherit;
+	font: 12px var(--mono);
+}
+.menu input[type="number"] {
+	width: 9ch;
+}
+#snap-channel {
+	margin-inline: 10px;
+}
+
+/* Plot stage with the side panel beside it. */
+.stage {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+.content {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	overflow: auto;
+}
+#record .work {
+	grid-template-rows: minmax(0, 1fr);
+	min-height: 260px;
+}
+.scope {
+	position: relative;
+	container-type: inline-size;
+}
+.graph {
+	min-height: 200px;
+}
+.tools {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	min-height: 36px;
+	padding: 3px 8px;
+	border-bottom: 1px solid var(--edge);
+}
+.tools > button,
+.tools :where([role="group"]) button {
+	padding: 5px 9px;
+	white-space: nowrap;
+}
+/* A narrow plot keeps one row of tools until there is a selection to act on. */
+@container (max-width: 700px) {
+	.tools {
+		flex-wrap: wrap;
+	}
+	#region {
+		order: 3;
+		flex-basis: 100%;
+	}
+	#region[data-selected="false"],
+	:is(#zoom-region, #clear):disabled {
+		display: none;
+	}
+}
+#fit,
+#drawer-open {
+	border: 1px solid #49453e;
+	color: var(--ink);
+}
+#drawer-open[aria-expanded="true"] {
+	background: #36332e;
+}
+#region {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+#analysis {
+	overflow: auto;
+}
+.history {
+	flex: none;
+	flex-wrap: wrap;
+	gap: 2px 12px;
+	min-height: 28px;
+	padding: 2px 12px;
+	border-top: 1px solid var(--edge);
+	color: var(--muted);
+	font: 11px var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+#interval::before {
+	content: "View ";
+}
+#metadata::before {
+	content: "Record ";
+}
+#frames {
+	display: flex;
+	flex: 1 1 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px 6px;
+	min-width: 0;
+}
+/* One frame and no pins leave nothing to navigate. */
+#frames:has(#history[max="0"]):not(:has(#bookmarks option + option)) {
+	display: none;
+}
+
+#dock {
+	position: relative;
+	flex: none;
+	border-top: 1px solid var(--edge);
+	background: var(--panel);
+	font-size: 13px;
+}
+#dock[hidden],
+#dock > [hidden],
+body[data-mode="generator"] #dock,
+main:has(#record[hidden]) #dock[data-pane="readings"] {
+	display: none;
+}
+.dock-tabs {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	padding: 4px;
+	border-bottom: 1px solid var(--edge);
+}
+.dock-tabs button {
+	padding: 5px 6px;
+	font-size: 12px;
+}
+#dock-close {
+	display: none;
+	margin-left: auto;
+}
+#dock > div:not(.dock-tabs) {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 8px 12px 12px;
+	scrollbar-gutter: stable;
+}
+#dock > #readings {
+	padding: 0;
+	scrollbar-gutter: auto;
+}
+#readings .title {
+	padding: 8px 12px;
+	font-size: 13px;
+}
+#bench-divider {
+	position: absolute;
+	top: 0;
+	left: -5px;
+	z-index: 1;
+	width: 9px;
+	height: 100%;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	cursor: col-resize;
+	touch-action: none;
+}
+#bench-divider:is(:hover, :focus-visible, :active)::after {
+	content: "";
+	position: absolute;
+	inset: 0 3px;
+	background: var(--accent);
+}
+
+footer {
+	flex: none;
+	flex-wrap: wrap;
+	gap: 2px 16px;
+	min-height: 28px;
+	padding: 4px 12px;
+	border-top: 1px solid var(--edge);
+	font:
+		12px "Geist Variable",
+		sans-serif;
+}
+#status {
+	flex: 1 1 320px;
+	color: #c5bfb5;
+}
+#info {
+	flex: 0 1 34ch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@media (min-width: 821px) and (min-height: 560px) {
+	body {
+		height: 100dvh;
+		overflow: hidden;
+	}
+	#record:not([hidden]) {
+		flex: 1 1 auto;
+		min-height: 0;
+	}
+}
+@media (min-width: 821px) {
+	#dock {
+		width: min(44vw, var(--panel-width, 520px));
+		border-top: 0;
+		border-left: 1px solid var(--edge);
+	}
+	#dock[data-pane="readings"] {
+		width: min(46vw, var(--panel-width, 340px));
+	}
+	#dock[data-pane="readings"]:has(#metrics th:nth-child(5):not([hidden])) {
+		width: min(46vw, var(--panel-width, 440px));
+	}
+	#dock:not([hidden]) {
+		display: flex;
+		flex-direction: column;
+	}
+}
+@media (min-width: 821px) and (max-width: 1100px) {
+	#dock[data-pane="readings"]:not(
+		:has(#metrics th:nth-child(5):not([hidden]))
+	) {
+		width: min(46vw, var(--panel-width, 300px));
+	}
+}
+@media (max-width: 1599px) {
+	footer .shortcuts {
+		display: none;
+	}
+}
+@media (max-width: 1279px) {
+	header small,
+	#strip-depth {
+		display: none;
+	}
+}
+@media (max-width: 1100px) {
+	header strong span,
+	nav kbd {
+		display: none;
+	}
+}
+@media (max-width: 1030px) {
+	body[data-mode="analysis"] .work {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+	}
+	body[data-mode="analysis"] .graph {
+		min-height: 300px;
+	}
+	body[data-mode="analysis"] #analysis {
+		flex: none;
+		overflow: visible;
+		border-top: 1px solid var(--edge);
+		border-left: 0;
+	}
+}
+@media (max-width: 960px) {
+	header nav {
+		order: 3;
+		flex: 1 0 100%;
+	}
+	nav button {
+		flex: 1;
+	}
+	header .actions {
+		margin-left: auto;
+	}
+}
+@media (max-width: 820px) {
+	.stage {
+		flex-direction: column;
+	}
+	.content {
+		flex: none;
+		overflow: visible;
+	}
+	#record .work,
+	body[data-mode="compare"] #record .work {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+	}
+	#record .graph {
+		min-height: max(320px, 46dvh);
+	}
+	body[data-mode="compare"] .xy {
+		border-top: 1px solid var(--edge);
+		border-left: 0;
+	}
+	#dock-close {
+		display: block;
+	}
+	#bench-divider {
+		display: none;
+	}
+	.strip,
+	.tools {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.strip > *,
+	.tools > *,
+	#channels {
+		flex: none;
+		flex-wrap: nowrap;
+	}
+	#region {
+		order: -1;
+		flex-basis: auto;
+	}
+	#generator {
+		margin-left: 0;
+	}
+}
+@media (max-width: 680px) {
+	body {
+		padding-bottom: calc(61px + env(safe-area-inset-bottom));
+	}
+	header strong span {
+		display: inline;
+	}
+	.run-group {
+		position: fixed;
+		inset: auto 0 0;
+		z-index: 5;
+		padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+		border-top: 1px solid var(--edge);
+		background: var(--panel);
+	}
+	.run-group button {
+		flex: 1;
+		min-height: 44px;
+	}
+	#generator-panel[data-surface="remote"]:not([hidden]) {
+		bottom: calc(61px + env(safe-area-inset-bottom));
+	}
+	footer {
+		font-size: 11px;
+	}
+	#info {
+		flex-basis: 100%;
+	}
+}
+@media (pointer: coarse) {
+	.chip {
+		height: 46px;
+	}
+	.chip :is(button, select, input) {
+		min-width: 40px;
+	}
+	.tools :is(button, select),
+	.dock-tabs button,
+	.actions > button,
+	.menu :is(button, select, input[type="number"]) {
+		min-width: 44px;
+		min-height: 44px;
+	}
+}

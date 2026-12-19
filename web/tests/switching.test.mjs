@@ -5,6 +5,7 @@ import { measureSweepPoint, switchCapture } from "../src/sweep.ts";
 import { loadSweep, saveSweep } from "../src/sweep-file.ts";
 import {
 	defaultSwitching,
+	displaySwitching,
 	measureSwitching,
 	validateSwitching,
 } from "../src/switching.ts";
@@ -204,6 +205,20 @@ const rampedCycle = [
 ];
 const sampledOutput = sampledDrive.map((_, i) => rampedCycle[i % 20]);
 
+test("displayed limit failures use sample resolution without reformatting sweep evidence", () => {
+	const spec = { ...direct, limits: { maxDelayUs: 3137 } };
+	const display = displaySwitching(sampledDrive, sampledOutput, 1200, spec);
+	const original = measureSwitching(sampledDrive, sampledOutput, 1200, spec);
+	assert.equal(display.verdict, "fail");
+	assert.equal(
+		display.assessment,
+		"Max selected delay: measured 4 ms, limit 3.137 ms.",
+	);
+	assert.equal(
+		original.assessment,
+		"Max selected delay: measured 4200 µs, limit 3137 µs.",
+	);
+});
 test("checks inclusive timing and high duty limits independently of logic", () => {
 	const limits = {
 		maxDelayUs: 3.5,

@@ -6,7 +6,7 @@
 }
 .can-panel summary {
 	cursor: pointer;
-	color: var(--c3);
+	color: var(--good);
 	padding: 4px 0;
 }
 .can-panel summary span,
@@ -44,7 +44,7 @@
 	min-width: 24ch;
 }
 .can-groups mark {
-	color: var(--c4);
+	color: var(--note);
 	background: none;
 	text-decoration: underline;
 	font-weight: 700;

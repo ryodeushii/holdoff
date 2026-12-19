@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { matches, validateCondition } from "../src/events.ts";
+import { displayTransient, displayTransientMatch } from "../src/transient.ts";
 import {
 	characterization,
 	summarize,
@@ -28,6 +29,21 @@ const frame = (samples, us = 1000) => ({
 	us,
 });
 const press = frame([3, 0, 3, 3, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3, 3]);
+test("transient rules scale editable values only in their read-only description", () => {
+	assert.equal(
+		displayTransient(c),
+		"CH4 both · contact 500.0 mV to 2.000 V · active low · stable 5.000 ms · confirmed events",
+	);
+});
+
+test("transient match display stays at sample resolution without changing stored match detail", () => {
+	const [hit] = matches(press, c);
+	assert.match(
+		displayTransientMatch(hit.transient, c, press.us),
+		/Press · 3 ms to settle · confirmed at \d+ ms · Pass/,
+	);
+	assert.match(hit.detail, /Press · 3000 µs to settle/);
+});
 test("contact thresholds are inclusive, failures select raw sample brackets, and polarity changes labels only", () => {
 	const faults = { ...c, faultsOnly: true };
 	assert.deepEqual(matches(press, faults), []);

@@ -51,7 +51,7 @@
 }
 .processing-check input {
 	margin: 0;
-	accent-color: var(--c4);
+	accent-color: var(--accent);
 }
 .processing-editor p {
 	margin: 5px 0 0;

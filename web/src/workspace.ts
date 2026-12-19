@@ -1,12 +1,13 @@
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./style.css";
+import "./shell.css";
 import { createAnalysis } from "./analysis.ts";
 import { annotations } from "./annotations.ts";
-import { qualitySummary } from "./capture-quality.ts";
+import { displayQualitySummary } from "./capture-quality.ts";
 import { shiftGroup, timeGate } from "./cursor-tools.ts";
 import { node } from "./dom.ts";
-import { edgeTiming, timingLabel } from "./edge-timing.ts";
+import { displayTiming, edgeTiming } from "./edge-timing.ts";
 import { evaluate } from "./expressions.ts";
 import type { GateTraces } from "./gate-data.ts";
 import { lab } from "./lab.ts";
@@ -30,6 +31,7 @@ import { recordedReference } from "./recorded-reference.ts";
 import { timeLabel } from "./settings.ts";
 import { tools } from "./tools.ts";
 import { snapSample, tracePath } from "./trace-samples.ts";
+import { nominal, quantity } from "./units.ts";
 
 const trace = node<HTMLCanvasElement>("#trace"),
 	phase = node<HTMLCanvasElement>("#phase"),
@@ -45,16 +47,16 @@ function updateTiming(frame: Frame) {
 	const t = frame.trigger;
 	const eligible = frame.triggered && t && !frame.acquisition?.settings.mode;
 	node("#edge-level").textContent = eligible
-		? `CH${t.channel} ${t.falling ? "falling" : "rising"} at ${t.level} V`
+		? `CH${t.channel} ${t.falling ? "falling" : "rising"} at ${nominal(t.level, "V")}`
 		: "Requires an edge-triggered record";
 	node("#edge-offset").textContent = measuredEdge
-		? `Edge − T ${timingLabel(measuredEdge.offsetUs)}`
+		? `Edge − T ${displayTiming(measuredEdge.offsetUs, frame.us)}`
 		: eligible
 			? "No crossing found"
 			: "—";
-	node("#edge-step").textContent = `Sample interval ${timingLabel(frame.us)}`;
+	node("#edge-step").textContent = `Sample interval ${displayTiming(frame.us)}`;
 	node("#edge-time").textContent =
-		`Crossing ${measuredEdge ? timingLabel(measuredEdge.sample * frame.us) : "—"}`;
+		`Crossing ${measuredEdge ? displayTiming(measuredEdge.sample * frame.us, frame.us) : "—"}`;
 	node("#edge-sample").textContent =
 		`Sample ${measuredEdge ? measuredEdge.sample.toFixed(2) : "—"}`;
 	edgeJump.disabled = !measuredEdge;
@@ -204,7 +206,7 @@ function showComparison(frame: Frame, view?: View) {
 	if (!g) return;
 	comparison = compareBurst(g, frame.values[0], frame.us);
 	node("#request").textContent =
-		`${g.shape} · ${g.hz} Hz · ${g.vpp} Vpp · ${g.offset} V DC`;
+		`${g.shape} · ${nominal(g.hz, "Hz")} · ${nominal(g.vpp, "V")}pp · ${nominal(g.offset, "V")} DC`;
 	ideal.disabled = difference.disabled = !comparison;
 	ideal.setAttribute(
 		"aria-pressed",
@@ -221,14 +223,14 @@ function showComparison(frame: Frame, view?: View) {
 	}
 	const { amplitudeError, frequencyError, rms, drift, thd } = comparison;
 	if (g.shape === "Arbitrary") {
-		errors.textContent = `Best phase fit · ΔVpp ${(amplitudeError * 1000).toFixed(2)} mV · RMS error ${(rms * 1000).toFixed(2)} mV`;
+		errors.textContent = `Best phase fit · ΔVpp ${quantity(amplitudeError, "V")} · RMS error ${quantity(rms, "V")}`;
 		errors.title =
 			"Cyclic fit to the requested table. Trigger delay and frequency drift are not inferred.";
 		return;
 	}
 	const format = (n: number | undefined, unit: string) =>
-		n === undefined ? "—" : `${Number(n.toFixed(2))} ${unit}`;
-	errors.textContent = `Full record · ΔVpp ${format(amplitudeError * 1000, "mV")} · Δf ${format(frequencyError, "Hz")} · RMS error ${format(rms * 1000, "mV")} · Phase drift ${format(drift, "°")}${g.shape === "Sine" ? ` · THD₂–₅ ${format(thd, "%")}` : ""}`;
+		quantity(n ?? Number.NaN, unit);
+	errors.textContent = `Full record · ΔVpp ${format(amplitudeError, "V")} · Δf ${format(frequencyError, "Hz")} · RMS error ${format(rms, "V")} · Phase drift ${format(drift, "°")}${g.shape === "Sine" ? ` · THD₂–₅ ${format(thd, "%")}` : ""}`;
 	errors.title =
 		"Ideal aligned to the rising midpoint nearest the center. Drift is measured between first and last rising edges, not absolute phase. THD uses harmonics 2–5.";
 }
@@ -314,7 +316,7 @@ function updateLevels() {
 		label.textContent = unit;
 	node("#lock-v").textContent = `Lock Δ${unit}`;
 	node("#swing").textContent =
-		`Δ${unit} ${unit === "V" && delta > 0 && delta < 1 ? `${Number((delta * 1000).toPrecision(6))} mV` : `${Number(delta.toPrecision(6))} ${unit}`}`;
+		`Δ${unit} ${quantity(delta, unit, { digits: 5 })}`;
 	lockV.setAttribute("aria-pressed", String(volts.locked));
 	levels.style.color = colors[voltage.selectedIndex - 1];
 }
@@ -791,8 +793,9 @@ function draw() {
 	less.disabled = span === size;
 	more.disabled = span <= Math.min(32, size);
 	node("#scale").textContent = `${Number((size / span).toPrecision(3))}×`;
-	const time = (index: number) => Number((index * us).toFixed(3));
-	node("#cursor").textContent = `${time(cursor)} µs`;
+	const time = (index: number) =>
+		quantity(index * us, "µs", { digits: 7, resolution: us });
+	node("#cursor").textContent = time(cursor);
 	const start = region?.start ?? first;
 	const end = region?.end ?? first + span;
 	const count = end - start;
@@ -806,7 +809,7 @@ function draw() {
 			qualityGate.selected !== !!region)
 	) {
 		qualityGate = { frame: current, start, end, selected: !!region };
-		node("#quality-rows").textContent = qualitySummary(
+		node("#quality-rows").textContent = displayQualitySummary(
 			current,
 			start,
 			end,
@@ -821,7 +824,7 @@ function draw() {
 	extent.textContent = region ? "Selection" : "Visible range";
 	extent.dataset.selected = summary.dataset.selected = String(!!region);
 	summary.textContent = region
-		? `A ${time(start)} · B ${time(end)} · Δt ${time(count)} µs · 1/Δt ${Number((1000 / (count * us)).toPrecision(5))} kHz · ${count} ${count === 1 ? "sample" : "samples"}`
+		? `Δt ${time(count)} · 1/Δt ${quantity(1e6 / (count * us), "Hz")} · A ${time(start)} · B ${time(end)} · ${count.toLocaleString("en-US")} ${count === 1 ? "sample" : "samples"}`
 		: pressed(positioning)
 			? "Drag vertically or use ↑ and ↓"
 			: pan
@@ -914,7 +917,8 @@ function refreshTraces() {
 		!current.generator ||
 		data[0] !== current.values[0] ||
 		display.units[0] !== "V";
-	node("#info").textContent = [
+	const info = node("#info");
+	info.textContent = info.title = [
 		display.summary,
 		current.setup ?? "Time from record start",
 	].join(" · ");
@@ -1049,7 +1053,7 @@ export function show(frame: Frame, reset: boolean, view?: View) {
 	us = frame.us;
 	inputs = frame.values.length;
 	node("#metadata").textContent =
-		`${size.toLocaleString("en-US")} pts · ${Number((1 / us).toPrecision(4))} MS/s`;
+		`${size.toLocaleString("en-US")} pts · ${nominal(1e6 / us, "S/s")}`;
 	node("#trace-title").textContent =
 		frame.triggered === null
 			? "Voltage vs time"

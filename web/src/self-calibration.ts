@@ -166,7 +166,7 @@ export function selfCalibration(
 	const status = node("#endpoint-status"),
 		results = node("#endpoint-results"),
 		confirm = node("#endpoint-approval");
-	const dialog = node<HTMLDialogElement>("#hardware");
+	const dialog = node<HTMLDialogElement>("#calibration");
 	let board: string | undefined,
 		blocked = true,
 		bare = false,

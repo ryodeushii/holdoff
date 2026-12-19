@@ -491,7 +491,7 @@ export function sweepPanel(
 		limits.textContent = square
 			? "Reference is the drive. Response is the output. Use DC coupling for logic levels. Each point uses 32,768 slots per input and the fastest timebase covering the requested cycles."
 			: measured
-				? "32 Hz–12 MHz in whole Hz. Connect the drive signal to Reference and the return to Response. Capture uses the selected inputs’ ranges from Inputs & trigger."
+				? "32 Hz–12 MHz in whole Hz. Connect the drive signal to Reference and the return to Response. Capture uses the selected inputs’ ranges from the strip above the plot."
 				: "1 Hz–25 MHz in whole Hz. No scope inputs are required.";
 		const plan: SweepPlan = {
 			start: startHz.valueAsNumber,

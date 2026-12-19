@@ -18,7 +18,6 @@ body[data-mode="compare"] .comparison-sources {
 	color: var(--muted);
 }
 
-body[data-mode="compare"] #record .bar > :is(#load-base, #recorded-base),
 #baseline [hidden] {
 	display: none;
 }
